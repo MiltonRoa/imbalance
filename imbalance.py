@@ -102,15 +102,32 @@ async def place_futures_order_async(sym, signal, entry, sl, tp):
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "[INFO] No se pudo cambiar a margen aislado para", sym, "error:", e)
 
-    # 3) Ajustar apalancamiento; si falla, abortamos acá
+    # 3) Ajustar apalancamiento; si falla, intentamos con el máximo disponible
+    leverage_to_use = LEVERAGE
     try:
         await client.futures_change_leverage(symbol=sym, leverage=LEVERAGE)
     except BinanceAPIException as e:
         print(now_str, "– ERROR AL AJUSTAR APALANCAMIENTO (", sym, "):", e)
-        return
+        # Intentar obtener el apalancamiento máximo permitido para el símbolo
+        try:
+            brackets = await client.futures_leverage_bracket(symbol=sym)
+            max_leverage = brackets[0]['brackets'][0]['initialLeverage']
+            if LEVERAGE > max_leverage:
+                print(now_str,
+                      f"– Ajustando al apalancamiento máximo {max_leverage} para {sym}")
+                await client.futures_change_leverage(symbol=sym, leverage=max_leverage)
+                leverage_to_use = max_leverage
+            else:
+                # Si el error no es por apalancamiento, abortamos
+                return
+        except Exception as e2:
+            print(now_str,
+                  "– ERROR al obtener o ajustar apalancamiento máximo (",
+                  sym, "):", e2)
+            return
 
     # 4) Calcular notional y raw_qty
-    notional = float(RISK_PER_TRADE * LEVERAGE)   # p.ej. 5 USDT × 40 = 200 USDT nominal
+    notional = float(RISK_PER_TRADE * leverage_to_use)   # p.ej. 5 USDT × 40 = 200 USDT nominal
     raw_qty  = notional / float(entry)
     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
           "– Cálculo notional:", notional, "raw_qty:", raw_qty)
