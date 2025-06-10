@@ -6,7 +6,7 @@ from decimal import Decimal
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from collections import deque
-import requests
+import aiohttp
 import websockets
 from binance import AsyncClient, BinanceAPIException, Client
 
@@ -63,7 +63,6 @@ CANDIDATE_POOL     = 200
 
 # Ventana para buckets de 1 segundo (para CVD/VWAP si se usa)
 TRADE_SECONDS_WINDOW = 5
-trade_1s_buckets     = {}
 
 # Número de muestras consecutivas de imbalance para llegar a 500 ms (400/100 = 4)
 RUN_IMB_MS         = 2600
@@ -73,7 +72,7 @@ RUN_IMB_TICKS      = int(RUN_IMB_MS / 100)
 CVD_WINDOW_MS      = 500
 CVD_LARGO_MIN_USDT = Decimal('300')
 
-async def place_futures_order_async(sym, signal, entry, sl, tp):
+async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     """
     Envía orden de mercado + SL + TP asegurándose de cumplir:
       • stepSize y minQty  (LOT_SIZE)
@@ -84,13 +83,14 @@ async def place_futures_order_async(sym, signal, entry, sl, tp):
 
     # 1) Notificar a Telegram (si falla, se ignora)
     try:
-        requests.post(
-            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-            data={
-                'chat_id': TELEGRAM_CHAT_ID,
-                'text': f"🔔 {signal.upper()} {sym}\nEntry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}"
-            }
-        )
+        async with aiohttp.ClientSession() as session:
+            await session.post(
+                f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                data={
+                    'chat_id': TELEGRAM_CHAT_ID,
+                    'text': f"🔔 {signal.upper()} {sym}\nEntry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}"
+                }
+            )
     except Exception as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "[ERROR Telegram] No se pudo enviar mensaje, error:", e)
@@ -322,8 +322,7 @@ class ImbalanceBot:
         5) Ejecuta en paralelo _reader(ws) y _process_queue()
         6) Si el WebSocket cierra, se reconecta con nuevos símbolos
         """
-        global client
-        client = await AsyncClient.create(self.api_key, self.api_secret)
+        self.client = await AsyncClient.create(self.api_key, self.api_secret)
 
         await self._init_symbols()
         asyncio.create_task(self._periodic_refilter())
@@ -377,7 +376,7 @@ class ImbalanceBot:
                 await asyncio.sleep(5)
 
         try:
-            await client.close_connection()
+            await self.client.close_connection()
         except Exception as e:
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                   "[INFO] Error al cerrar conexión:", e)
@@ -390,7 +389,7 @@ class ImbalanceBot:
         3) Inicializar estructuras para cada símbolo final.
         """
         # 1) Obtener todos los tickers USDT
-        tickers = await client.futures_ticker()
+        tickers = await self.client.futures_ticker()
         usdt_tickers = [t['symbol'] for t in tickers if t['symbol'].endswith('USDT')]
         # Excluir explícitamente BTCUSDT y ETHUSDT
         usdt_tickers = [s for s in usdt_tickers if s not in ('BTCUSDT', 'ETHUSDT', 'PAXGUSDT', 'BNBUSDT', 'BCHUSDT')]
@@ -399,7 +398,7 @@ class ImbalanceBot:
         # 2) Calcular ATR(5 min) para cada símbolo
         atr_dict = {}
         for sym in usdt_tickers:
-            klines = await client.futures_klines(symbol=sym, interval='5m', limit=15)
+            klines = await self.client.futures_klines(symbol=sym, interval='5m', limit=15)
             trs    = []
             for candle, prev in zip(klines[1:], klines[:-1]):
                 high       = float(candle[2])
@@ -576,6 +575,10 @@ class ImbalanceBot:
                       "[DEBUG_process_queue]   → Warm-up completado para", sym)
                 continue
 
+            # Verificamos que bids y asks no estén vacíos
+            if not bids or not asks:
+                continue
+
             # 1) Filtrar por CVD corto (500 ms)
             price_lvl1 = Decimal(bids[0][0])
             cvd_short  = sum(val for ts, val in self.cvd_deque[sym])
@@ -701,6 +704,8 @@ class ImbalanceBot:
                     continue
 
                 atr   = self.atr_values[sym]
+                if atr <= 0:
+                    continue
                 sl    = entry - atr
                 tp    = entry + 2 * atr
                 print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -708,7 +713,7 @@ class ImbalanceBot:
                       "entrada=", entry,
                       "SL=", sl,
                       "TP=", tp)
-                asyncio.create_task(place_futures_order_async(sym, 'long', entry, sl, tp))
+                asyncio.create_task(place_futures_order_async(self.client, sym, 'long', entry, sl, tp))
                 self.last_signal_time[sym] = now_ts
                 self.imb_narrow_run[sym]   = 0
                 self.imb_wide_run[sym]     = 0
@@ -740,6 +745,8 @@ class ImbalanceBot:
                     continue
 
                 atr   = self.atr_values[sym]
+                if atr <= 0:
+                    continue
                 sl    = entry + atr
                 tp    = entry - 2 * atr
                 print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -747,17 +754,12 @@ class ImbalanceBot:
                       "entrada=", entry,
                       "SL=", sl,
                       "TP=", tp)
-                asyncio.create_task(place_futures_order_async(sym, 'short', entry, sl, tp))
+                asyncio.create_task(place_futures_order_async(self.client, sym, 'short', entry, sl, tp))
                 self.last_signal_time[sym]       = now_ts
                 self.imb_narrow_run_neg[sym]     = 0
                 self.imb_wide_run_neg[sym]       = 0
                 self.ask_fell[sym]               = False
                 continue
-
-    async def main(self):
-        bot = ImbalanceBot(API_KEY, API_SECRET)
-        await bot.start()
-
 
 if __name__ == '__main__':
     try:
