@@ -427,7 +427,7 @@ class ImbalanceBot:
         )[:TOP_VOLUME]
         print(
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-            "[INIT] Total tickers USDT:", len(usdt_tickers)
+            "[INIT] Tickers tras filtro de volumen:", len(usdt_tickers)
         )
 
         # 2) Calcular ATR(5 min) para cada símbolo. Se guarda el ATR absoluto
