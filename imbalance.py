@@ -405,32 +405,60 @@ class ImbalanceBot:
         2) Calcular ATR(5 min) para cada símbolo y quedarnos con los más altos.
         3) Inicializar estructuras para cada símbolo final.
         """
-        # 1) Obtener todos los tickers USDT
+        # 1) Obtener todos los tickers USDT y su volumen negociado en las 
+        #    últimas 24 horas
         tickers = await self.client.futures_ticker()
-        usdt_tickers = [t['symbol'] for t in tickers if t['symbol'].endswith('USDT')]
-        # Excluir explícitamente BTCUSDT y ETHUSDT
-        usdt_tickers = [s for s in usdt_tickers if s not in ('BTCUSDT', 'ETHUSDT', 'PAXGUSDT', 'BNBUSDT', 'BCHUSDT')]
-        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "[INIT] Total tickers USDT:", len(usdt_tickers))
+        # El propio futures_ticker incluye quoteVolume, no se necesita otro endpoint
+        vol_dict = {
+            t['symbol']: float(t['quoteVolume'])
+            for t in tickers if t['symbol'].endswith('USDT')
+        }
+        usdt_tickers = list(vol_dict.keys())
+        # Excluir explícitamente BTCUSDT, ETHUSDT y algunos adicionales
+        usdt_tickers = [
+            s for s in usdt_tickers
+            if s not in ('BTCUSDT', 'ETHUSDT', 'PAXGUSDT', 'BNBUSDT', 'BCHUSDT')
+        ]
+        # Ordenar por volumen y quedarnos con los TOP_VOLUME
+        usdt_tickers = sorted(
+            usdt_tickers,
+            key=lambda s: vol_dict.get(s, 0),
+            reverse=True
+        )[:TOP_VOLUME]
+        print(
+            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+            "[INIT] Total tickers USDT:", len(usdt_tickers)
+        )
 
-        # 2) Calcular ATR(5 min) para cada símbolo
+        # 2) Calcular ATR(5 min) para cada símbolo. Se guarda el ATR absoluto
+        #    para uso posterior (SL/TP) y se utiliza el ATR relativo para rankear
         atr_dict = {}
+        self.atr_values = {}
         for sym in usdt_tickers:
-            klines = await self.client.futures_klines(symbol=sym, interval='5m', limit=15)
-            trs    = []
+            klines = await self.client.futures_klines(
+                symbol=sym, interval='5m', limit=15
+            )
+            trs = []
             for candle, prev in zip(klines[1:], klines[:-1]):
-                high       = float(candle[2])
-                low        = float(candle[3])
+                high = float(candle[2])
+                low = float(candle[3])
                 prev_close = float(prev[4])
-                tr         = max(high - low,
-                                 abs(high - prev_close),
-                                 abs(low  - prev_close))
+                tr = max(
+                    high - low,
+                    abs(high - prev_close),
+                    abs(low - prev_close)
+                )
                 trs.append(tr)
             atr_abs = (sum(trs[-14:]) / 14) if len(trs) >= 14 else 0.0
-            atr_dict[sym] = atr_abs
+            close_price = float(klines[-1][4])
+            atr_pct = atr_abs / close_price if close_price else 0.0
+            atr_dict[sym] = atr_pct
+            self.atr_values[sym] = atr_abs
 
-        # 3) Quedarnos con los top TOP_VOLATILITY por ATR
-        self.atr_values = atr_dict  # guardamos para uso posterior
-        sorted_by_atr = sorted(atr_dict.keys(), key=lambda s: atr_dict[s], reverse=True)
+        # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
+        sorted_by_atr = sorted(
+            atr_dict.keys(), key=lambda s: atr_dict[s], reverse=True
+        )
         self.symbols = sorted_by_atr[:TOP_VOLATILITY]
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "[INIT] TOP_VOLATILITY symbols:", self.symbols)
 
