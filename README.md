@@ -8,3 +8,7 @@ This project requires the following environment variables to run:
 - `TELEGRAM_CHAT_ID` – ID of the Telegram chat where messages will be sent.
 
 Set these variables in your environment before running `imbalance.py`.
+
+The 24-hour futures volume used to rank pairs is obtained via
+`client.futures_ticker()`, which provides a `quoteVolume` field for each
+symbol.
