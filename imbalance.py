@@ -411,10 +411,9 @@ class ImbalanceBot:
         # 1) Obtener todos los tickers USDT y su volumen negociado en las 
         #    últimas 24 horas
         tickers   = await self.client.futures_ticker()
-        vol_info  = await self.client.futures_24hr_ticker()
         vol_dict  = {
-            t['symbol']: float(t['quoteVolume'])
-            for t in vol_info if t['symbol'].endswith('USDT')
+            t['symbol']: float(t.get('quoteVolume', 0))
+            for t in tickers if t['symbol'].endswith('USDT')
         }
         usdt_tickers = [t['symbol'] for t in tickers if t['symbol'].endswith('USDT')]
         # Excluir explícitamente BTCUSDT, ETHUSDT y algunos adicionales
