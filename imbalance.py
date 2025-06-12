@@ -58,7 +58,7 @@ LOCAL_TZ           = ZoneInfo('America/Asuncion')
 
 # Parámetros para seleccionar pares
 TOP_VOLUME         = 70
-TOP_VOLATILITY     = 25    # Solo 1 par para pruebas
+TOP_VOLATILITY     = 25    # Cantidad de pares a seguir segun ATR relativo
 CANDIDATE_POOL     = 200
 
 # Ventana para buckets de 1 segundo (para CVD/VWAP si se usa)
@@ -407,6 +407,15 @@ class ImbalanceBot:
         """
         # 1) Obtener todos los tickers USDT y su volumen negociado en las 
         #    últimas 24 horas
+ fs8j5w-codex/filtrar-pares-con-movimientos-rápidos-usando-atr
+        tickers = await self.client.futures_ticker()
+        # El propio futures_ticker incluye quoteVolume, no se necesita otro endpoint
+        vol_dict = {
+            t['symbol']: float(t['quoteVolume'])
+            for t in tickers if t['symbol'].endswith('USDT')
+        }
+        usdt_tickers = list(vol_dict.keys())
+
         tickers   = await self.client.futures_ticker()
         vol_info  = await self.client.futures_24hr_ticker()
         vol_dict  = {
@@ -414,6 +423,7 @@ class ImbalanceBot:
             for t in vol_info if t['symbol'].endswith('USDT')
         }
         usdt_tickers = [t['symbol'] for t in tickers if t['symbol'].endswith('USDT')]
+ main
         # Excluir explícitamente BTCUSDT, ETHUSDT y algunos adicionales
         usdt_tickers = [
             s for s in usdt_tickers
@@ -427,7 +437,11 @@ class ImbalanceBot:
         )[:TOP_VOLUME]
         print(
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+ fs8j5w-codex/filtrar-pares-con-movimientos-rápidos-usando-atr
+            "[INIT] Tickers tras filtro de volumen:", len(usdt_tickers)
+
             "[INIT] Total tickers USDT:", len(usdt_tickers)
+ main
         )
 
         # 2) Calcular ATR(5 min) para cada símbolo. Se guarda el ATR absoluto
