@@ -58,7 +58,7 @@ LOCAL_TZ           = ZoneInfo('America/Asuncion')
 
 # Parámetros para seleccionar pares
 TOP_VOLUME         = 70
-TOP_VOLATILITY     = 25    # Solo 1 par para pruebas
+TOP_VOLATILITY     = 25    # Cantidad de pares a seguir segun ATR relativo
 CANDIDATE_POOL     = 200
 
 # Ventana para buckets de 1 segundo (para CVD/VWAP si se usa)
