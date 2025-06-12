@@ -6,15 +6,18 @@ from decimal import Decimal
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from collections import deque
+import os
 import aiohttp
 import websockets
 from binance import AsyncClient, BinanceAPIException, Client
 
 # ---- Credenciales ----
-API_KEY = 'X2oer6R2r3ZnRvcypc2K7TlDSKbb5GcjdeSi8l6nEkhbPW0lAYB5q7tTLSVQ2wFb'
-API_SECRET = 'q9pNzEyldHeUml9wVIkorDEbb5wo0ZgqgI3szIxHtVuegtMI3SjDqPYpvfTAQdv2'
-TELEGRAM_BOT_TOKEN = '7683862762:AAFsjnRZ0elEccfbn-0kI_pAiQUKk5vOJtQ'
-TELEGRAM_CHAT_ID = '1485497941'
+# Las credenciales se obtienen de las variables de entorno:
+#   API_KEY, API_SECRET, TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID
+API_KEY = os.getenv('API_KEY')
+API_SECRET = os.getenv('API_SECRET')
+TELEGRAM_BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
+TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID')
 
 # ---- Parámetros Permanentes ----
 LEVERAGE            = 30
