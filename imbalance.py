@@ -259,18 +259,16 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
               "– ERROR GENÉRICO TP (", sym, "):", e)
 
 
-async def compute_rsi(closes, period=5):
-    if len(closes) < period + 1:
+async def compute_cci(typicals, period=5):
+    """Compute Commodity Channel Index (CCI) from typical prices."""
+    if len(typicals) < period:
         return None
-    deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
-    gains = [d if d > 0 else 0 for d in deltas][-period:]
-    losses = [-d if d < 0 else 0 for d in deltas][-period:]
-    avg_gain = sum(gains) / period
-    avg_loss = sum(losses) / period
-    if avg_loss == 0:
-        return 100
-    rs = avg_gain / avg_loss
-    return 100 - (100 / (1 + rs))
+    series = typicals[-period:]
+    sma = sum(series) / period
+    mean_dev = sum(abs(tp - sma) for tp in series) / period
+    if mean_dev == 0:
+        return 0.0
+    return (typicals[-1] - sma) / (0.015 * mean_dev)
 
 
 class ImbalanceBot:
@@ -318,9 +316,12 @@ class ImbalanceBot:
 
         # Historial de cierres de velas 1m para cada símbolo (hasta 6 cierres)
         self.closes_history     = {}
+        # Historial de precios típicos para CCI
+        self.typical_history    = {}
 
-        # Almacenar último RSI5 calculado por símbolo
-        self.rsi5              = {}
+        # Almacenar último CCI5 calculado y el previo por símbolo
+        self.cci5              = {}
+        self.prev_cci          = {}
 
         # ⚡ ADDED: almacenamiento del último máximo y mínimo de vela 1m
         self.last_candle_high   = {}  # ⚡ ADDED
@@ -492,9 +493,11 @@ class ImbalanceBot:
 
             # Historial de cierres 1m y últimos high/low de vela
             self.closes_history[s]     = deque(maxlen=6)
+            self.typical_history[s]    = deque(maxlen=6)
             self.last_candle_high[s]   = None  # ⚡ ADDED
             self.last_candle_low[s]    = None  # ⚡ ADDED
-            self.rsi5[s]               = None
+            self.cci5[s]               = None
+            self.prev_cci[s]           = None
 
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "– Pares seleccionados:", self.symbols)
 
@@ -588,19 +591,28 @@ class ImbalanceBot:
                 k = data.get('k', {})
                 if k.get('x', False):  # Vela 1m cerrada
                     close_price = float(k.get('c', 0))
+                    high_val    = float(k.get('h', 0))
+                    low_val     = float(k.get('l', 0))
+
                     self.closes_history[sym].append(close_price)
-                    rsi_val = await compute_rsi(list(self.closes_history[sym]))
-                    self.rsi5[sym] = rsi_val
+                    typical = (high_val + low_val + close_price) / 3
+                    self.typical_history[sym].append(typical)
+
+                    prev = self.cci5.get(sym)
+                    cci_val = await compute_cci(list(self.typical_history[sym]))
+                    self.prev_cci[sym] = prev
+                    self.cci5[sym] = cci_val
+
                     # ⚡ ADDED: almacenar high y low de la vela cerrada
-                    high_val = float(k.get('h', 0))
-                    low_val  = float(k.get('l', 0))
                     self.last_candle_high[sym] = high_val  # ⚡ ADDED
                     self.last_candle_low[sym]  = low_val   # ⚡ ADDED
                     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                           "[DEBUG_reader]   → Vela 1m cerrada para", sym,
                           ", close:", close_price,
                           ", high:", high_val,
-                          ", low:", low_val)
+                          ", low:", low_val,
+                          ", cci:", cci_val,
+                          ", prev:", prev)
 
     async def _process_queue(self):
         """
@@ -614,7 +626,8 @@ class ImbalanceBot:
             bids = data.get('b', [])[:DEPTH_LEVEL_NARROW]
             asks = data.get('a', [])[:DEPTH_LEVEL_NARROW]
             sym  = msg['stream'].split('@')[0].upper()
-            rsi  = self.rsi5.get(sym)
+            cci      = self.cci5.get(sym)
+            prev_cci = self.prev_cci.get(sym)
 
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                   "[DEBUG_process_queue] Procesando DEPTH5 para", sym)
@@ -737,7 +750,10 @@ class ImbalanceBot:
                 self.imb_wide_run[sym]   >= RUN_IMB_TICKS and
                 bid_rise
             ):
-                if not (rsi is not None and rsi < 40):
+                if not (
+                    cci is not None and prev_cci is not None and
+                    prev_cci > 0 and cci > prev_cci
+                ):
                     continue
                 # ⚡ ADDED: filtro de breakout para LONG
                 last_high = self.last_candle_high.get(sym)
@@ -780,7 +796,10 @@ class ImbalanceBot:
                 self.imb_wide_run_neg[sym]   >= RUN_IMB_TICKS and
                 ask_fall
             ):
-                if not (rsi is not None and rsi > 60):
+                if not (
+                    cci is not None and prev_cci is not None and
+                    prev_cci < 0 and cci < prev_cci
+                ):
                     continue
                 # ⚡ ADDED: filtro de breakout para SHORT
                 last_low = self.last_candle_low.get(sym)
