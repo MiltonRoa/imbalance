@@ -259,7 +259,7 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
               "– ERROR GENÉRICO TP (", sym, "):", e)
 
 
-async def compute_cci(typicals, period=5):
+async def compute_cci(typicals, period=10):
     """Compute Commodity Channel Index (CCI) from typical prices.
 
     The input ``typicals`` should contain the typical price of each
@@ -321,13 +321,13 @@ class ImbalanceBot:
         # ATR values
         self.atr_values         = {}
 
-        # Historial de cierres de velas 1m para cada símbolo (hasta 6 cierres)
+        # Historial de cierres de velas 1m para cada símbolo (hasta 11 cierres)
         self.closes_history     = {}
         # Historial de precios típicos para CCI
         self.typical_history    = {}
 
-        # Almacenar último CCI5 calculado y el previo por símbolo
-        self.cci5              = {}
+        # Almacenar último CCI10 calculado y el previo por símbolo
+        self.cci10             = {}
         self.prev_cci          = {}
 
         # ⚡ ADDED: almacenamiento del último máximo y mínimo de vela 1m
@@ -499,16 +499,16 @@ class ImbalanceBot:
             self.initialized[s]        = False
 
             # Historial de cierres 1m y últimos high/low de vela
-            self.closes_history[s]     = deque(maxlen=6)
-            self.typical_history[s]    = deque(maxlen=6)
+            self.closes_history[s]     = deque(maxlen=11)
+            self.typical_history[s]    = deque(maxlen=11)
             self.last_candle_high[s]   = None  # ⚡ ADDED
             self.last_candle_low[s]    = None  # ⚡ ADDED
-            self.cci5[s]               = None
+            self.cci10[s]              = None
             self.prev_cci[s]           = None
 
-        # 5) Llenar historial inicial de cierres y CCI con 5 velas 1m previas
+        # 5) Llenar historial inicial de cierres y CCI con 10 velas 1m previas
         for s in self.symbols:
-            klines_1m = await self.client.futures_klines(symbol=s, interval='1m', limit=5)
+            klines_1m = await self.client.futures_klines(symbol=s, interval='1m', limit=10)
             for k in klines_1m:
                 high = float(k[2])
                 low = float(k[3])
@@ -517,8 +517,8 @@ class ImbalanceBot:
                 self.typical_history[s].append(typical)
                 self.closes_history[s].append(close)
 
-            if len(self.typical_history[s]) == 5:
-                self.cci5[s] = await compute_cci(list(self.typical_history[s]))
+            if len(self.typical_history[s]) == 10:
+                self.cci10[s] = await compute_cci(list(self.typical_history[s]), period=10)
                 self.prev_cci[s] = None
 
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "– Pares seleccionados:", self.symbols)
@@ -620,10 +620,10 @@ class ImbalanceBot:
                     typical = (high_val + low_val + close_price) / 3
                     self.typical_history[sym].append(typical)
 
-                    prev = self.cci5.get(sym)
-                    cci_val = await compute_cci(list(self.typical_history[sym]))
+                    prev = self.cci10.get(sym)
+                    cci_val = await compute_cci(list(self.typical_history[sym]), period=10)
                     self.prev_cci[sym] = prev
-                    self.cci5[sym] = cci_val
+                    self.cci10[sym] = cci_val
 
                     # ⚡ ADDED: almacenar high y low de la vela cerrada
                     self.last_candle_high[sym] = high_val  # ⚡ ADDED
@@ -648,7 +648,7 @@ class ImbalanceBot:
             bids = data.get('b', [])[:DEPTH_LEVEL_NARROW]
             asks = data.get('a', [])[:DEPTH_LEVEL_NARROW]
             sym  = msg['stream'].split('@')[0].upper()
-            cci      = self.cci5.get(sym)
+            cci      = self.cci10.get(sym)
             prev_cci = self.prev_cci.get(sym)
 
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -778,7 +778,8 @@ class ImbalanceBot:
             ):
                 if not (
                     cci is not None and prev_cci is not None and
-                    cci > prev_cci
+                    cci > prev_cci and
+                    cci > 50
                 ):
                     continue
                 # ⚡ ADDED: filtro de breakout para LONG
@@ -824,7 +825,8 @@ class ImbalanceBot:
             ):
                 if not (
                     cci is not None and prev_cci is not None and
-                    cci < prev_cci
+                    cci < prev_cci and
+                    cci < -50
                 ):
                     continue
                 # ⚡ ADDED: filtro de breakout para SHORT
@@ -867,3 +869,4 @@ if __name__ == '__main__':
         asyncio.run(ImbalanceBot(API_KEY, API_SECRET).start())
     except KeyboardInterrupt:
         pass
+
