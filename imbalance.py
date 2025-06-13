@@ -260,7 +260,14 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
 
 
 async def compute_cci(typicals, period=5):
-    """Compute Commodity Channel Index (CCI) from typical prices."""
+    """Compute Commodity Channel Index (CCI) from typical prices.
+
+    The input ``typicals`` should contain the typical price of each
+    candle, calculated as ``(high + low + close) / 3``. This function
+    calculates the SMA of the last ``period`` typical prices, their
+    mean absolute deviation and finally the CCI using the classic
+    ``0.015`` constant.
+    """
     if len(typicals) < period:
         return None
     series = typicals[-period:]
@@ -771,7 +778,7 @@ class ImbalanceBot:
             ):
                 if not (
                     cci is not None and prev_cci is not None and
-                    prev_cci > 0 and cci > prev_cci
+                    cci > prev_cci
                 ):
                     continue
                 # ⚡ ADDED: filtro de breakout para LONG
@@ -817,7 +824,7 @@ class ImbalanceBot:
             ):
                 if not (
                     cci is not None and prev_cci is not None and
-                    prev_cci < 0 and cci < prev_cci
+                    cci < prev_cci
                 ):
                     continue
                 # ⚡ ADDED: filtro de breakout para SHORT
