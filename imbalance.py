@@ -499,6 +499,21 @@ class ImbalanceBot:
             self.cci5[s]               = None
             self.prev_cci[s]           = None
 
+        # 5) Llenar historial inicial de cierres y CCI con 5 velas 1m previas
+        for s in self.symbols:
+            klines_1m = await self.client.futures_klines(symbol=s, interval='1m', limit=5)
+            for k in klines_1m:
+                high = float(k[2])
+                low = float(k[3])
+                close = float(k[4])
+                typical = (high + low + close) / 3
+                self.typical_history[s].append(typical)
+                self.closes_history[s].append(close)
+
+            if len(self.typical_history[s]) == 5:
+                self.cci5[s] = await compute_cci(list(self.typical_history[s]))
+                self.prev_cci[s] = None
+
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "– Pares seleccionados:", self.symbols)
 
     async def _periodic_refilter(self):
