@@ -630,6 +630,10 @@ class ImbalanceBot:
             prev_cci = self.prev_cci.get(sym)
 
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                  "[DEBUG_process_queue] CCI", sym,
+                  "prev:", prev_cci, "actual:", cci)
+
+            print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                   "[DEBUG_process_queue] Procesando DEPTH5 para", sym)
 
             # Warm-up: hasta procesar al menos 1 depth estrecho por símbolo
