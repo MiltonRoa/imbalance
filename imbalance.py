@@ -259,23 +259,6 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
               "– ERROR GENÉRICO TP (", sym, "):", e)
 
 
-async def compute_cci(typicals, period=10):
-    """Compute Commodity Channel Index (CCI) from typical prices.
-
-    The input ``typicals`` should contain the typical price of each
-    candle, calculated as ``(high + low + close) / 3``. This function
-    calculates the SMA of the last ``period`` typical prices, their
-    mean absolute deviation and finally the CCI using the classic
-    ``0.015`` constant.
-    """
-    if len(typicals) < period:
-        return None
-    series = typicals[-period:]
-    sma = sum(series) / period
-    mean_dev = sum(abs(tp - sma) for tp in series) / period
-    if mean_dev == 0:
-        return 0.0
-    return (typicals[-1] - sma) / (0.015 * mean_dev)
 
 
 class ImbalanceBot:
@@ -323,12 +306,6 @@ class ImbalanceBot:
 
         # Historial de cierres de velas 1m para cada símbolo (hasta 11 cierres)
         self.closes_history     = {}
-        # Historial de precios típicos para CCI
-        self.typical_history    = {}
-
-        # Almacenar último CCI10 calculado y el previo por símbolo
-        self.cci10             = {}
-        self.prev_cci          = {}
 
         # ⚡ ADDED: almacenamiento del último máximo y mínimo de vela 1m
         self.last_candle_high   = {}  # ⚡ ADDED
@@ -500,26 +477,10 @@ class ImbalanceBot:
 
             # Historial de cierres 1m y últimos high/low de vela
             self.closes_history[s]     = deque(maxlen=11)
-            self.typical_history[s]    = deque(maxlen=11)
             self.last_candle_high[s]   = None  # ⚡ ADDED
             self.last_candle_low[s]    = None  # ⚡ ADDED
-            self.cci10[s]              = None
-            self.prev_cci[s]           = None
 
-        # 5) Llenar historial inicial de cierres y CCI con 10 velas 1m previas
-        for s in self.symbols:
-            klines_1m = await self.client.futures_klines(symbol=s, interval='1m', limit=10)
-            for k in klines_1m:
-                high = float(k[2])
-                low = float(k[3])
-                close = float(k[4])
-                typical = (high + low + close) / 3
-                self.typical_history[s].append(typical)
-                self.closes_history[s].append(close)
 
-            if len(self.typical_history[s]) == 10:
-                self.cci10[s] = await compute_cci(list(self.typical_history[s]), period=10)
-                self.prev_cci[s] = None
 
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "– Pares seleccionados:", self.symbols)
 
@@ -617,13 +578,6 @@ class ImbalanceBot:
                     low_val     = float(k.get('l', 0))
 
                     self.closes_history[sym].append(close_price)
-                    typical = (high_val + low_val + close_price) / 3
-                    self.typical_history[sym].append(typical)
-
-                    prev = self.cci10.get(sym)
-                    cci_val = await compute_cci(list(self.typical_history[sym]), period=10)
-                    self.prev_cci[sym] = prev
-                    self.cci10[sym] = cci_val
 
                     # ⚡ ADDED: almacenar high y low de la vela cerrada
                     self.last_candle_high[sym] = high_val  # ⚡ ADDED
@@ -632,9 +586,7 @@ class ImbalanceBot:
                           "[DEBUG_reader]   → Vela 1m cerrada para", sym,
                           ", close:", close_price,
                           ", high:", high_val,
-                          ", low:", low_val,
-                          ", cci:", cci_val,
-                          ", prev:", prev)
+                          ", low:", low_val)
 
     async def _process_queue(self):
         """
@@ -648,13 +600,6 @@ class ImbalanceBot:
             bids = data.get('b', [])[:DEPTH_LEVEL_NARROW]
             asks = data.get('a', [])[:DEPTH_LEVEL_NARROW]
             sym  = msg['stream'].split('@')[0].upper()
-            cci      = self.cci10.get(sym)
-            prev_cci = self.prev_cci.get(sym)
-
-            print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                  "[DEBUG_process_queue] CCI", sym,
-                  "prev:", prev_cci, "actual:", cci)
-
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                   "[DEBUG_process_queue] Procesando DEPTH5 para", sym)
 
@@ -776,12 +721,6 @@ class ImbalanceBot:
                 self.imb_wide_run[sym]   >= RUN_IMB_TICKS and
                 bid_rise
             ):
-                if not (
-                    cci is not None and prev_cci is not None and
-                    cci > prev_cci and
-                    cci > 50
-                ):
-                    continue
                 # ⚡ ADDED: filtro de breakout para LONG
                 last_high = self.last_candle_high.get(sym)
                 entry     = float(self.last_best_bid[sym])
@@ -823,12 +762,6 @@ class ImbalanceBot:
                 self.imb_wide_run_neg[sym]   >= RUN_IMB_TICKS and
                 ask_fall
             ):
-                if not (
-                    cci is not None and prev_cci is not None and
-                    cci < prev_cci and
-                    cci < -50
-                ):
-                    continue
                 # ⚡ ADDED: filtro de breakout para SHORT
                 last_low = self.last_candle_low.get(sym)
                 entry    = float(self.last_best_ask[sym])
