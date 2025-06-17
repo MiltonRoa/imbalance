@@ -28,8 +28,10 @@ DEPTH_LEVEL_NARROW  = 5
 DEPTH_LEVEL_WIDE    = 20  # Ahora tomamos top 20 niveles (depth20@100ms)
 
 # Bases para calcular los pesos de desequilibrio
-BASE_NARROW = 0.8
-BASE_WIDE   = 0.85
+# Utilizamos exponenciales para que los pesos decaigan más rápido
+# math.exp(-0.5) ≈ 0.6065 y math.exp(-0.3) ≈ 0.7408
+BASE_NARROW = math.exp(-0.5)
+BASE_WIDE   = math.exp(-0.3)
 
 # Pesos para imbalance estrecho (5 niveles, decrecientes exponencialmente)
 WEIGHTS_NARROW = [
