@@ -27,12 +27,19 @@ RISK_PER_TRADE      = Decimal('2')
 DEPTH_LEVEL_NARROW  = 5
 DEPTH_LEVEL_WIDE    = 20  # Ahora tomamos top 20 niveles (depth20@100ms)
 
-# Pesos para imbalance estrecho (5 niveles)
-WEIGHTS_NARROW = [1.0, 0.8, 0.6, 0.4, 0.2]
+# Bases para calcular los pesos de desequilibrio
+BASE_NARROW = 0.8
+BASE_WIDE   = 0.85
 
-# Pesos para imbalance amplio (20 niveles, decrecientes de 1.0 a 0.05)
+# Pesos para imbalance estrecho (5 niveles, decrecientes exponencialmente)
+WEIGHTS_NARROW = [
+    BASE_NARROW ** i
+    for i in range(DEPTH_LEVEL_NARROW)
+]
+
+# Pesos para imbalance amplio (20 niveles, decrecientes exponencialmente)
 WEIGHTS_WIDE   = [
-    1.0 - i * (0.95) / (DEPTH_LEVEL_WIDE - 1)
+    BASE_WIDE ** i
     for i in range(DEPTH_LEVEL_WIDE)
 ]
 
