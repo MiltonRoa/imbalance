@@ -17,5 +17,6 @@ symbol.
 
 Order book imbalances use exponentially decaying weights.  The
 decay factors can be tuned by editing `BASE_NARROW` and `BASE_WIDE` at
-the top of `imbalance.py`.  Smaller values make deeper levels contribute
-less to the final imbalance calculation.
+the top of `imbalance.py`.  By default these are `math.exp(-0.5)` and
+`math.exp(-0.3)` (≈0.6065 and ≈0.7408), respectively, so deeper levels
+contribute less to the final imbalance calculation.
