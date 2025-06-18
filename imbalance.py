@@ -383,6 +383,31 @@ class ImbalanceBot:
             self.last_candle_high[s]= None
             self.last_candle_low[s] = None
 
+        # 5) Precargar historiales y EMAs
+        for s in self.symbols:
+            try:
+                klines = await self.client.futures_klines(
+                    symbol=s, interval='1m', limit=30
+                )
+                for candle in klines:
+                    close_val = float(candle[4])
+                    self.closes_history[s].append(close_val)
+                if klines:
+                    last = klines[-1]
+                    self.last_candle_high[s] = float(last[2])
+                    self.last_candle_low[s]  = float(last[3])
+                if len(self.closes_history[s]) >= 9:
+                    closes9 = list(self.closes_history[s])[-9:]
+                    self.ema9[s] = sum(closes9) / 9
+                if len(self.closes_history[s]) >= 26:
+                    closes26 = list(self.closes_history[s])[-26:]
+                    self.ema26[s] = sum(closes26) / 26
+            except Exception as e:
+                print(
+                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                    f"[ERROR] Al precargar datos de {s}:", e,
+                )
+
 
 
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "– Pares seleccionados:", self.symbols)
