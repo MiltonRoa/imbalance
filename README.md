@@ -13,10 +13,5 @@ The 24-hour futures volume used to rank pairs is obtained via
 `client.futures_ticker()`, which provides a `quoteVolume` field for each
 symbol.
 
-## Weight configuration
-
-Order book imbalances use exponentially decaying weights.  The
-decay factors can be tuned by editing `BASE_NARROW` and `BASE_WIDE` at
-the top of `imbalance.py`.  By default these are `math.exp(-0.5)` and
-`math.exp(-0.3)` (≈0.6065 and ≈0.7408), respectively, so deeper levels
-contribute less to the final imbalance calculation.
+Signals are generated when the 9-period EMA crosses the 26-period EMA
+on the 1 minute candles for the selected symbols.
