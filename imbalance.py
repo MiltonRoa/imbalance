@@ -42,7 +42,8 @@ TOP_VOLATILITY     = 25    # Solo 1 par para pruebas
 CANDIDATE_POOL     = 200
 
 # Filtro de distancia EMA
-EMA_DIFF_LOOKBACK  = 3     # Cuántas velas atrás revisar
+EMA_DIFF_LOOKBACK  = 8     # Número de velas previas a considerar
+INIT_CANDLES       = max(30, 26 + EMA_DIFF_LOOKBACK)
 DISTANCE_FACTOR    = 1.5   # Multiplicador sobre la volatilidad (ATR %)
 
 
@@ -354,6 +355,10 @@ class ImbalanceBot:
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
             "[INIT] Total tickers USDT:", len(usdt_tickers)
         )
+        print(
+            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+            f"[INIT] EMA_DIFF_LOOKBACK en uso: {EMA_DIFF_LOOKBACK}"
+        )
 
         # 2) Calcular ATR(5 min) para cada símbolo. Se guarda el ATR absoluto
         #    para uso posterior (SL/TP) y se utiliza el ATR relativo para rankear
@@ -392,18 +397,18 @@ class ImbalanceBot:
         # 4) Inicializar estructuras por símbolo
         for s in self.symbols:
             self.last_signal_time[s] = 0
-            self.closes_history[s]   = deque(maxlen=30)
+            self.closes_history[s]   = deque(maxlen=INIT_CANDLES)
             self.ema9[s]            = None
             self.ema26[s]           = None
             self.last_candle_high[s]= None
             self.last_candle_low[s] = None
-            self.ema_diff_history[s]= deque(maxlen=30)
+            self.ema_diff_history[s]= deque(maxlen=INIT_CANDLES)
 
         # 5) Precargar historiales y EMAs
         for s in self.symbols:
             try:
                 klines = await self.client.futures_klines(
-                    symbol=s, interval='1m', limit=30
+                    symbol=s, interval='1m', limit=INIT_CANDLES
                 )
                 for candle in klines:
                     close_val = float(candle[4])
@@ -465,6 +470,7 @@ class ImbalanceBot:
             await asyncio.sleep(REFILTER_INTERVAL)
             ts_str = datetime.now(LOCAL_TZ).strftime('%H:%M:%S')
             print(ts_str, "– Refiltrando pares... Símbolos actuales:", self.symbols)
+            print(ts_str, f"– EMA_DIFF_LOOKBACK actual: {EMA_DIFF_LOOKBACK}")
             await self._init_symbols()
             # ⚡ ADDED: cerrar el WebSocket para reconectar
             if self.ws:
@@ -511,25 +517,24 @@ class ImbalanceBot:
                     # Calcular umbral basado en la volatilidad y mostrarlo
                     atr_pct = self.atr_pct_values.get(sym, 0)
                     threshold = DISTANCE_FACTOR * atr_pct
-                    print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                          "[DEBUG_reader] threshold:", threshold)
-                    # Debugging: show the EMA difference at the lookback position
-                    hist = self.ema_diff_history.get(sym, [])
-                    ema_diff_lb = (
-                        hist[-EMA_DIFF_LOOKBACK] if len(hist) >= EMA_DIFF_LOOKBACK
-                        else None
-                    )
+                    # Obtener el máximo de diferencias EMA en la ventana de lookback
+                    hist_list = list(self.ema_diff_history.get(sym, []))
+                    lookback_slice = hist_list[-EMA_DIFF_LOOKBACK:]
+                    ema_diff_lb = max(lookback_slice) if lookback_slice else None
+
+                    # Mostrar el par, el umbral y el valor de lookback utilizado
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                        "[DEBUG_reader] EMA_DIFF_LOOKBACK:", ema_diff_lb,
+                        f"[DEBUG_reader] {sym} threshold={threshold} lookback={EMA_DIFF_LOOKBACK} max_diff={ema_diff_lb}",
                     )
 
                     now_ts = time.time()
                     if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
                         atr = self.atr_values.get(sym, 0)
-                        hist = self.ema_diff_history.get(sym, [])
-                        if (atr > 0 and len(hist) >= EMA_DIFF_LOOKBACK and
-                                hist[-EMA_DIFF_LOOKBACK] >= threshold):
+                        hist_list = list(self.ema_diff_history.get(sym, []))
+                        lookback_slice = hist_list[-EMA_DIFF_LOOKBACK:]
+                        max_diff = max(lookback_slice) if lookback_slice else None
+                        if (atr > 0 and max_diff is not None and max_diff >= threshold):
                             if cross_up:
                                 sl = close_price - atr
                                 tp = close_price + 2 * atr
