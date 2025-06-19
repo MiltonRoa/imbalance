@@ -408,16 +408,44 @@ class ImbalanceBot:
                 for candle in klines:
                     close_val = float(candle[4])
                     self.closes_history[s].append(close_val)
+
                 if klines:
                     last = klines[-1]
                     self.last_candle_high[s] = float(last[2])
                     self.last_candle_low[s]  = float(last[3])
-                if len(self.closes_history[s]) >= 9:
-                    closes9 = list(self.closes_history[s])[-9:]
-                    self.ema9[s] = sum(closes9) / 9
-                if len(self.closes_history[s]) >= 26:
-                    closes26 = list(self.closes_history[s])[-26:]
-                    self.ema26[s] = sum(closes26) / 26
+
+                closes = list(self.closes_history[s])
+
+                # EMA iniciales por promedio simple
+                ema9  = sum(closes[:9]) / 9 if len(closes) >= 9 else None
+                ema26_tmp = None
+                if len(closes) >= 26:
+                    # Actualizar ema9 hasta la vela 26
+                    ema9_tmp = ema9
+                    for price in closes[9:26]:
+                        ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                    ema26_tmp = sum(closes[:26]) / 26
+
+                    # Iterar precios restantes calculando EMAs y distancias
+                    for price in closes[26:]:
+                        ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                        ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
+                        diff_pct = abs(ema9_tmp - ema26_tmp) / price if price else 0.0
+                        self.ema_diff_history[s].append(diff_pct)
+
+                    self.ema9[s]  = ema9_tmp
+                    self.ema26[s] = ema26_tmp
+                elif ema9 is not None:
+                    # Solo EMA9 disponible, actualizarla a través del resto de precios
+                    ema9_tmp = ema9
+                    for price in closes[9:]:
+                        ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                    self.ema9[s] = ema9_tmp
+
+                # Asegurar historial de diferencias con longitud mínima
+                while len(self.ema_diff_history[s]) < EMA_DIFF_LOOKBACK:
+                    self.ema_diff_history[s].append(0.0)
+
             except Exception as e:
                 print(
                     datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
