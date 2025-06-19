@@ -444,52 +444,55 @@ class ImbalanceBot:
 
             if f"@kline_1m" in stream:
                 k = data.get('k', {})
-                if k.get('x', False):  # Vela 1m cerrada
-                    close_price = float(k.get('c', 0))
-                    high_val    = float(k.get('h', 0))
-                    low_val     = float(k.get('l', 0))
+                close_price = float(k.get('c', 0))
+                high_val    = float(k.get('h', 0))
+                low_val     = float(k.get('l', 0))
+                is_closed   = k.get('x', False)
 
-                    self.closes_history[sym].append(close_price)
+                if len(self.closes_history[sym]) >= 26:
+                    prev_ema9  = self.ema9.get(sym)
+                    prev_ema26 = self.ema26.get(sym)
+                    if prev_ema9 is None:
+                        prev_ema9  = sum(list(self.closes_history[sym])[-9:]) / 9
+                        prev_ema26 = sum(list(self.closes_history[sym])[-26:]) / 26
 
-                    # ⚡ ADDED: almacenar high y low de la vela cerrada
-                    self.last_candle_high[sym] = high_val  # ⚡ ADDED
-                    self.last_candle_low[sym]  = low_val   # ⚡ ADDED
-                    # Calcular EMAs y generar señales
-                    if len(self.closes_history[sym]) >= 26:
-                        prev_ema9  = self.ema9.get(sym)
-                        prev_ema26 = self.ema26.get(sym)
-                        if prev_ema9 is None:
-                            prev_ema9  = sum(list(self.closes_history[sym])[-9:]) / 9
-                            prev_ema26 = sum(list(self.closes_history[sym])[-26:]) / 26
-                        ema9  = close_price * (2/10) + prev_ema9 * (1 - 2/10)
-                        ema26 = close_price * (2/27) + prev_ema26 * (1 - 2/27)
-                        self.ema9[sym] = ema9
-                        self.ema26[sym]= ema26
-                        cross_up   = prev_ema9 <= prev_ema26 and ema9 > ema26
-                        cross_down = prev_ema9 >= prev_ema26 and ema9 < ema26
+                    ema9_tmp  = close_price * (2/10) + prev_ema9 * (1 - 2/10)
+                    ema26_tmp = close_price * (2/27) + prev_ema26 * (1 - 2/27)
+                    cross_up   = prev_ema9 <= prev_ema26 and ema9_tmp > ema26_tmp
+                    cross_down = prev_ema9 >= prev_ema26 and ema9_tmp < ema26_tmp
 
-                        now_ts = time.time()
-                        if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
-                            atr = self.atr_values.get(sym, 0)
-                            if atr > 0:
-                                if cross_up:
-                                    sl = close_price - atr
-                                    tp = close_price + 2 * atr
-                                    asyncio.create_task(
-                                        place_futures_order_async(self.client, sym, 'long', close_price, sl, tp))
-                                    self.last_signal_time[sym] = now_ts
-                                elif cross_down:
-                                    sl = close_price + atr
-                                    tp = close_price - 2 * atr
-                                    asyncio.create_task(
-                                        place_futures_order_async(self.client, sym, 'short', close_price, sl, tp))
-                                    self.last_signal_time[sym] = now_ts
+                    now_ts = time.time()
+                    if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
+                        atr = self.atr_values.get(sym, 0)
+                        if atr > 0:
+                            if cross_up:
+                                sl = close_price - atr
+                                tp = close_price + 2 * atr
+                                asyncio.create_task(
+                                    place_futures_order_async(self.client, sym, 'long', close_price, sl, tp))
+                                self.last_signal_time[sym] = now_ts
+                            elif cross_down:
+                                sl = close_price + atr
+                                tp = close_price - 2 * atr
+                                asyncio.create_task(
+                                    place_futures_order_async(self.client, sym, 'short', close_price, sl, tp))
+                                self.last_signal_time[sym] = now_ts
 
-                    print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                          "[DEBUG_reader]   → Vela 1m cerrada para", sym,
-                          ", close:", close_price,
-                          ", high:", high_val,
-                          ", low:", low_val)
+                    if is_closed:
+                        self.closes_history[sym].append(close_price)
+
+                        # ⚡ ADDED: almacenar high y low de la vela cerrada
+                        self.last_candle_high[sym] = high_val  # ⚡ ADDED
+                        self.last_candle_low[sym]  = low_val   # ⚡ ADDED
+
+                        self.ema9[sym] = ema9_tmp
+                        self.ema26[sym]= ema26_tmp
+
+                        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                              "[DEBUG_reader]   → Vela 1m cerrada para", sym,
+                              ", close:", close_price,
+                              ", high:", high_val,
+                              ", low:", low_val)
 
 
 if __name__ == '__main__':

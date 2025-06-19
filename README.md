@@ -13,5 +13,6 @@ The 24-hour futures volume used to rank pairs is obtained via
 `client.futures_ticker()`, which provides a `quoteVolume` field for each
 symbol.
 
-Signals are generated when the 9-period EMA crosses the 26-period EMA
-on the 1 minute candles for the selected symbols.
+Signals are generated in real time when the 9-period EMA crosses the
+26-period EMA for the selected symbols. The bot reacts to every kline
+update rather than waiting for the 1‑minute candle to close.
