@@ -480,13 +480,18 @@ class ImbalanceBot:
                     # Distancia actual entre EMAs en porcentaje
                     ema_diff_pct = abs(ema9_tmp - ema26_tmp) / close_price if close_price else 0.0
 
+                    # Calcular umbral basado en la volatilidad y mostrarlo
+                    atr_pct = self.atr_pct_values.get(sym, 0)
+                    threshold = DISTANCE_FACTOR * atr_pct
+                    print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                          "[DEBUG_reader] threshold:", threshold)
+
                     now_ts = time.time()
                     if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
                         atr = self.atr_values.get(sym, 0)
-                        atr_pct = self.atr_pct_values.get(sym, 0)
                         hist = self.ema_diff_history.get(sym, [])
                         if (atr > 0 and len(hist) >= EMA_DIFF_LOOKBACK and
-                                hist[-EMA_DIFF_LOOKBACK] >= DISTANCE_FACTOR * atr_pct):
+                                hist[-EMA_DIFF_LOOKBACK] >= threshold):
                             if cross_up:
                                 sl = close_price - atr
                                 tp = close_price + 2 * atr
