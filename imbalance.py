@@ -530,7 +530,7 @@ class ImbalanceBot:
                     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                           "[DEBUG_reader] threshold:", threshold)
                     # Debugging: show the max EMA difference within the lookback
-                    hist = self.ema_diff_history.get(sym, [])
+                    hist = list(self.ema_diff_history.get(sym, []))
                     lookback_slice = hist[-EMA_DIFF_LOOKBACK:] if len(hist) >= EMA_DIFF_LOOKBACK else []
                     ema_diff_lb = max(lookback_slice) if lookback_slice else None
                     print(
@@ -544,7 +544,7 @@ class ImbalanceBot:
                         hist_list = list(self.ema_diff_history.get(sym, []))
                         lookback_slice = hist_list[-EMA_DIFF_LOOKBACK:]
 
-                        hist = self.ema_diff_history.get(sym, [])
+                        hist = list(self.ema_diff_history.get(sym, []))
                         lookback_slice = hist[-EMA_DIFF_LOOKBACK:] if len(hist) >= EMA_DIFF_LOOKBACK else []
                         max_diff = max(lookback_slice) if lookback_slice else None
                         if (atr > 0 and max_diff is not None and max_diff >= threshold):
