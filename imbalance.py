@@ -42,7 +42,7 @@ TOP_VOLATILITY     = 25    # Solo 1 par para pruebas
 CANDIDATE_POOL     = 200
 
 # Filtro de distancia EMA
-EMA_DIFF_LOOKBACK  = 8     # Número de velas previas a considerar
+EMA_DIFF_LOOKBACK  = 8     # Velas previas para calcular el máximo de distancia EMA
 INIT_CANDLES       = max(30, 26 + EMA_DIFF_LOOKBACK)
 DISTANCE_FACTOR    = 1.5   # Multiplicador sobre la volatilidad (ATR %)
 
