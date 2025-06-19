@@ -42,7 +42,11 @@ TOP_VOLATILITY     = 25    # Solo 1 par para pruebas
 CANDIDATE_POOL     = 200
 
 # Filtro de distancia EMA
+6fmof3-codex/modificar-lógica-de-análisis-ema_diff_lookback
+EMA_DIFF_LOOKBACK  = 8     # Velas previas para calcular el máximo de distancia EMA
+
 EMA_DIFF_LOOKBACK  = 8     # Número de velas previas a considerar
+ main
 INIT_CANDLES       = max(30, 26 + EMA_DIFF_LOOKBACK)
 DISTANCE_FACTOR    = 1.5   # Multiplicador sobre la volatilidad (ATR %)
 
@@ -517,6 +521,17 @@ class ImbalanceBot:
                     # Calcular umbral basado en la volatilidad y mostrarlo
                     atr_pct = self.atr_pct_values.get(sym, 0)
                     threshold = DISTANCE_FACTOR * atr_pct
+ 6fmof3-codex/modificar-lógica-de-análisis-ema_diff_lookback
+                    # Obtener el máximo de diferencias EMA en la ventana de lookback
+                    hist_list = list(self.ema_diff_history.get(sym, []))
+                    lookback_slice = hist_list[-EMA_DIFF_LOOKBACK:]
+                    ema_diff_lb = max(lookback_slice) if lookback_slice else None
+
+                    # Mostrar el par, el umbral y el valor de lookback utilizado
+                    print(
+                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                        f"[DEBUG_reader] {sym} threshold={threshold} lookback={EMA_DIFF_LOOKBACK} max_diff={ema_diff_lb}",
+
                     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                           "[DEBUG_reader] threshold:", threshold)
                     # Debugging: show the max EMA difference within the lookback
@@ -526,13 +541,19 @@ class ImbalanceBot:
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                         "[DEBUG_reader] EMA_DIFF_LOOKBACK max:", ema_diff_lb,
+ main
                     )
 
                     now_ts = time.time()
                     if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
                         atr = self.atr_values.get(sym, 0)
+ 6fmof3-codex/modificar-lógica-de-análisis-ema_diff_lookback
+                        hist_list = list(self.ema_diff_history.get(sym, []))
+                        lookback_slice = hist_list[-EMA_DIFF_LOOKBACK:]
+
                         hist = self.ema_diff_history.get(sym, [])
                         lookback_slice = hist[-EMA_DIFF_LOOKBACK:] if len(hist) >= EMA_DIFF_LOOKBACK else []
+ main
                         max_diff = max(lookback_slice) if lookback_slice else None
                         if (atr > 0 and max_diff is not None and max_diff >= threshold):
                             if cross_up:
