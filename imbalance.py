@@ -485,9 +485,16 @@ class ImbalanceBot:
                     threshold = DISTANCE_FACTOR * atr_pct
                     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                           "[DEBUG_reader] threshold:", threshold)
-                    # Debugging: show lookback parameter
-                    print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                          "[DEBUG_reader] EMA_DIFF_LOOKBACK:", EMA_DIFF_LOOKBACK)
+                    # Debugging: show the EMA difference at the lookback position
+                    hist = self.ema_diff_history.get(sym, [])
+                    ema_diff_lb = (
+                        hist[-EMA_DIFF_LOOKBACK] if len(hist) >= EMA_DIFF_LOOKBACK
+                        else None
+                    )
+                    print(
+                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                        "[DEBUG_reader] EMA_DIFF_LOOKBACK:", ema_diff_lb,
+                    )
 
                     now_ts = time.time()
                     if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
