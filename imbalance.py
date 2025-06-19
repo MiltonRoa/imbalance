@@ -488,6 +488,11 @@ class ImbalanceBot:
                     # Debugging: show lookback parameter
                     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                           "[DEBUG_reader] EMA_DIFF_LOOKBACK:", EMA_DIFF_LOOKBACK)
+                    hist = self.ema_diff_history.get(sym, [])
+                    diff_ref = (hist[-EMA_DIFF_LOOKBACK]
+                                if len(hist) >= EMA_DIFF_LOOKBACK else None)
+                    print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                          "[DEBUG_reader] diff_ref:", diff_ref)
 
                     now_ts = time.time()
                     if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
