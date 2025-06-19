@@ -9,6 +9,20 @@ This project requires the following environment variables to run:
 
 Set these variables in your environment before running `imbalance.py`.
 
+## Setup
+
+Install the required packages using pip:
+
+```bash
+pip install -r requirements.txt
+```
+
+Then run the bot with:
+
+```bash
+python imbalance.py
+```
+
 The 24-hour futures volume used to rank pairs is obtained via
 `client.futures_ticker()`, which provides a `quoteVolume` field for each
 symbol.
@@ -16,3 +30,8 @@ symbol.
 Signals are generated in real time when the 9-period EMA crosses the
 26-period EMA for the selected symbols. The bot reacts to every kline
 update rather than waiting for the 1‑minute candle to close.
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for
+details.
