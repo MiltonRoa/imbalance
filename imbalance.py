@@ -516,8 +516,9 @@ class ImbalanceBot:
                         self.ema_diff_history[sym].append(ema_diff_pct)
 
                         last_8 = list(self.ema_diff_history[sym])[-8:]
+                        dist_str = ', '.join(f"{d:.6f}" for d in last_8)
                         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                              f"[DEBUG_distance] {sym} últimas 8 distancias: {last_8}")
+                              f"[DEBUG_distance] {sym} últimas 8 distancias: [{dist_str}]")
 
                         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                               "[DEBUG_reader]   → Vela 1m cerrada para", sym,
