@@ -327,15 +327,18 @@ class ImbalanceBot:
         2) Calcular ATR(5 min) para cada símbolo y quedarnos con los más altos.
         3) Inicializar estructuras para cada símbolo final.
         """
-        # 1) Obtener todos los tickers USDT y su volumen negociado en las 
-        #    últimas 24 horas
-        tickers   = await self.client.futures_ticker()
-        vol_info  = await self.client.futures_ticker()
-        vol_dict  = {
+        # 1) Obtener todos los tickers USDT y su volumen negociado en las
+        #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
+        #    se reutiliza la respuesta para el listado y el diccionario de
+        #    volúmenes negociados.
+        ticker_info = await self.client.futures_ticker()
+        vol_dict = {
             t['symbol']: float(t['quoteVolume'])
-            for t in vol_info if t['symbol'].endswith('USDT')
+            for t in ticker_info if t['symbol'].endswith('USDT')
         }
-        usdt_tickers = [t['symbol'] for t in tickers if t['symbol'].endswith('USDT')]
+        usdt_tickers = [
+            t['symbol'] for t in ticker_info if t['symbol'].endswith('USDT')
+        ]
         # Excluir explícitamente BTCUSDT, ETHUSDT y algunos adicionales
         usdt_tickers = [
             s for s in usdt_tickers
