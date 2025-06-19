@@ -41,6 +41,10 @@ TOP_VOLUME         = 70
 TOP_VOLATILITY     = 25    # Solo 1 par para pruebas
 CANDIDATE_POOL     = 200
 
+# Filtro de distancia EMA
+EMA_DIFF_LOOKBACK  = 3     # Cuántas velas atrás revisar
+DISTANCE_FACTOR    = 1.5   # Multiplicador sobre la volatilidad (ATR %)
+
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     """
@@ -240,12 +244,18 @@ class ImbalanceBot:
         # Valores de ATR por símbolo
         self.atr_values         = {}
 
+        # Volatilidad relativa (ATR % del precio)
+        self.atr_pct_values     = {}
+
         # Historial de cierres de velas 1m por símbolo
         self.closes_history     = {}
 
         # EMAs para las señales por cruce
         self.ema9               = {}
         self.ema26              = {}
+
+        # Historial de diferencias entre EMAs (porcentaje)
+        self.ema_diff_history   = {}
 
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high   = {}
@@ -346,6 +356,7 @@ class ImbalanceBot:
         #    para uso posterior (SL/TP) y se utiliza el ATR relativo para rankear
         atr_dict = {}
         self.atr_values = {}
+        self.atr_pct_values = {}
         for sym in usdt_tickers:
             klines = await self.client.futures_klines(
                 symbol=sym, interval='5m', limit=15
@@ -366,6 +377,7 @@ class ImbalanceBot:
             atr_pct = atr_abs / close_price if close_price else 0.0
             atr_dict[sym] = atr_pct
             self.atr_values[sym] = atr_abs
+            self.atr_pct_values[sym] = atr_pct
 
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
         sorted_by_atr = sorted(
@@ -382,6 +394,7 @@ class ImbalanceBot:
             self.ema26[s]           = None
             self.last_candle_high[s]= None
             self.last_candle_low[s] = None
+            self.ema_diff_history[s]= deque(maxlen=30)
 
         # 5) Precargar historiales y EMAs
         for s in self.symbols:
@@ -461,10 +474,16 @@ class ImbalanceBot:
                     cross_up   = prev_ema9 <= prev_ema26 and ema9_tmp > ema26_tmp
                     cross_down = prev_ema9 >= prev_ema26 and ema9_tmp < ema26_tmp
 
+                    # Distancia actual entre EMAs en porcentaje
+                    ema_diff_pct = abs(ema9_tmp - ema26_tmp) / close_price if close_price else 0.0
+
                     now_ts = time.time()
                     if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
                         atr = self.atr_values.get(sym, 0)
-                        if atr > 0:
+                        atr_pct = self.atr_pct_values.get(sym, 0)
+                        hist = self.ema_diff_history.get(sym, [])
+                        if (atr > 0 and len(hist) >= EMA_DIFF_LOOKBACK and
+                                hist[-EMA_DIFF_LOOKBACK] >= DISTANCE_FACTOR * atr_pct):
                             if cross_up:
                                 sl = close_price - atr
                                 tp = close_price + 2 * atr
@@ -487,6 +506,9 @@ class ImbalanceBot:
 
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym]= ema26_tmp
+
+                        # Guardar la distancia EMA en porcentaje
+                        self.ema_diff_history[sym].append(ema_diff_pct)
 
                         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                               "[DEBUG_reader]   → Vela 1m cerrada para", sym,
