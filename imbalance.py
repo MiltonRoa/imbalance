@@ -526,9 +526,9 @@ class ImbalanceBot:
         dxs = []
         for i in range(length, len(trs)):
             if i > length:
-                atr = atr - atr / length + trs[i]
-                p_dm = p_dm - p_dm / length + plus_dm[i]
-                m_dm = m_dm - m_dm / length + minus_dm[i]
+                atr  = (atr  * (length - 1) + trs[i])      / length
+                p_dm = (p_dm * (length - 1) + plus_dm[i])  / length
+                m_dm = (m_dm * (length - 1) + minus_dm[i]) / length
 
             p_di = 100 * p_dm / atr if atr else 0
             m_di = 100 * m_dm / atr if atr else 0
