@@ -41,10 +41,8 @@ TOP_VOLUME         = 70
 TOP_VOLATILITY     = 25    # Solo 1 par para pruebas
 CANDIDATE_POOL     = 200
 
-# Filtro de distancia EMA
-EMA_DIFF_LOOKBACK  = 8     # Velas previas para calcular el maximo de distancia EMA
-INIT_CANDLES       = max(30, 26 + EMA_DIFF_LOOKBACK)
-DISTANCE_FACTOR    = 1.5   # Multiplicador sobre la volatilidad (ATR %)
+# Número de velas iniciales para precargar datos
+INIT_CANDLES       = 30
 
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
@@ -255,9 +253,6 @@ class ImbalanceBot:
         self.ema9               = {}
         self.ema26              = {}
 
-        # Historial de diferencias entre EMAs (porcentaje)
-        self.ema_diff_history   = {}
-
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high   = {}
         self.last_candle_low    = {}
@@ -355,10 +350,6 @@ class ImbalanceBot:
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
             "[INIT] Total tickers USDT:", len(usdt_tickers)
         )
-        print(
-            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-            f"[INIT] EMA_DIFF_LOOKBACK en uso: {EMA_DIFF_LOOKBACK}"
-        )
 
         # 2) Calcular ATR(5 min) para cada símbolo. Se guarda el ATR absoluto
         #    para uso posterior (SL/TP) y se utiliza el ATR relativo para rankear
@@ -402,7 +393,6 @@ class ImbalanceBot:
             self.ema26[s]           = None
             self.last_candle_high[s]= None
             self.last_candle_low[s] = None
-            self.ema_diff_history[s]= deque(maxlen=INIT_CANDLES)
 
         # 5) Precargar historiales y EMAs
         for s in self.symbols:
@@ -431,12 +421,10 @@ class ImbalanceBot:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     ema26_tmp = sum(closes[:26]) / 26
 
-                    # Iterar precios restantes calculando EMAs y distancias
+                    # Iterar precios restantes calculando EMAs
                     for price in closes[26:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                         ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
-                        diff_pct = abs(ema9_tmp - ema26_tmp) / price if price else 0.0
-                        self.ema_diff_history[s].append(diff_pct)
 
                     self.ema9[s]  = ema9_tmp
                     self.ema26[s] = ema26_tmp
@@ -447,9 +435,6 @@ class ImbalanceBot:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     self.ema9[s] = ema9_tmp
 
-                # Asegurar historial de diferencias con longitud mínima
-                while len(self.ema_diff_history[s]) < EMA_DIFF_LOOKBACK:
-                    self.ema_diff_history[s].append(0.0)
 
             except Exception as e:
                 print(
@@ -470,7 +455,6 @@ class ImbalanceBot:
             await asyncio.sleep(REFILTER_INTERVAL)
             ts_str = datetime.now(LOCAL_TZ).strftime('%H:%M:%S')
             print(ts_str, "– Refiltrando pares... Símbolos actuales:", self.symbols)
-            print(ts_str, f"– EMA_DIFF_LOOKBACK actual: {EMA_DIFF_LOOKBACK}")
             await self._init_symbols()
             # ⚡ ADDED: cerrar el WebSocket para reconectar
             if self.ws:
@@ -511,43 +495,10 @@ class ImbalanceBot:
                     cross_up   = prev_ema9 <= prev_ema26 and ema9_tmp > ema26_tmp
                     cross_down = prev_ema9 >= prev_ema26 and ema9_tmp < ema26_tmp
 
-                    # Distancia actual entre EMAs en porcentaje
-                    ema_diff_pct = abs(ema9_tmp - ema26_tmp) / close_price if close_price else 0.0
-
-                    # Calcular umbral basado en la volatilidad y mostrarlo
-                    atr_pct = self.atr_pct_values.get(sym, 0)
-                    threshold = DISTANCE_FACTOR * atr_pct
-                    # Obtener el máximo de diferencias EMA en la ventana de lookback
-                    hist_list = list(self.ema_diff_history.get(sym, []))
-                    lookback_slice = hist_list[-EMA_DIFF_LOOKBACK:]
-                    ema_diff_lb = max(lookback_slice) if lookback_slice else None
-
-                    # Mostrar el par, el umbral y el valor de lookback utilizado
-                    print(
-                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                        f"[DEBUG_reader] {sym} threshold={threshold} lookback={EMA_DIFF_LOOKBACK} max_diff={ema_diff_lb}",
-                    )
-                    print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                          "[DEBUG_reader] threshold:", threshold)
-                    # Debugging: show the max EMA difference within the lookback
-                    hist = list(self.ema_diff_history.get(sym, []))
-                    lookback_slice = hist[-EMA_DIFF_LOOKBACK:] if len(hist) >= EMA_DIFF_LOOKBACK else []
-                    ema_diff_lb = max(lookback_slice) if lookback_slice else None
-                    print(
-                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                        "[DEBUG_reader] EMA_DIFF_LOOKBACK max:", ema_diff_lb,
-                    )
-
                     now_ts = time.time()
                     if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
                         atr = self.atr_values.get(sym, 0)
-                        hist_list = list(self.ema_diff_history.get(sym, []))
-                        lookback_slice = hist_list[-EMA_DIFF_LOOKBACK:]
-
-                        hist = list(self.ema_diff_history.get(sym, []))
-                        lookback_slice = hist[-EMA_DIFF_LOOKBACK:] if len(hist) >= EMA_DIFF_LOOKBACK else []
-                        max_diff = max(lookback_slice) if lookback_slice else None
-                        if (atr > 0 and max_diff is not None and max_diff >= threshold):
+                        if atr > 0:
                             if cross_up:
                                 sl = close_price - atr
                                 tp = close_price + 2 * atr
@@ -570,9 +521,6 @@ class ImbalanceBot:
 
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym]= ema26_tmp
-
-                        # Guardar la distancia EMA en porcentaje
-                        self.ema_diff_history[sym].append(ema_diff_pct)
 
                         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                               "[DEBUG_reader]   → Vela 1m cerrada para", sym,
