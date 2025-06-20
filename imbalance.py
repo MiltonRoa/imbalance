@@ -44,9 +44,6 @@ CANDIDATE_POOL     = 200
 # Número de velas iniciales para precargar datos
 INIT_CANDLES       = 30
 
-# --- Parámetros para el ADX ---
-ADX_PERIOD     = 14
-ADX_THRESHOLD  = 25
 
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
@@ -261,13 +258,6 @@ class ImbalanceBot:
         self.last_candle_high   = {}
         self.last_candle_low    = {}
 
-        # Historial de máximos y mínimos para el ADX
-        self.highs_history      = {}
-        self.lows_history       = {}
-
-        # Último ADX calculado por símbolo
-        self.adx_values         = {}
-
         # Referencia al WebSocket para cerrar en el refilter
         self.ws                 = None
 
@@ -400,13 +390,10 @@ class ImbalanceBot:
         for s in self.symbols:
             self.last_signal_time[s] = 0
             self.closes_history[s]   = deque(maxlen=INIT_CANDLES)
-            self.highs_history[s]    = deque(maxlen=INIT_CANDLES)
-            self.lows_history[s]     = deque(maxlen=INIT_CANDLES)
             self.ema9[s]            = None
             self.ema26[s]           = None
             self.last_candle_high[s]= None
             self.last_candle_low[s] = None
-            self.adx_values[s]      = None
 
         # 5) Precargar historiales y EMAs
         for s in self.symbols:
@@ -416,11 +403,7 @@ class ImbalanceBot:
                 )
                 for candle in klines:
                     close_val = float(candle[4])
-                    high_val  = float(candle[2])
-                    low_val   = float(candle[3])
                     self.closes_history[s].append(close_val)
-                    self.highs_history[s].append(high_val)
-                    self.lows_history[s].append(low_val)
 
                 if klines:
                     last = klines[-1]
@@ -453,11 +436,7 @@ class ImbalanceBot:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     self.ema9[s] = ema9_tmp
 
-                # Calcular ADX inicial si hay suficientes datos
-                highs  = list(self.highs_history[s])
-                lows   = list(self.lows_history[s])
-                adx_init = self._calculate_adx(highs, lows, closes, ADX_PERIOD)
-                self.adx_values[s] = adx_init
+
 
 
             except Exception as e:
@@ -484,70 +463,6 @@ class ImbalanceBot:
             if self.ws:
                 await self.ws.close()  # ⚡ ADDED
 
-    def _calculate_adx(self, highs, lows, closes, length):
-        """Calcula el ADX siguiendo la fórmula estándar de Wilder."""
-        if (
-            len(highs) < 2 * length
-            or len(lows) < 2 * length
-            or len(closes) < 2 * length
-        ):
-            return None
-
-        trs = []
-        plus_dm = []
-        minus_dm = []
-        for i in range(1, len(highs)):
-            high = highs[i]
-            low = lows[i]
-            prev_high = highs[i - 1]
-            prev_low = lows[i - 1]
-            prev_close = closes[i - 1]
-
-            tr = max(
-                high - low,
-                abs(high - prev_close),
-                abs(low - prev_close),
-            )
-            trs.append(tr)
-
-            up_move = high - prev_high
-            down_move = prev_low - low
-            plus_dm.append(up_move if up_move > down_move and up_move > 0 else 0)
-            minus_dm.append(down_move if down_move > up_move and down_move > 0 else 0)
-
-        if len(trs) < length:
-            return None
-
-        # Valores iniciales suavizados de TR, +DM y -DM
-        atr = sum(trs[:length]) / length
-        p_dm = sum(plus_dm[:length]) / length
-        m_dm = sum(minus_dm[:length]) / length
-
-        dxs = []
-        for i in range(length, len(trs)):
-            if i > length:
-                atr  = (atr  * (length - 1) + trs[i])      / length
-                p_dm = (p_dm * (length - 1) + plus_dm[i])  / length
-                m_dm = (m_dm * (length - 1) + minus_dm[i]) / length
-
-            p_di = 100 * p_dm / atr if atr else 0
-            m_di = 100 * m_dm / atr if atr else 0
-            dx = (
-                100 * abs(p_di - m_di) / (p_di + m_di)
-                if (p_di + m_di)
-                else 0
-            )
-            dxs.append(dx)
-
-        if len(dxs) < length:
-            return None
-
-        adx = sum(dxs[:length]) / length
-        for dx in dxs[length:]:
-            adx = (adx * (length - 1) + dx) / length
-
-        return adx
-
     async def _reader(self, ws):
         """
         Lee todos los mensajes del WebSocket de velas de 1 minuto y genera
@@ -571,21 +486,6 @@ class ImbalanceBot:
                 low_val     = float(k.get('l', 0))
                 is_closed   = k.get('x', False)
 
-                # Calcular ADX provisional con la vela actual
-                adx = None
-                if len(self.closes_history[sym]) >= ADX_PERIOD:
-                    adx = self._calculate_adx(
-                        list(self.highs_history[sym]) + [high_val],
-                        list(self.lows_history[sym]) + [low_val],
-                        list(self.closes_history[sym]) + [close_price],
-                        ADX_PERIOD,
-                    )
-                    self.adx_values[sym] = adx
-                    print(
-                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                        f"[DEBUG_ADX] {sym} ADX={adx:.2f}",
-                    )
-
                 if len(self.closes_history[sym]) >= 26:
                     prev_ema9  = self.ema9.get(sym)
                     prev_ema26 = self.ema26.get(sym)
@@ -601,8 +501,7 @@ class ImbalanceBot:
                     now_ts = time.time()
                     if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
                         atr = self.atr_values.get(sym, 0)
-                        adx_val = self.adx_values.get(sym)
-                        if atr > 0 and adx_val is not None and adx_val >= ADX_THRESHOLD:
+                        if atr > 0:
                             if cross_up:
                                 sl = close_price - atr
                                 tp = close_price + 2 * atr
@@ -624,9 +523,6 @@ class ImbalanceBot:
 
                     if is_closed:
                         self.closes_history[sym].append(close_price)
-
-                        self.highs_history[sym].append(high_val)
-                        self.lows_history[sym].append(low_val)
 
                         # ⚡ ADDED: almacenar high y low de la vela cerrada
                         self.last_candle_high[sym] = high_val  # ⚡ ADDED
