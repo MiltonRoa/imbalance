@@ -44,6 +44,10 @@ CANDIDATE_POOL     = 200
 # Número de velas iniciales para precargar datos
 INIT_CANDLES       = 30
 
+# Factor para la distancia mínima entre EMA9 y EMA26 en 5 minutos
+# antes de permitir una entrada (Diff5 > ATR5 × DIFF_FACTOR)
+DIFF_FACTOR       = Decimal('0.6')
+
 
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
@@ -536,24 +540,30 @@ class ImbalanceBot:
                         ema9_5 = self.ema9_5m.get(sym)
                         ema26_5 = self.ema26_5m.get(sym)
                         if atr > 0 and ema9_5 is not None and ema26_5 is not None:
-                            if cross_up and ema9_5 > ema26_5:
-                                sl = close_price - atr
-                                tp = close_price + 2 * atr
-                                asyncio.create_task(
-                                    place_futures_order_async(
-                                        self.client, sym, 'long', close_price, sl, tp
+                            diff5 = abs(ema9_5 - ema26_5)
+                            print(
+                                datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                f"[DEBUG_reader] ATR5: {atr:.6f} Diff5: {diff5:.6f}"
+                            )
+                            if diff5 > atr * float(DIFF_FACTOR):
+                                if cross_up and ema9_5 > ema26_5:
+                                    sl = close_price - atr
+                                    tp = close_price + 2 * atr
+                                    asyncio.create_task(
+                                        place_futures_order_async(
+                                            self.client, sym, 'long', close_price, sl, tp
+                                        )
                                     )
-                                )
-                                self.last_signal_time[sym] = now_ts
-                            elif cross_down and ema9_5 < ema26_5:
-                                sl = close_price + atr
-                                tp = close_price - 2 * atr
-                                asyncio.create_task(
-                                    place_futures_order_async(
-                                        self.client, sym, 'short', close_price, sl, tp
+                                    self.last_signal_time[sym] = now_ts
+                                elif cross_down and ema9_5 < ema26_5:
+                                    sl = close_price + atr
+                                    tp = close_price - 2 * atr
+                                    asyncio.create_task(
+                                        place_futures_order_async(
+                                            self.client, sym, 'short', close_price, sl, tp
+                                        )
                                     )
-                                )
-                                self.last_signal_time[sym] = now_ts
+                                    self.last_signal_time[sym] = now_ts
 
                     if is_closed:
                         self.closes_history[sym].append(close_price)
@@ -582,6 +592,12 @@ class ImbalanceBot:
                     ema26_new = close_5m if prev26_5 is None else close_5m * (2/27) + prev26_5 * (1 - 2/27)
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
+                    diff5 = abs(ema9_new - ema26_new)
+                    atr = self.atr_values.get(sym, 0)
+                    print(
+                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                        f"[DEBUG_5m] ATR5: {atr:.6f} Diff5: {diff5:.6f}"
+                    )
 
 
 if __name__ == '__main__':
