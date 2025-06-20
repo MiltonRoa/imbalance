@@ -28,8 +28,11 @@ The 24-hour futures volume used to rank pairs is obtained via
 symbol.
 
 Signals are generated in real time when the 9-period EMA crosses the
-26-period EMA for the selected symbols. The bot reacts to every kline
-update rather than waiting for the 1‑minute candle to close.
+26-period EMA on the 1-minute timeframe. A trade is sent only if this
+cross aligns with the trend indicated by the 9 and 26 EMAs calculated on
+the 5-minute candles (long when EMA₉ > EMA₂₆, short when EMA₉ <
+EMA₂₆). The bot reacts to every kline update rather than waiting for the
+1‑minute candle to close.
 
 ## License
 
