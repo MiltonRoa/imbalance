@@ -534,6 +534,21 @@ class ImbalanceBot:
                     cross_up   = prev_ema9 <= prev_ema26 and ema9_tmp > ema26_tmp
                     cross_down = prev_ema9 >= prev_ema26 and ema9_tmp < ema26_tmp
 
+                    # Solo consideramos el cruce cuando la vela se ha cerrado
+                    # por encima/por debajo de ambas EMAs
+                    cross_up_closed = (
+                        is_closed
+                        and cross_up
+                        and close_price > ema9_tmp
+                        and close_price > ema26_tmp
+                    )
+                    cross_down_closed = (
+                        is_closed
+                        and cross_down
+                        and close_price < ema9_tmp
+                        and close_price < ema26_tmp
+                    )
+
                     now_ts = time.time()
                     if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
                         atr = self.atr_values.get(sym, 0)
@@ -546,7 +561,7 @@ class ImbalanceBot:
                                 f"[DEBUG_reader] ATR5: {atr:.6f} Diff5: {diff5:.6f}"
                             )
                             if diff5 > atr * float(DIFF_FACTOR):
-                                if cross_up and ema9_5 > ema26_5:
+                                if cross_up_closed and ema9_5 > ema26_5:
                                     sl = close_price - atr
                                     tp = close_price + 2 * atr
                                     asyncio.create_task(
@@ -555,7 +570,7 @@ class ImbalanceBot:
                                         )
                                     )
                                     self.last_signal_time[sym] = now_ts
-                                elif cross_down and ema9_5 < ema26_5:
+                                elif cross_down_closed and ema9_5 < ema26_5:
                                     sl = close_price + atr
                                     tp = close_price - 2 * atr
                                     asyncio.create_task(
