@@ -519,9 +519,9 @@ class ImbalanceBot:
             return None
 
         # Valores iniciales suavizados de TR, +DM y -DM
-        atr = sum(trs[:length])
-        p_dm = sum(plus_dm[:length])
-        m_dm = sum(minus_dm[:length])
+        atr = sum(trs[:length]) / length
+        p_dm = sum(plus_dm[:length]) / length
+        m_dm = sum(minus_dm[:length]) / length
 
         dxs = []
         for i in range(length, len(trs)):
