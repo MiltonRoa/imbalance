@@ -485,11 +485,11 @@ class ImbalanceBot:
                 await self.ws.close()  # ⚡ ADDED
 
     def _calculate_adx(self, highs, lows, closes, length):
-        """Calcula el ADX usando el suavizado de Wilder."""
+        """Calcula el ADX siguiendo la fórmula estándar de Wilder."""
         if (
-            len(highs) < length + 1
-            or len(lows) < length + 1
-            or len(closes) < length + 1
+            len(highs) < 2 * length
+            or len(lows) < 2 * length
+            or len(closes) < 2 * length
         ):
             return None
 
@@ -518,23 +518,32 @@ class ImbalanceBot:
         if len(trs) < length:
             return None
 
-        atr = sum(trs[:length]) / length
+        # Valores iniciales suavizados de TR, +DM y -DM
+        atr = sum(trs[:length])
         p_dm = sum(plus_dm[:length])
         m_dm = sum(minus_dm[:length])
 
-        p_di = 100 * p_dm / atr if atr else 0
-        m_di = 100 * m_dm / atr if atr else 0
-        dx = 100 * abs(p_di - m_di) / (p_di + m_di) if (p_di + m_di) else 0
-        adx = dx
-
+        dxs = []
         for i in range(length, len(trs)):
-            atr = (atr * (length - 1) + trs[i]) / length
-            p_dm = (p_dm * (length - 1) + plus_dm[i]) / length
-            m_dm = (m_dm * (length - 1) + minus_dm[i]) / length
+            if i > length:
+                atr = atr - atr / length + trs[i]
+                p_dm = p_dm - p_dm / length + plus_dm[i]
+                m_dm = m_dm - m_dm / length + minus_dm[i]
 
             p_di = 100 * p_dm / atr if atr else 0
             m_di = 100 * m_dm / atr if atr else 0
-            dx = 100 * abs(p_di - m_di) / (p_di + m_di) if (p_di + m_di) else 0
+            dx = (
+                100 * abs(p_di - m_di) / (p_di + m_di)
+                if (p_di + m_di)
+                else 0
+            )
+            dxs.append(dx)
+
+        if len(dxs) < length:
+            return None
+
+        adx = sum(dxs[:length]) / length
+        for dx in dxs[length:]:
             adx = (adx * (length - 1) + dx) / length
 
         return adx
