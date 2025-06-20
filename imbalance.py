@@ -51,6 +51,9 @@ DIFF_FACTOR       = Decimal('0.6')
 # Número de períodos para el cálculo del ATR en 5 minutos
 ATR_PERIOD       = 14
 
+# Factor para el tamaño mínimo del cuerpo respecto al ATR(1m)
+BODY_FACTOR      = Decimal('0.3')
+
 
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
@@ -254,6 +257,9 @@ class ImbalanceBot:
         # Volatilidad relativa (ATR % del precio)
         self.atr_pct_values     = {}
 
+        # ATR(1m) por símbolo
+        self.atr_values_1m     = {}
+
         # Historial de cierres de velas 1m por símbolo
         self.closes_history     = {}
 
@@ -267,6 +273,10 @@ class ImbalanceBot:
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m     = {}
         self.prev_close_5m     = {}
+
+        # Historial de True Range para ATR de 1 minuto
+        self.tr_history_1m     = {}
+        self.prev_close_1m     = {}
 
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high   = {}
@@ -375,6 +385,9 @@ class ImbalanceBot:
         self.atr_pct_values = {}
         tr_history_tmp = {}
         prev_close_tmp = {}
+        tr_history_1m_tmp = {}
+        prev_close_1m_tmp = {}
+        atr_1m_tmp = {}
         for sym in usdt_tickers:
             klines = await self.client.futures_klines(
                 symbol=sym, interval='5m', limit=30
@@ -443,20 +456,37 @@ class ImbalanceBot:
             self.last_candle_high[s]= None
             self.last_candle_low[s] = None
 
-        # 5) Precargar historiales y EMAs
+        # 5) Precargar historiales, EMAs y ATR(1m)
         for s in self.symbols:
             try:
                 klines = await self.client.futures_klines(
                     symbol=s, interval='1m', limit=INIT_CANDLES
                 )
+                trs_1m = []
+                prev_close1m = None
                 for candle in klines:
-                    close_val = float(candle[4])
-                    self.closes_history[s].append(close_val)
+                    high_v  = float(candle[2])
+                    low_v   = float(candle[3])
+                    close_v = float(candle[4])
+                    self.closes_history[s].append(close_v)
+                    if prev_close1m is not None:
+                        tr = max(high_v - low_v,
+                                 abs(high_v - prev_close1m),
+                                 abs(low_v - prev_close1m))
+                    else:
+                        tr = high_v - low_v
+                    trs_1m.append(tr)
+                    prev_close1m = close_v
 
                 if klines:
                     last = klines[-1]
                     self.last_candle_high[s] = float(last[2])
                     self.last_candle_low[s]  = float(last[3])
+
+                hist1m = deque(trs_1m[-ATR_PERIOD:], maxlen=ATR_PERIOD)
+                tr_history_1m_tmp[s] = hist1m
+                prev_close_1m_tmp[s] = prev_close1m
+                atr_1m_tmp[s] = sum(hist1m) / len(hist1m) if hist1m else 0.0
 
                 closes = list(self.closes_history[s])
 
@@ -493,7 +523,9 @@ class ImbalanceBot:
                     f"[ERROR] Al precargar datos de {s}:", e,
                 )
 
-
+        self.tr_history_1m = {s: tr_history_1m_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
+        self.prev_close_1m = {s: prev_close_1m_tmp.get(s) for s in self.symbols}
+        self.atr_values_1m = {s: atr_1m_tmp.get(s, 0.0) for s in self.symbols}
 
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "– Pares seleccionados:", self.symbols)
 
@@ -533,6 +565,7 @@ class ImbalanceBot:
                 close_price = float(k.get('c', 0))
                 high_val    = float(k.get('h', 0))
                 low_val     = float(k.get('l', 0))
+                open_val    = float(k.get('o', 0))
                 is_closed   = k.get('x', False)
 
                 if len(self.closes_history[sym]) >= 26:
@@ -570,14 +603,18 @@ class ImbalanceBot:
                         if atr > 0 and ema9_5 is not None and ema26_5 is not None:
                             diff5 = abs(ema9_5 - ema26_5)
                             atr_factor = atr * float(DIFF_FACTOR)
+                            atr1m = self.atr_values_1m.get(sym, 0)
+                            body_size = abs(close_price - open_val)
+                            body_limit = atr1m * float(BODY_FACTOR)
                             print(
                                 datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                                 f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
                                 f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
                                 f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
-                                f"ATRxF: {atr_factor:.6f}"
+                                f"ATRxF: {atr_factor:.6f} Body: {body_size:.6f} "
+                                f"Limit: {body_limit:.6f}"
                             )
-                            if diff5 > atr_factor:
+                            if diff5 > atr_factor and body_size > body_limit:
                                 if cross_up_closed and ema9_5 > ema26_5:
                                     sl = close_price - atr
                                     tp = close_price + 2 * atr
@@ -606,6 +643,21 @@ class ImbalanceBot:
 
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym]= ema26_tmp
+
+                        # Actualizar ATR(14) en 1 minuto
+                        prev_close1m = self.prev_close_1m.get(sym)
+                        if prev_close1m is not None:
+                            tr = max(
+                                high_val - low_val,
+                                abs(high_val - prev_close1m),
+                                abs(low_val - prev_close1m)
+                            )
+                        else:
+                            tr = high_val - low_val
+                        hist1m = self.tr_history_1m.setdefault(sym, deque(maxlen=ATR_PERIOD))
+                        hist1m.append(tr)
+                        self.atr_values_1m[sym] = sum(hist1m) / len(hist1m)
+                        self.prev_close_1m[sym] = close_price
 
                         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                               "[DEBUG_reader]   → Vela 1m cerrada para", sym,
