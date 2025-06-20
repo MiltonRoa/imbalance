@@ -556,11 +556,15 @@ class ImbalanceBot:
                         ema26_5 = self.ema26_5m.get(sym)
                         if atr > 0 and ema9_5 is not None and ema26_5 is not None:
                             diff5 = abs(ema9_5 - ema26_5)
+                            atr_factor = atr * float(DIFF_FACTOR)
                             print(
                                 datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                f"[DEBUG_reader] ATR5: {atr:.6f} Diff5: {diff5:.6f}"
+                                f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
+                                f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
+                                f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
+                                f"ATRxF: {atr_factor:.6f}"
                             )
-                            if diff5 > atr * float(DIFF_FACTOR):
+                            if diff5 > atr_factor:
                                 if cross_up_closed and ema9_5 > ema26_5:
                                     sl = close_price - atr
                                     tp = close_price + 2 * atr
@@ -609,9 +613,11 @@ class ImbalanceBot:
                     self.ema26_5m[sym] = ema26_new
                     diff5 = abs(ema9_new - ema26_new)
                     atr = self.atr_values.get(sym, 0)
+                    atr_factor = atr * float(DIFF_FACTOR)
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                        f"[DEBUG_5m] ATR5: {atr:.6f} Diff5: {diff5:.6f}"
+                        f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
+                        f"Diff5: {diff5:.6f} ATR5: {atr:.6f} ATRxF: {atr_factor:.6f}"
                     )
 
 
