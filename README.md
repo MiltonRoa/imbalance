@@ -31,8 +31,8 @@ Signals are generated in real time when the 9-period EMA crosses the
 26-period EMA on the 1-minute timeframe. A trade is sent only if this
 cross aligns with the trend indicated by the 9 and 26 EMAs calculated on
 the 5-minute candles (long when EMA₉ > EMA₂₆, short when EMA₉ <
-EMA₂₆). The bot reacts to every kline update rather than waiting for the
-1‑minute candle to close.
+EMA₂₆). Signals are generated only when the 1‑minute candle closes above
+or below both EMAs.
 
 ## License
 
