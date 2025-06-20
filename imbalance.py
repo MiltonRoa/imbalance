@@ -253,6 +253,9 @@ class ImbalanceBot:
         # EMAs para las señales por cruce
         self.ema9               = {}
         self.ema26              = {}
+        # EMAs en marco temporal de 5 minutos
+        self.ema9_5m           = {}
+        self.ema26_5m          = {}
 
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high   = {}
@@ -267,8 +270,9 @@ class ImbalanceBot:
         1) Crea cliente asíncrono de Binance Futures
         2) Inicializa símbolos (por ATR)
         3) Lanza tarea periódica de refiltrado cada REFILTER_INTERVAL
-        4) Abre WebSocket suscribiéndose solo a:
+        4) Abre WebSocket suscribiéndose a:
            - {sym}@kline_1m
+           - {sym}@kline_5m
         5) Ejecuta _reader(ws) para procesar las velas
         6) Si el WebSocket cierra, se reconecta con nuevos símbolos
         """
@@ -278,11 +282,12 @@ class ImbalanceBot:
         asyncio.create_task(self._periodic_refilter())
 
         while True:
-            # Construir URI del WebSocket solo con velas de 1 minuto
+            # Construir URI del WebSocket con velas de 1 y 5 minutos
             streams = []
             for s in self.symbols:
                 sl = s.lower()
                 streams.append(f"{sl}@kline_1m")
+                streams.append(f"{sl}@kline_5m")
             uri = 'wss://fstream.binance.com/stream?streams=' + '/'.join(streams)
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                   "[DEBUG] URI:", uri, "Symbols:", self.symbols)
@@ -359,7 +364,7 @@ class ImbalanceBot:
         self.atr_pct_values = {}
         for sym in usdt_tickers:
             klines = await self.client.futures_klines(
-                symbol=sym, interval='5m', limit=15
+                symbol=sym, interval='5m', limit=30
             )
             trs = []
             for candle, prev in zip(klines[1:], klines[:-1]):
@@ -379,6 +384,30 @@ class ImbalanceBot:
             self.atr_values[sym] = atr_abs
             self.atr_pct_values[sym] = atr_pct
 
+            # Calcular EMAs de 5 minutos para confirmación de señales
+            closes5 = [float(c[4]) for c in klines]
+            ema9_5m = None
+            ema26_5m = None
+            if len(closes5) >= 9:
+                ema9_5m = sum(closes5[:9]) / 9
+                if len(closes5) >= 26:
+                    ema9_tmp = ema9_5m
+                    for price in closes5[9:26]:
+                        ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                    ema26_tmp = sum(closes5[:26]) / 26
+                    for price in closes5[26:]:
+                        ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                        ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
+                    ema9_5m = ema9_tmp
+                    ema26_5m = ema26_tmp
+                else:
+                    ema9_tmp = ema9_5m
+                    for price in closes5[9:]:
+                        ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                    ema9_5m = ema9_tmp
+            self.ema9_5m[sym] = ema9_5m
+            self.ema26_5m[sym] = ema26_5m
+
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
         sorted_by_atr = sorted(
             atr_dict.keys(), key=lambda s: atr_dict[s], reverse=True
@@ -392,6 +421,8 @@ class ImbalanceBot:
             self.closes_history[s]   = deque(maxlen=INIT_CANDLES)
             self.ema9[s]            = None
             self.ema26[s]           = None
+            self.ema9_5m[s]         = None
+            self.ema26_5m[s]        = None
             self.last_candle_high[s]= None
             self.last_candle_low[s] = None
 
@@ -465,8 +496,9 @@ class ImbalanceBot:
 
     async def _reader(self, ws):
         """
-        Lee todos los mensajes del WebSocket de velas de 1 minuto y genera
-        señales por cruce EMA 9/EMA 26.
+        Lee todos los mensajes del WebSocket de velas y genera señales
+        por cruce de EMAs en 1 minuto, confirmadas con la tendencia de las
+        EMAs de 5 minutos.
         """
         async for msg_str in ws:
             msg    = json.loads(msg_str)
@@ -501,8 +533,10 @@ class ImbalanceBot:
                     now_ts = time.time()
                     if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
                         atr = self.atr_values.get(sym, 0)
-                        if atr > 0:
-                            if cross_up:
+                        ema9_5 = self.ema9_5m.get(sym)
+                        ema26_5 = self.ema26_5m.get(sym)
+                        if atr > 0 and ema9_5 is not None and ema26_5 is not None:
+                            if cross_up and ema9_5 > ema26_5:
                                 sl = close_price - atr
                                 tp = close_price + 2 * atr
                                 asyncio.create_task(
@@ -511,7 +545,7 @@ class ImbalanceBot:
                                     )
                                 )
                                 self.last_signal_time[sym] = now_ts
-                            elif cross_down:
+                            elif cross_down and ema9_5 < ema26_5:
                                 sl = close_price + atr
                                 tp = close_price - 2 * atr
                                 asyncio.create_task(
@@ -536,6 +570,18 @@ class ImbalanceBot:
                               ", close:", close_price,
                               ", high:", high_val,
                               ", low:", low_val)
+
+            elif f"@kline_5m" in stream:
+                k5 = data.get('k', {})
+                close_5m = float(k5.get('c', 0))
+                is_closed_5m = k5.get('x', False)
+                if is_closed_5m:
+                    prev9_5 = self.ema9_5m.get(sym)
+                    prev26_5 = self.ema26_5m.get(sym)
+                    ema9_new = close_5m if prev9_5 is None else close_5m * (2/10) + prev9_5 * (1 - 2/10)
+                    ema26_new = close_5m if prev26_5 is None else close_5m * (2/27) + prev26_5 * (1 - 2/27)
+                    self.ema9_5m[sym] = ema9_new
+                    self.ema26_5m[sym] = ema26_new
 
 
 if __name__ == '__main__':
