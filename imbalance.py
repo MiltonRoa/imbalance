@@ -48,6 +48,9 @@ INIT_CANDLES       = 30
 # antes de permitir una entrada (Diff5 > ATR5 × DIFF_FACTOR)
 DIFF_FACTOR       = Decimal('0.6')
 
+# Número de períodos para el cálculo del ATR en 5 minutos
+ATR_PERIOD       = 14
+
 
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
@@ -261,6 +264,10 @@ class ImbalanceBot:
         self.ema9_5m           = {}
         self.ema26_5m          = {}
 
+        # Historial de True Range para el ATR de 5 minutos
+        self.tr_history_5m     = {}
+        self.prev_close_5m     = {}
+
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high   = {}
         self.last_candle_low    = {}
@@ -366,6 +373,8 @@ class ImbalanceBot:
         atr_dict = {}
         self.atr_values = {}
         self.atr_pct_values = {}
+        tr_history_tmp = {}
+        prev_close_tmp = {}
         for sym in usdt_tickers:
             klines = await self.client.futures_klines(
                 symbol=sym, interval='5m', limit=30
@@ -381,12 +390,14 @@ class ImbalanceBot:
                     abs(low - prev_close)
                 )
                 trs.append(tr)
-            atr_abs = (sum(trs[-14:]) / 14) if len(trs) >= 14 else 0.0
+            atr_abs = (sum(trs[-ATR_PERIOD:]) / ATR_PERIOD) if len(trs) >= ATR_PERIOD else 0.0
             close_price = float(klines[-1][4])
             atr_pct = atr_abs / close_price if close_price else 0.0
             atr_dict[sym] = atr_pct
             self.atr_values[sym] = atr_abs
             self.atr_pct_values[sym] = atr_pct
+            tr_history_tmp[sym] = deque(trs[-ATR_PERIOD:], maxlen=ATR_PERIOD)
+            prev_close_tmp[sym] = close_price
 
             # Calcular EMAs de 5 minutos para confirmación de señales
             closes5 = [float(c[4]) for c in klines]
@@ -419,14 +430,16 @@ class ImbalanceBot:
         self.symbols = sorted_by_atr[:TOP_VOLATILITY]
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "[INIT] TOP_VOLATILITY symbols:", self.symbols)
 
+        # Guardar historial de TR y último cierre de 5m solo para los símbolos seleccionados
+        self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
+        self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
+
         # 4) Inicializar estructuras por símbolo
         for s in self.symbols:
             self.last_signal_time[s] = 0
             self.closes_history[s]   = deque(maxlen=INIT_CANDLES)
             self.ema9[s]            = None
             self.ema26[s]           = None
-            self.ema9_5m[s]         = None
-            self.ema26_5m[s]        = None
             self.last_candle_high[s]= None
             self.last_candle_low[s] = None
 
@@ -603,6 +616,8 @@ class ImbalanceBot:
             elif f"@kline_5m" in stream:
                 k5 = data.get('k', {})
                 close_5m = float(k5.get('c', 0))
+                high_5m = float(k5.get('h', 0))
+                low_5m = float(k5.get('l', 0))
                 is_closed_5m = k5.get('x', False)
                 if is_closed_5m:
                     prev9_5 = self.ema9_5m.get(sym)
@@ -611,8 +626,21 @@ class ImbalanceBot:
                     ema26_new = close_5m if prev26_5 is None else close_5m * (2/27) + prev26_5 * (1 - 2/27)
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
+
+                    # Actualizar ATR(14) en 5 minutos
+                    prev_close = self.prev_close_5m.get(sym)
+                    if prev_close is not None:
+                        tr = max(high_5m - low_5m, abs(high_5m - prev_close), abs(low_5m - prev_close))
+                    else:
+                        tr = high_5m - low_5m
+                    hist = self.tr_history_5m.setdefault(sym, deque(maxlen=ATR_PERIOD))
+                    hist.append(tr)
+                    atr = sum(hist) / len(hist)
+                    self.atr_values[sym] = atr
+                    self.atr_pct_values[sym] = atr / close_5m if close_5m else 0.0
+                    self.prev_close_5m[sym] = close_5m
+
                     diff5 = abs(ema9_new - ema26_new)
-                    atr = self.atr_values.get(sym, 0)
                     atr_factor = atr * float(DIFF_FACTOR)
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
