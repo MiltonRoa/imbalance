@@ -418,30 +418,33 @@ class ImbalanceBot:
             tr_history_tmp[sym] = deque(trs[-ATR_PERIOD:], maxlen=ATR_PERIOD)
             prev_close_tmp[sym] = close_price
 
-            # Calcular EMAs de 5 minutos para confirmación de señales
+            # Calcular EMAs de 5 minutos y precargar el historial para la pendiente
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
+            ema9_hist = deque(maxlen=SLOPE_N + 1)
             if len(closes5) >= 9:
-                ema9_5m = sum(closes5[:9]) / 9
+                ema9_tmp = sum(closes5[:9]) / 9
+                ema9_hist.append(ema9_tmp)
                 if len(closes5) >= 26:
-                    ema9_tmp = ema9_5m
                     for price in closes5[9:26]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                        ema9_hist.append(ema9_tmp)
                     ema26_tmp = sum(closes5[:26]) / 26
                     for price in closes5[26:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                         ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
+                        ema9_hist.append(ema9_tmp)
                     ema9_5m = ema9_tmp
                     ema26_5m = ema26_tmp
                 else:
-                    ema9_tmp = ema9_5m
                     for price in closes5[9:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                        ema9_hist.append(ema9_tmp)
                     ema9_5m = ema9_tmp
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
-            self.ema9_5m_hist[sym] = deque([ema9_5m], maxlen=SLOPE_N + 1)
+            self.ema9_5m_hist[sym] = ema9_hist
 
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
         sorted_by_atr = sorted(
