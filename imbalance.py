@@ -48,6 +48,11 @@ INIT_CANDLES       = 30
 # antes de permitir una entrada (Diff5 > ATR5 × DIFF_FACTOR)
 DIFF_FACTOR       = Decimal('0.6')
 
+# Número de períodos a considerar para calcular la pendiente
+SLOPE_N     = 3
+# Factor del ATR usado como límite mínimo para la pendiente de EMA9 (5m)
+K_SLOPE     = Decimal('0.10')   # adjust between 0.05–0.15
+
 # Número de períodos para el cálculo del ATR en 5 minutos
 ATR_PERIOD       = 14
 
@@ -269,6 +274,7 @@ class ImbalanceBot:
         # EMAs en marco temporal de 5 minutos
         self.ema9_5m           = {}
         self.ema26_5m          = {}
+        self.ema9_5m_hist      = {}
 
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m     = {}
@@ -435,6 +441,7 @@ class ImbalanceBot:
                     ema9_5m = ema9_tmp
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
+            self.ema9_5m_hist[sym] = deque([ema9_5m], maxlen=SLOPE_N + 1)
 
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
         sorted_by_atr = sorted(
@@ -606,16 +613,24 @@ class ImbalanceBot:
                             atr1m = self.atr_values_1m.get(sym, 0)
                             body_size = abs(close_price - open_val)
                             body_limit = atr1m * float(BODY_FACTOR)
+                            history = self.ema9_5m_hist.get(sym, deque())
+                            slope_5m = (
+                                (history[-1] - history[0]) / SLOPE_N
+                                if len(history) >= SLOPE_N + 1 else 0.0
+                            )
+                            slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
                             print(
                                 datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                                 f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
                                 f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
                                 f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
                                 f"ATRxF: {atr_factor:.6f} Body: {body_size:.6f} "
-                                f"Limit: {body_limit:.6f}"
+                                f"Limit: {body_limit:.6f} "
+                                f"Slope5m: {slope_5m:.6f} "
+                                f"SlopeLim: {slope_limit:.6f}"
                             )
                             if diff5 > atr_factor and body_size > body_limit:
-                                if cross_up_closed and ema9_5 > ema26_5:
+                                if cross_up_closed and ema9_5 > ema26_5 and slope_5m > slope_limit:
                                     sl = close_price - atr
                                     tp = close_price + 2 * atr
                                     asyncio.create_task(
@@ -624,7 +639,7 @@ class ImbalanceBot:
                                         )
                                     )
                                     self.last_signal_time[sym] = now_ts
-                                elif cross_down_closed and ema9_5 < ema26_5:
+                                elif cross_down_closed and ema9_5 < ema26_5 and slope_5m < -slope_limit:
                                     sl = close_price + atr
                                     tp = close_price - 2 * atr
                                     asyncio.create_task(
@@ -678,6 +693,8 @@ class ImbalanceBot:
                     ema26_new = close_5m if prev26_5 is None else close_5m * (2/27) + prev26_5 * (1 - 2/27)
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
+                    hist = self.ema9_5m_hist.setdefault(sym, deque(maxlen=SLOPE_N + 1))
+                    hist.append(ema9_new)
 
                     # Actualizar ATR(14) en 5 minutos
                     prev_close = self.prev_close_5m.get(sym)
@@ -694,10 +711,17 @@ class ImbalanceBot:
 
                     diff5 = abs(ema9_new - ema26_new)
                     atr_factor = atr * float(DIFF_FACTOR)
+                    history = self.ema9_5m_hist.get(sym, deque())
+                    slope_5m = (
+                        (history[-1] - history[0]) / SLOPE_N
+                        if len(history) >= SLOPE_N + 1 else 0.0
+                    )
+                    slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
-                        f"Diff5: {diff5:.6f} ATR5: {atr:.6f} ATRxF: {atr_factor:.6f}"
+                        f"Diff5: {diff5:.6f} ATR5: {atr:.6f} ATRxF: {atr_factor:.6f} "
+                        f"Slope5m: {slope_5m:.6f} SlopeLim: {slope_limit:.6f}"
                     )
 
 
