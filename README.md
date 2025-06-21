@@ -34,6 +34,12 @@ the 5-minute candles (long when EMA₉ > EMA₂₆, short when EMA₉ <
 EMA₂₆). Signals are generated only when the 1‑minute candle closes above
 or below both EMAs.
 
+To filter out weak trends, the bot also checks the slope of the 5-minute
+EMA9. The slope, measured over the last few values, must exceed
+`K_SLOPE` times the 5-minute ATR in the direction of the trade. The
+`K_SLOPE` parameter (default `0.10`) can be tuned between `0.05` and
+`0.15` in `imbalance.py`.
+
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for
