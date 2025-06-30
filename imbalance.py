@@ -426,7 +426,8 @@ class ImbalanceBot:
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
-            ema9_hist = deque(maxlen=SLOPE_N + 1)
+            # Store enough history for slope and acceleration comparisons
+            ema9_hist = deque(maxlen=2 * SLOPE_N + 1)
             if len(closes5) >= 9:
                 ema9_tmp = sum(closes5[:9]) / 9
                 ema9_hist.append(ema9_tmp)
@@ -622,10 +623,16 @@ class ImbalanceBot:
                             body_size = abs(close_price - open_val)
                             body_limit = atr1m * float(BODY_FACTOR)
                             history = self.ema9_5m_hist.get(sym, deque())
-                            slope_5m = (
-                                (history[-1] - history[0]) / SLOPE_N
-                                if len(history) >= SLOPE_N + 1 else 0.0
-                            )
+                            diff_now = 0.0
+                            diff_prev = 0.0
+                            slope_5m = 0.0
+                            prev_slope = 0.0
+                            if len(history) >= SLOPE_N + 1:
+                                diff_now = history[-1] - history[-(SLOPE_N + 1)]
+                                slope_5m = diff_now / SLOPE_N
+                                if len(history) >= 2 * SLOPE_N + 1:
+                                    diff_prev = history[-(SLOPE_N + 1)] - history[-(2 * SLOPE_N + 1)]
+                                    prev_slope = diff_prev / SLOPE_N
                             slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
                             print(
                                 datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -634,11 +641,13 @@ class ImbalanceBot:
                                 f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
                                 f"ATRxF: {atr_factor:.6f} ATRxFmax: {atr_factor_max:.6f} Body: {body_size:.6f} "
                                 f"Limit: {body_limit:.6f} "
-                                f"Slope5m: {slope_5m:.6f} "
+                                f"Slope5m: {slope_5m:.6f} PrevSlope: {prev_slope:.6f} "
                                 f"SlopeLim: {slope_limit:.6f}"
                             )
                             if diff5 > atr_factor and diff5 < atr_factor_max and body_size > body_limit:
-                                if cross_up_closed and ema9_5 > ema26_5 and slope_5m > slope_limit:
+                                long_accel  = diff_now > diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
+                                short_accel = diff_now < diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
+                                if cross_up_closed and ema9_5 > ema26_5 and slope_5m > slope_limit and long_accel:
                                     sl = close_price - atr
                                     tp = close_price + 2 * atr
                                     asyncio.create_task(
@@ -647,7 +656,7 @@ class ImbalanceBot:
                                         )
                                     )
                                     self.last_signal_time[sym] = now_ts
-                                elif cross_down_closed and ema9_5 < ema26_5 and slope_5m < -slope_limit:
+                                elif cross_down_closed and ema9_5 < ema26_5 and slope_5m < -slope_limit and short_accel:
                                     sl = close_price + atr
                                     tp = close_price - 2 * atr
                                     asyncio.create_task(
@@ -701,7 +710,8 @@ class ImbalanceBot:
                     ema26_new = close_5m if prev26_5 is None else close_5m * (2/27) + prev26_5 * (1 - 2/27)
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
-                    hist = self.ema9_5m_hist.setdefault(sym, deque(maxlen=SLOPE_N + 1))
+                    # Keep a longer history to compare slopes
+                    hist = self.ema9_5m_hist.setdefault(sym, deque(maxlen=2 * SLOPE_N + 1))
                     hist.append(ema9_new)
 
                     # Actualizar ATR(14) en 5 minutos
@@ -721,16 +731,22 @@ class ImbalanceBot:
                     atr_factor = atr * float(DIFF_FACTOR)
                     atr_factor_max = atr * float(DIFF_FACTOR_MAX)
                     history = self.ema9_5m_hist.get(sym, deque())
-                    slope_5m = (
-                        (history[-1] - history[0]) / SLOPE_N
-                        if len(history) >= SLOPE_N + 1 else 0.0
-                    )
+                    diff_now = 0.0
+                    diff_prev = 0.0
+                    slope_5m = 0.0
+                    prev_slope = 0.0
+                    if len(history) >= SLOPE_N + 1:
+                        diff_now = history[-1] - history[-(SLOPE_N + 1)]
+                        slope_5m = diff_now / SLOPE_N
+                        if len(history) >= 2 * SLOPE_N + 1:
+                            diff_prev = history[-(SLOPE_N + 1)] - history[-(2 * SLOPE_N + 1)]
+                            prev_slope = diff_prev / SLOPE_N
                     slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
                         f"Diff5: {diff5:.6f} ATR5: {atr:.6f} ATRxF: {atr_factor:.6f} ATRxFmax: {atr_factor_max:.6f} "
-                        f"Slope5m: {slope_5m:.6f} SlopeLim: {slope_limit:.6f}"
+                        f"Slope5m: {slope_5m:.6f} PrevSlope: {prev_slope:.6f} SlopeLim: {slope_limit:.6f}"
                     )
 
 
