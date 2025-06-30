@@ -40,6 +40,11 @@ EMA9. The slope, measured over the last few values, must exceed
 `K_SLOPE` parameter (default `0.10`) can be tuned between `0.05` and
 `0.15` in `imbalance.py`.
 
+The bot also compares the last `SLOPE_N` EMA₉ values with the previous
+`SLOPE_N` values. For a long signal the recent increase must be greater
+than the prior one (and vice versa for shorts), enforcing that the
+trend is accelerating.
+
 The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ to
 be within a configurable range. The minimum difference is controlled by
 `DIFF_FACTOR` (default `0.6`) and the maximum by `DIFF_FACTOR_MAX` (default
