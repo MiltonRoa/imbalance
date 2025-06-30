@@ -40,6 +40,11 @@ EMA9. The slope, measured over the last few values, must exceed
 `K_SLOPE` parameter (default `0.10`) can be tuned between `0.05` and
 `0.15` in `imbalance.py`.
 
+The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ to
+be within a configurable range. The minimum difference is controlled by
+`DIFF_FACTOR` (default `0.6`) and the maximum by `DIFF_FACTOR_MAX` (default
+`1.0`). If the separation exceeds the upper limit, the signal is ignored.
+
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for
