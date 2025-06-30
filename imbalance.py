@@ -45,8 +45,12 @@ CANDIDATE_POOL     = 200
 INIT_CANDLES       = 30
 
 # Factor para la distancia mínima entre EMA9 y EMA26 en 5 minutos
-# antes de permitir una entrada (Diff5 > ATR5 × DIFF_FACTOR)
+# antes de permitir una entrada (Diff5 > ATR5 × DIFF_FACTOR_MIN)
 DIFF_FACTOR       = Decimal('0.6')
+
+# Factor para la distancia máxima permitida entre EMA9 y EMA26 en 5 minutos
+# si la diferencia supera ATR5 × DIFF_FACTOR_MAX, se descarta la señal
+DIFF_FACTOR_MAX  = Decimal('1.0')
 
 # Número de períodos a considerar para calcular la pendiente
 SLOPE_N     = 3
@@ -613,6 +617,7 @@ class ImbalanceBot:
                         if atr > 0 and ema9_5 is not None and ema26_5 is not None:
                             diff5 = abs(ema9_5 - ema26_5)
                             atr_factor = atr * float(DIFF_FACTOR)
+                            atr_factor_max = atr * float(DIFF_FACTOR_MAX)
                             atr1m = self.atr_values_1m.get(sym, 0)
                             body_size = abs(close_price - open_val)
                             body_limit = atr1m * float(BODY_FACTOR)
@@ -627,12 +632,12 @@ class ImbalanceBot:
                                 f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
                                 f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
                                 f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
-                                f"ATRxF: {atr_factor:.6f} Body: {body_size:.6f} "
+                                f"ATRxF: {atr_factor:.6f} ATRxFmax: {atr_factor_max:.6f} Body: {body_size:.6f} "
                                 f"Limit: {body_limit:.6f} "
                                 f"Slope5m: {slope_5m:.6f} "
                                 f"SlopeLim: {slope_limit:.6f}"
                             )
-                            if diff5 > atr_factor and body_size > body_limit:
+                            if diff5 > atr_factor and diff5 < atr_factor_max and body_size > body_limit:
                                 if cross_up_closed and ema9_5 > ema26_5 and slope_5m > slope_limit:
                                     sl = close_price - atr
                                     tp = close_price + 2 * atr
@@ -714,6 +719,7 @@ class ImbalanceBot:
 
                     diff5 = abs(ema9_new - ema26_new)
                     atr_factor = atr * float(DIFF_FACTOR)
+                    atr_factor_max = atr * float(DIFF_FACTOR_MAX)
                     history = self.ema9_5m_hist.get(sym, deque())
                     slope_5m = (
                         (history[-1] - history[0]) / SLOPE_N
@@ -723,7 +729,7 @@ class ImbalanceBot:
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
-                        f"Diff5: {diff5:.6f} ATR5: {atr:.6f} ATRxF: {atr_factor:.6f} "
+                        f"Diff5: {diff5:.6f} ATR5: {atr:.6f} ATRxF: {atr_factor:.6f} ATRxFmax: {atr_factor_max:.6f} "
                         f"Slope5m: {slope_5m:.6f} SlopeLim: {slope_limit:.6f}"
                     )
 
