@@ -657,47 +657,47 @@ class ImbalanceBot:
                                     f"Slope5m: {slope_5m:.6f} PrevSlope: {prev_slope:.6f} "
                                     f"SlopeLim: {slope_limit:.6f}"
                                 )
-                            passed_diff = diff5 > atr_factor and diff5 < atr_factor_max
-                            if passed_diff:
-                                self.contadores['diff'] += 1
-                            print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
 
-                            passed_body = body_size > body_limit
-                            if passed_body:
-                                self.contadores['body'] += 1
-                            print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
+                                passed_diff = diff5 > atr_factor and diff5 < atr_factor_max
+                                passed_body = body_size > body_limit
+                                long_accel  = diff_now > diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
+                                short_accel = diff_now < diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
+                                passed_slope = slope_5m > slope_limit if cross_up_closed else slope_5m < -slope_limit
+                                passed_accel = long_accel if cross_up_closed else short_accel
 
-                            long_accel  = diff_now > diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
-                            short_accel = diff_now < diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
-                            passed_slope = slope_5m > slope_limit if cross_up_closed else slope_5m < -slope_limit
-                            if passed_slope:
-                                self.contadores['slope'] += 1
-                            print(f"{sym} – slope ok? {passed_slope} (total slope: {self.contadores['slope']})")
+                                if passed_diff:
+                                    self.contadores['diff'] += 1
+                                if passed_body:
+                                    self.contadores['body'] += 1
+                                if passed_slope:
+                                    self.contadores['slope'] += 1
+                                if passed_accel:
+                                    self.contadores['aceleracion'] += 1
 
-                            passed_accel = long_accel if cross_up_closed else short_accel
-                            if passed_accel:
-                                self.contadores['aceleracion'] += 1
-                            print(f"{sym} – aceleración ok? {passed_accel} (total acel: {self.contadores['aceleracion']})")
+                                print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
+                                print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
+                                print(f"{sym} – slope ok? {passed_slope} (total slope: {self.contadores['slope']})")
+                                print(f"{sym} – aceleración ok? {passed_accel} (total acel: {self.contadores['aceleracion']})")
 
-                            if (passed_diff and passed_body and passed_slope and passed_accel):
-                                if cross_up_closed and ema9_5 > ema26_5:
-                                    sl = close_price - atr
-                                    tp = close_price + 2 * atr
-                                    asyncio.create_task(
-                                        place_futures_order_async(
-                                            self.client, sym, 'long', close_price, sl, tp
+                                if passed_diff and passed_body and passed_slope and passed_accel:
+                                    if cross_up_closed and ema9_5 > ema26_5:
+                                        sl = close_price - atr
+                                        tp = close_price + 2 * atr
+                                        asyncio.create_task(
+                                            place_futures_order_async(
+                                                self.client, sym, 'long', close_price, sl, tp
+                                            )
                                         )
-                                    )
-                                    self.last_signal_time[sym] = now_ts
-                                elif cross_down_closed and ema9_5 < ema26_5:
-                                    sl = close_price + atr
-                                    tp = close_price - 2 * atr
-                                    asyncio.create_task(
-                                        place_futures_order_async(
-                                            self.client, sym, 'short', close_price, sl, tp
+                                        self.last_signal_time[sym] = now_ts
+                                    elif cross_down_closed and ema9_5 < ema26_5:
+                                        sl = close_price + atr
+                                        tp = close_price - 2 * atr
+                                        asyncio.create_task(
+                                            place_futures_order_async(
+                                                self.client, sym, 'short', close_price, sl, tp
+                                            )
                                         )
-                                    )
-                                    self.last_signal_time[sym] = now_ts
+                                        self.last_signal_time[sym] = now_ts
 
                     if is_closed:
                         self.closes_history[sym].append(close_price)
