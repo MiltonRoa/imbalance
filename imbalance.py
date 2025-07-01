@@ -380,6 +380,14 @@ class ImbalanceBot:
         2) Calcular ATR(5 min) para cada símbolo y quedarnos con los más altos.
         3) Inicializar estructuras para cada símbolo final.
         """
+        # Reiniciar contadores cada vez que se filtran símbolos
+        self.contadores = {
+            'cruces': 0,
+            'diff': 0,
+            'body': 0,
+            'slope': 0,
+            'aceleracion': 0,
+        }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
         #    se reutiliza la respuesta para el listado y el diccionario de
@@ -594,6 +602,7 @@ class ImbalanceBot:
             # ——— Impresión de depuración cada vez que llega un paquete ———
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                   "[DEBUG_reader] Stream recibido:", stream)
+            self._log_counters(sym)
 
             if f"@kline_1m" in stream:
                 k = data.get('k', {})
@@ -668,6 +677,7 @@ class ImbalanceBot:
                                 f"Slope5m: {slope_5m:.6f} PrevSlope: {prev_slope:.6f} "
                                 f"SlopeLim: {slope_limit:.6f}"
                             )
+                            self._log_counters(sym)
 
                             if cross_up_closed or cross_down_closed:
                                 passed_diff = diff5 > atr_factor and diff5 < atr_factor_max
@@ -742,6 +752,7 @@ class ImbalanceBot:
                               ", close:", close_price,
                               ", high:", high_val,
                               ", low:", low_val)
+                        self._log_counters(sym)
 
             elif f"@kline_5m" in stream:
                 k5 = data.get('k', {})
