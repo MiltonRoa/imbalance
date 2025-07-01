@@ -304,6 +304,17 @@ class ImbalanceBot:
             'aceleracion': 0,
         }
 
+    def _log_counters(self, sym):
+        """Imprime los contadores actuales separados por una línea."""
+        c = self.contadores
+        print("-" * 40)
+        print(
+            f"{sym} – Contadores | Cruces: {c['cruces']} | "
+            f"Diff: {c['diff']} | Body: {c['body']} | "
+            f"Slope: {c['slope']} | Acel: {c['aceleracion']}"
+        )
+        print("-" * 40)
+
 
     async def start(self):
         """
@@ -661,24 +672,25 @@ class ImbalanceBot:
                             if cross_up_closed or cross_down_closed:
                                 passed_diff = diff5 > atr_factor and diff5 < atr_factor_max
                                 passed_body = body_size > body_limit
+                                passed_slope = slope_5m > slope_limit if cross_up_closed else slope_5m < -slope_limit
                                 long_accel  = diff_now > diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
                                 short_accel = diff_now < diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
-                                passed_slope = slope_5m > slope_limit if cross_up_closed else slope_5m < -slope_limit
                                 passed_accel = long_accel if cross_up_closed else short_accel
 
                                 if passed_diff:
                                     self.contadores['diff'] += 1
-                                if passed_body:
-                                    self.contadores['body'] += 1
-                                if passed_slope:
-                                    self.contadores['slope'] += 1
-                                if passed_accel:
-                                    self.contadores['aceleracion'] += 1
+                                    if passed_body:
+                                        self.contadores['body'] += 1
+                                        if passed_slope:
+                                            self.contadores['slope'] += 1
+                                            if passed_accel:
+                                                self.contadores['aceleracion'] += 1
 
                                 print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
                                 print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
                                 print(f"{sym} – slope ok? {passed_slope} (total slope: {self.contadores['slope']})")
                                 print(f"{sym} – aceleración ok? {passed_accel} (total acel: {self.contadores['aceleracion']})")
+                                self._log_counters(sym)
 
                                 if passed_diff and passed_body and passed_slope and passed_accel:
                                     if cross_up_closed and ema9_5 > ema26_5:
