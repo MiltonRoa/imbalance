@@ -295,6 +295,15 @@ class ImbalanceBot:
         # Referencia al WebSocket para cerrar en el refilter
         self.ws                 = None
 
+        # Contadores de condiciones para depurar señales
+        self.contadores = {
+            'cruces': 0,
+            'diff': 0,
+            'body': 0,
+            'slope': 0,
+            'aceleracion': 0,
+        }
+
 
     async def start(self):
         """
@@ -611,43 +620,67 @@ class ImbalanceBot:
                     )
 
                     now_ts = time.time()
-                    if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
-                        atr = self.atr_values.get(sym, 0)
-                        ema9_5 = self.ema9_5m.get(sym)
-                        ema26_5 = self.ema26_5m.get(sym)
-                        if atr > 0 and ema9_5 is not None and ema26_5 is not None:
-                            diff5 = abs(ema9_5 - ema26_5)
-                            atr_factor = atr * float(DIFF_FACTOR)
-                            atr_factor_max = atr * float(DIFF_FACTOR_MAX)
-                            atr1m = self.atr_values_1m.get(sym, 0)
-                            body_size = abs(close_price - open_val)
-                            body_limit = atr1m * float(BODY_FACTOR)
-                            history = self.ema9_5m_hist.get(sym, deque())
-                            diff_now = 0.0
-                            diff_prev = 0.0
-                            slope_5m = 0.0
-                            prev_slope = 0.0
-                            if len(history) >= SLOPE_N + 1:
-                                diff_now = history[-1] - history[-(SLOPE_N + 1)]
-                                slope_5m = diff_now / SLOPE_N
-                                if len(history) >= 2 * SLOPE_N + 1:
-                                    diff_prev = history[-(SLOPE_N + 1)] - history[-(2 * SLOPE_N + 1)]
-                                    prev_slope = diff_prev / SLOPE_N
-                            slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
-                            print(
-                                datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
-                                f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
-                                f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
-                                f"ATRxF: {atr_factor:.6f} ATRxFmax: {atr_factor_max:.6f} Body: {body_size:.6f} "
-                                f"Limit: {body_limit:.6f} "
-                                f"Slope5m: {slope_5m:.6f} PrevSlope: {prev_slope:.6f} "
-                                f"SlopeLim: {slope_limit:.6f}"
-                            )
-                            if diff5 > atr_factor and diff5 < atr_factor_max and body_size > body_limit:
-                                long_accel  = diff_now > diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
-                                short_accel = diff_now < diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
-                                if cross_up_closed and ema9_5 > ema26_5 and slope_5m > slope_limit and long_accel:
+                    if cross_up_closed or cross_down_closed:
+                        self.contadores['cruces'] += 1
+                        print(f"{sym} – Cruces detectados: {self.contadores['cruces']}")
+
+                        if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
+                            atr = self.atr_values.get(sym, 0)
+                            ema9_5 = self.ema9_5m.get(sym)
+                            ema26_5 = self.ema26_5m.get(sym)
+                            if atr > 0 and ema9_5 is not None and ema26_5 is not None:
+                                diff5 = abs(ema9_5 - ema26_5)
+                                atr_factor = atr * float(DIFF_FACTOR)
+                                atr_factor_max = atr * float(DIFF_FACTOR_MAX)
+                                atr1m = self.atr_values_1m.get(sym, 0)
+                                body_size = abs(close_price - open_val)
+                                body_limit = atr1m * float(BODY_FACTOR)
+                                history = self.ema9_5m_hist.get(sym, deque())
+                                diff_now = 0.0
+                                diff_prev = 0.0
+                                slope_5m = 0.0
+                                prev_slope = 0.0
+                                if len(history) >= SLOPE_N + 1:
+                                    diff_now = history[-1] - history[-(SLOPE_N + 1)]
+                                    slope_5m = diff_now / SLOPE_N
+                                    if len(history) >= 2 * SLOPE_N + 1:
+                                        diff_prev = history[-(SLOPE_N + 1)] - history[-(2 * SLOPE_N + 1)]
+                                        prev_slope = diff_prev / SLOPE_N
+                                slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
+                                print(
+                                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                    f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
+                                    f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
+                                    f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
+                                    f"ATRxF: {atr_factor:.6f} ATRxFmax: {atr_factor_max:.6f} Body: {body_size:.6f} "
+                                    f"Limit: {body_limit:.6f} "
+                                    f"Slope5m: {slope_5m:.6f} PrevSlope: {prev_slope:.6f} "
+                                    f"SlopeLim: {slope_limit:.6f}"
+                                )
+                            passed_diff = diff5 > atr_factor and diff5 < atr_factor_max
+                            if passed_diff:
+                                self.contadores['diff'] += 1
+                            print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
+
+                            passed_body = body_size > body_limit
+                            if passed_body:
+                                self.contadores['body'] += 1
+                            print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
+
+                            long_accel  = diff_now > diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
+                            short_accel = diff_now < diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
+                            passed_slope = slope_5m > slope_limit if cross_up_closed else slope_5m < -slope_limit
+                            if passed_slope:
+                                self.contadores['slope'] += 1
+                            print(f"{sym} – slope ok? {passed_slope} (total slope: {self.contadores['slope']})")
+
+                            passed_accel = long_accel if cross_up_closed else short_accel
+                            if passed_accel:
+                                self.contadores['aceleracion'] += 1
+                            print(f"{sym} – aceleración ok? {passed_accel} (total acel: {self.contadores['aceleracion']})")
+
+                            if (passed_diff and passed_body and passed_slope and passed_accel):
+                                if cross_up_closed and ema9_5 > ema26_5:
                                     sl = close_price - atr
                                     tp = close_price + 2 * atr
                                     asyncio.create_task(
@@ -656,7 +689,7 @@ class ImbalanceBot:
                                         )
                                     )
                                     self.last_signal_time[sym] = now_ts
-                                elif cross_down_closed and ema9_5 < ema26_5 and slope_5m < -slope_limit and short_accel:
+                                elif cross_down_closed and ema9_5 < ema26_5:
                                     sl = close_price + atr
                                     tp = close_price - 2 * atr
                                     asyncio.create_task(
