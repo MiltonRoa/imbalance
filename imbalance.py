@@ -624,40 +624,41 @@ class ImbalanceBot:
                         self.contadores['cruces'] += 1
                         print(f"{sym} – Cruces detectados: {self.contadores['cruces']}")
 
-                        if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
-                            atr = self.atr_values.get(sym, 0)
-                            ema9_5 = self.ema9_5m.get(sym)
-                            ema26_5 = self.ema26_5m.get(sym)
-                            if atr > 0 and ema9_5 is not None and ema26_5 is not None:
-                                diff5 = abs(ema9_5 - ema26_5)
-                                atr_factor = atr * float(DIFF_FACTOR)
-                                atr_factor_max = atr * float(DIFF_FACTOR_MAX)
-                                atr1m = self.atr_values_1m.get(sym, 0)
-                                body_size = abs(close_price - open_val)
-                                body_limit = atr1m * float(BODY_FACTOR)
-                                history = self.ema9_5m_hist.get(sym, deque())
-                                diff_now = 0.0
-                                diff_prev = 0.0
-                                slope_5m = 0.0
-                                prev_slope = 0.0
-                                if len(history) >= SLOPE_N + 1:
-                                    diff_now = history[-1] - history[-(SLOPE_N + 1)]
-                                    slope_5m = diff_now / SLOPE_N
-                                    if len(history) >= 2 * SLOPE_N + 1:
-                                        diff_prev = history[-(SLOPE_N + 1)] - history[-(2 * SLOPE_N + 1)]
-                                        prev_slope = diff_prev / SLOPE_N
-                                slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
-                                print(
-                                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                    f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
-                                    f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
-                                    f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
-                                    f"ATRxF: {atr_factor:.6f} ATRxFmax: {atr_factor_max:.6f} Body: {body_size:.6f} "
-                                    f"Limit: {body_limit:.6f} "
-                                    f"Slope5m: {slope_5m:.6f} PrevSlope: {prev_slope:.6f} "
-                                    f"SlopeLim: {slope_limit:.6f}"
-                                )
+                    if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
+                        atr = self.atr_values.get(sym, 0)
+                        ema9_5 = self.ema9_5m.get(sym)
+                        ema26_5 = self.ema26_5m.get(sym)
+                        if atr > 0 and ema9_5 is not None and ema26_5 is not None:
+                            diff5 = abs(ema9_5 - ema26_5)
+                            atr_factor = atr * float(DIFF_FACTOR)
+                            atr_factor_max = atr * float(DIFF_FACTOR_MAX)
+                            atr1m = self.atr_values_1m.get(sym, 0)
+                            body_size = abs(close_price - open_val)
+                            body_limit = atr1m * float(BODY_FACTOR)
+                            history = self.ema9_5m_hist.get(sym, deque())
+                            diff_now = 0.0
+                            diff_prev = 0.0
+                            slope_5m = 0.0
+                            prev_slope = 0.0
+                            if len(history) >= SLOPE_N + 1:
+                                diff_now = history[-1] - history[-(SLOPE_N + 1)]
+                                slope_5m = diff_now / SLOPE_N
+                                if len(history) >= 2 * SLOPE_N + 1:
+                                    diff_prev = history[-(SLOPE_N + 1)] - history[-(2 * SLOPE_N + 1)]
+                                    prev_slope = diff_prev / SLOPE_N
+                            slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
+                            print(
+                                datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
+                                f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
+                                f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
+                                f"ATRxF: {atr_factor:.6f} ATRxFmax: {atr_factor_max:.6f} Body: {body_size:.6f} "
+                                f"Limit: {body_limit:.6f} "
+                                f"Slope5m: {slope_5m:.6f} PrevSlope: {prev_slope:.6f} "
+                                f"SlopeLim: {slope_limit:.6f}"
+                            )
 
+                            if cross_up_closed or cross_down_closed:
                                 passed_diff = diff5 > atr_factor and diff5 < atr_factor_max
                                 passed_body = body_size > body_limit
                                 long_accel  = diff_now > diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
