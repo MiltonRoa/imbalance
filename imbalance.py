@@ -301,7 +301,6 @@ class ImbalanceBot:
             'diff': 0,
             'body': 0,
             'slope': 0,
-            'aceleracion': 0,
         }
 
     def _log_counters(self, sym):
@@ -311,7 +310,7 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores | Cruces: {c['cruces']} | "
             f"Diff: {c['diff']} | Body: {c['body']} | "
-            f"Slope: {c['slope']} | Acel: {c['aceleracion']}"
+            f"Slope: {c['slope']}"
         )
         print("-" * 40)
 
@@ -386,7 +385,6 @@ class ImbalanceBot:
             'diff': 0,
             'body': 0,
             'slope': 0,
-            'aceleracion': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -454,7 +452,7 @@ class ImbalanceBot:
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
-            # Store enough history for slope and acceleration comparisons
+            # Store enough history for slope comparisons
             ema9_hist = deque(maxlen=2 * SLOPE_N + 1)
             if len(closes5) >= 9:
                 ema9_tmp = sum(closes5[:9]) / 9
@@ -657,15 +655,10 @@ class ImbalanceBot:
                             body_limit = atr1m * float(BODY_FACTOR)
                             history = self.ema9_5m_hist.get(sym, deque())
                             diff_now = 0.0
-                            diff_prev = 0.0
                             slope_5m = 0.0
-                            prev_slope = 0.0
                             if len(history) >= SLOPE_N + 1:
                                 diff_now = history[-1] - history[-(SLOPE_N + 1)]
                                 slope_5m = diff_now / SLOPE_N
-                                if len(history) >= 2 * SLOPE_N + 1:
-                                    diff_prev = history[-(SLOPE_N + 1)] - history[-(2 * SLOPE_N + 1)]
-                                    prev_slope = diff_prev / SLOPE_N
                             slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
                             print(
                                 datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -674,7 +667,7 @@ class ImbalanceBot:
                                 f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
                                 f"ATRxF: {atr_factor:.6f} ATRxFmax: {atr_factor_max:.6f} Body: {body_size:.6f} "
                                 f"Limit: {body_limit:.6f} "
-                                f"Slope5m: {slope_5m:.6f} PrevSlope: {prev_slope:.6f} "
+                                f"Slope5m: {slope_5m:.6f} "
                                 f"SlopeLim: {slope_limit:.6f}"
                             )
                             self._log_counters(sym)
@@ -683,9 +676,6 @@ class ImbalanceBot:
                                 passed_diff = diff5 > atr_factor and diff5 < atr_factor_max
                                 passed_body = body_size > body_limit
                                 passed_slope = slope_5m > slope_limit if cross_up_closed else slope_5m < -slope_limit
-                                long_accel  = diff_now > diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
-                                short_accel = diff_now < diff_prev if len(history) >= 2 * SLOPE_N + 1 else True
-                                passed_accel = long_accel if cross_up_closed else short_accel
 
                                 if passed_diff:
                                     self.contadores['diff'] += 1
@@ -693,16 +683,13 @@ class ImbalanceBot:
                                         self.contadores['body'] += 1
                                         if passed_slope:
                                             self.contadores['slope'] += 1
-                                            if passed_accel:
-                                                self.contadores['aceleracion'] += 1
 
                                 print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
                                 print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
                                 print(f"{sym} – slope ok? {passed_slope} (total slope: {self.contadores['slope']})")
-                                print(f"{sym} – aceleración ok? {passed_accel} (total acel: {self.contadores['aceleracion']})")
                                 self._log_counters(sym)
 
-                                if passed_diff and passed_body and passed_slope and passed_accel:
+                                if passed_diff and passed_body and passed_slope:
                                     if cross_up_closed and ema9_5 > ema26_5:
                                         sl = close_price - atr
                                         tp = close_price + 2 * atr
@@ -789,21 +776,16 @@ class ImbalanceBot:
                     atr_factor_max = atr * float(DIFF_FACTOR_MAX)
                     history = self.ema9_5m_hist.get(sym, deque())
                     diff_now = 0.0
-                    diff_prev = 0.0
                     slope_5m = 0.0
-                    prev_slope = 0.0
                     if len(history) >= SLOPE_N + 1:
                         diff_now = history[-1] - history[-(SLOPE_N + 1)]
                         slope_5m = diff_now / SLOPE_N
-                        if len(history) >= 2 * SLOPE_N + 1:
-                            diff_prev = history[-(SLOPE_N + 1)] - history[-(2 * SLOPE_N + 1)]
-                            prev_slope = diff_prev / SLOPE_N
                     slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
                         f"Diff5: {diff5:.6f} ATR5: {atr:.6f} ATRxF: {atr_factor:.6f} ATRxFmax: {atr_factor_max:.6f} "
-                        f"Slope5m: {slope_5m:.6f} PrevSlope: {prev_slope:.6f} SlopeLim: {slope_limit:.6f}"
+                        f"Slope5m: {slope_5m:.6f} SlopeLim: {slope_limit:.6f}"
                     )
 
 
