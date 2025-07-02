@@ -48,10 +48,8 @@ INIT_CANDLES       = 30
 # antes de permitir una entrada (Diff5 > ATR5 × DIFF_FACTOR)
 DIFF_FACTOR       = Decimal('0.6')
 
-# Número de períodos a considerar para calcular la pendiente
-SLOPE_N     = 3
-# Factor del ATR usado como límite mínimo para la pendiente de EMA9 (5m)
-K_SLOPE     = Decimal('0.10')   # adjust between 0.05–0.15
+# Número de velas de 5m a considerar para el filtro de breakout
+BREAKOUT_N  = 3
 
 # Número de períodos para el cálculo del ATR en 5 minutos
 ATR_PERIOD       = 14
@@ -274,7 +272,10 @@ class ImbalanceBot:
         # EMAs en marco temporal de 5 minutos
         self.ema9_5m           = {}
         self.ema26_5m          = {}
-        self.ema9_5m_hist      = {}
+
+        # Historial de altos y bajos de velas de 5 minutos para breakout
+        self.highs_5m_history  = {}
+        self.lows_5m_history   = {}
 
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m     = {}
@@ -296,7 +297,7 @@ class ImbalanceBot:
             'cruces': 0,
             'diff': 0,
             'body': 0,
-            'slope': 0,
+            'breakout': 0,
         }
 
     def _log_counters(self, sym):
@@ -305,8 +306,7 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores | Cruces: {c['cruces']} | "
-            f"Diff: {c['diff']} | Body: {c['body']} | "
-            f"Slope: {c['slope']}"
+            f"Diff: {c['diff']} | Body: {c['body']} | Breakout: {c['breakout']}"
         )
         print("-" * 40)
 
@@ -380,7 +380,7 @@ class ImbalanceBot:
             'cruces': 0,
             'diff': 0,
             'body': 0,
-            'slope': 0,
+            'breakout': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -444,34 +444,33 @@ class ImbalanceBot:
             tr_history_tmp[sym] = deque(trs[-ATR_PERIOD:], maxlen=ATR_PERIOD)
             prev_close_tmp[sym] = close_price
 
-            # Calcular EMAs de 5 minutos y precargar el historial para la pendiente
+            # Calcular EMAs de 5 minutos
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
-            # Store enough history for slope comparisons
-            ema9_hist = deque(maxlen=2 * SLOPE_N + 1)
             if len(closes5) >= 9:
                 ema9_tmp = sum(closes5[:9]) / 9
-                ema9_hist.append(ema9_tmp)
                 if len(closes5) >= 26:
                     for price in closes5[9:26]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
-                        ema9_hist.append(ema9_tmp)
                     ema26_tmp = sum(closes5[:26]) / 26
                     for price in closes5[26:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                         ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
-                        ema9_hist.append(ema9_tmp)
                     ema9_5m = ema9_tmp
                     ema26_5m = ema26_tmp
                 else:
                     for price in closes5[9:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
-                        ema9_hist.append(ema9_tmp)
                     ema9_5m = ema9_tmp
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
-            self.ema9_5m_hist[sym] = ema9_hist
+
+            # Historial para el filtro de breakout
+            highs = [float(c[2]) for c in klines]
+            lows = [float(c[3]) for c in klines]
+            self.highs_5m_history[sym] = deque(highs[-BREAKOUT_N:], maxlen=BREAKOUT_N)
+            self.lows_5m_history[sym] = deque(lows[-BREAKOUT_N:], maxlen=BREAKOUT_N)
 
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
         sorted_by_atr = sorted(
@@ -483,6 +482,8 @@ class ImbalanceBot:
         # Guardar historial de TR y último cierre de 5m solo para los símbolos seleccionados
         self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
+        self.highs_5m_history = {s: self.highs_5m_history.get(s, deque(maxlen=BREAKOUT_N)) for s in self.symbols}
+        self.lows_5m_history  = {s: self.lows_5m_history.get(s, deque(maxlen=BREAKOUT_N)) for s in self.symbols}
 
         # 4) Inicializar estructuras por símbolo
         for s in self.symbols:
@@ -648,13 +649,18 @@ class ImbalanceBot:
                             atr1m = self.atr_values_1m.get(sym, 0)
                             body_size = abs(close_price - open_val)
                             body_limit = atr1m * float(BODY_FACTOR)
-                            history = self.ema9_5m_hist.get(sym, deque())
-                            diff_now = 0.0
-                            slope_5m = 0.0
-                            if len(history) >= SLOPE_N + 1:
-                                diff_now = history[-1] - history[-(SLOPE_N + 1)]
-                                slope_5m = diff_now / SLOPE_N
-                            slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
+                            highs_hist = self.highs_5m_history.get(sym, deque())
+                            lows_hist = self.lows_5m_history.get(sym, deque())
+                            breakout_ok = False
+                            if len(highs_hist) >= BREAKOUT_N and len(lows_hist) >= BREAKOUT_N:
+                                last_close_5m = self.prev_close_5m.get(sym)
+                                if last_close_5m is not None:
+                                    prev_highs = list(highs_hist)[:-1]
+                                    prev_lows = list(lows_hist)[:-1]
+                                    if cross_up_closed:
+                                        breakout_ok = last_close_5m > max(prev_highs)
+                                    else:
+                                        breakout_ok = last_close_5m < min(prev_lows)
                             print(
                                 datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                                 f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
@@ -662,29 +668,28 @@ class ImbalanceBot:
                                 f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
                                 f"ATRxF: {atr_factor:.6f} Body: {body_size:.6f} "
                                 f"Limit: {body_limit:.6f} "
-                                f"Slope5m: {slope_5m:.6f} "
-                                f"SlopeLim: {slope_limit:.6f}"
+                                f"Breakout OK: {breakout_ok}"
                             )
                             self._log_counters(sym)
 
                             if cross_up_closed or cross_down_closed:
                                 passed_diff = diff5 > atr_factor
                                 passed_body = body_size > body_limit
-                                passed_slope = slope_5m > slope_limit if cross_up_closed else slope_5m < -slope_limit
+                                passed_breakout = breakout_ok
 
                                 if passed_diff:
                                     self.contadores['diff'] += 1
-                                    if passed_body:
-                                        self.contadores['body'] += 1
-                                        if passed_slope:
-                                            self.contadores['slope'] += 1
+                                if passed_body:
+                                    self.contadores['body'] += 1
+                                if passed_breakout:
+                                    self.contadores['breakout'] += 1
 
                                 print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
                                 print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
-                                print(f"{sym} – slope ok? {passed_slope} (total slope: {self.contadores['slope']})")
+                                print(f"{sym} – breakout ok? {passed_breakout}")
                                 self._log_counters(sym)
 
-                                if passed_diff and passed_body and passed_slope:
+                                if passed_diff and passed_body and passed_breakout:
                                     if cross_up_closed and ema9_5 > ema26_5:
                                         sl = close_price - atr
                                         tp = close_price + 2 * atr
@@ -749,9 +754,11 @@ class ImbalanceBot:
                     ema26_new = close_5m if prev26_5 is None else close_5m * (2/27) + prev26_5 * (1 - 2/27)
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
-                    # Keep a longer history to compare slopes
-                    hist = self.ema9_5m_hist.setdefault(sym, deque(maxlen=2 * SLOPE_N + 1))
-                    hist.append(ema9_new)
+                    # Actualizar historial para el filtro de breakout
+                    highs_hist = self.highs_5m_history.setdefault(sym, deque(maxlen=BREAKOUT_N))
+                    lows_hist = self.lows_5m_history.setdefault(sym, deque(maxlen=BREAKOUT_N))
+                    highs_hist.append(high_5m)
+                    lows_hist.append(low_5m)
 
                     # Actualizar ATR(14) en 5 minutos
                     prev_close = self.prev_close_5m.get(sym)
@@ -768,18 +775,10 @@ class ImbalanceBot:
 
                     diff5 = abs(ema9_new - ema26_new)
                     atr_factor = atr * float(DIFF_FACTOR)
-                    history = self.ema9_5m_hist.get(sym, deque())
-                    diff_now = 0.0
-                    slope_5m = 0.0
-                    if len(history) >= SLOPE_N + 1:
-                        diff_now = history[-1] - history[-(SLOPE_N + 1)]
-                        slope_5m = diff_now / SLOPE_N
-                    slope_limit = self.atr_values.get(sym, 0) * float(K_SLOPE)
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
-                        f"Diff5: {diff5:.6f} ATR5: {atr:.6f} ATRxF: {atr_factor:.6f} "
-                        f"Slope5m: {slope_5m:.6f} SlopeLim: {slope_limit:.6f}"
+                        f"Diff5: {diff5:.6f} ATR5: {atr:.6f} ATRxF: {atr_factor:.6f}"
                     )
 
 
