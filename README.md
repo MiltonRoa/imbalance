@@ -35,13 +35,6 @@ EMA₂₆). Signals are generated only when the 1‑minute candle closes above
 or below both EMAs.
 
 
-The bot also applies a breakout filter based on 5‑minute candles. The most
-recent 5‑minute candle must close above the highs of the previous
-`BREAKOUT_N-1` candles for long signals, or below the lows of those
-candles for shorts. The number of candles used is controlled by
-`BREAKOUT_N` (default `3`).
-
-
 The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ to
 exceed a configurable minimum. This threshold is controlled by
 `DIFF_FACTOR` (default `0.6`).
