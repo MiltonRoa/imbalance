@@ -48,9 +48,6 @@ INIT_CANDLES       = 30
 # antes de permitir una entrada (Diff5 > ATR5 × DIFF_FACTOR)
 DIFF_FACTOR       = Decimal('0.6')
 
-# Número de velas de 5m a considerar para el filtro de breakout
-BREAKOUT_N  = 3
-
 # Número de períodos para el cálculo del ATR en 5 minutos
 ATR_PERIOD       = 14
 
@@ -273,10 +270,6 @@ class ImbalanceBot:
         self.ema9_5m           = {}
         self.ema26_5m          = {}
 
-        # Historial de altos y bajos de velas de 5 minutos para breakout
-        self.highs_5m_history  = {}
-        self.lows_5m_history   = {}
-
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m     = {}
         self.prev_close_5m     = {}
@@ -297,7 +290,6 @@ class ImbalanceBot:
             'cruces': 0,
             'diff': 0,
             'body': 0,
-            'breakout': 0,
         }
 
     def _log_counters(self, sym):
@@ -306,7 +298,7 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores | Cruces: {c['cruces']} | "
-            f"Diff: {c['diff']} | Body: {c['body']} | Breakout: {c['breakout']}"
+            f"Diff: {c['diff']} | Body: {c['body']}"
         )
         print("-" * 40)
 
@@ -380,7 +372,6 @@ class ImbalanceBot:
             'cruces': 0,
             'diff': 0,
             'body': 0,
-            'breakout': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -466,11 +457,6 @@ class ImbalanceBot:
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
 
-            # Historial para el filtro de breakout
-            highs = [float(c[2]) for c in klines]
-            lows = [float(c[3]) for c in klines]
-            self.highs_5m_history[sym] = deque(highs[-BREAKOUT_N:], maxlen=BREAKOUT_N)
-            self.lows_5m_history[sym] = deque(lows[-BREAKOUT_N:], maxlen=BREAKOUT_N)
 
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
         sorted_by_atr = sorted(
@@ -482,8 +468,6 @@ class ImbalanceBot:
         # Guardar historial de TR y último cierre de 5m solo para los símbolos seleccionados
         self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
-        self.highs_5m_history = {s: self.highs_5m_history.get(s, deque(maxlen=BREAKOUT_N)) for s in self.symbols}
-        self.lows_5m_history  = {s: self.lows_5m_history.get(s, deque(maxlen=BREAKOUT_N)) for s in self.symbols}
 
         # 4) Inicializar estructuras por símbolo
         for s in self.symbols:
@@ -649,47 +633,30 @@ class ImbalanceBot:
                             atr1m = self.atr_values_1m.get(sym, 0)
                             body_size = abs(close_price - open_val)
                             body_limit = atr1m * float(BODY_FACTOR)
-                            highs_hist = self.highs_5m_history.get(sym, deque())
-                            lows_hist = self.lows_5m_history.get(sym, deque())
-                            breakout_ok = False
-                            if len(highs_hist) >= BREAKOUT_N and len(lows_hist) >= BREAKOUT_N:
-                                last_close_5m = self.prev_close_5m.get(sym)
-                                if last_close_5m is not None:
-                                    prev_highs = list(highs_hist)[:-1]
-                                    prev_lows = list(lows_hist)[:-1]
-                                    if cross_up_closed:
-                                        breakout_ok = last_close_5m > max(prev_highs)
-                                    else:
-                                        breakout_ok = last_close_5m < min(prev_lows)
                             print(
                                 datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                                 f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
                                 f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
                                 f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
                                 f"ATRxF: {atr_factor:.6f} Body: {body_size:.6f} "
-                                f"Limit: {body_limit:.6f} "
-                                f"Breakout OK: {breakout_ok}"
+                                f"Limit: {body_limit:.6f}"
                             )
                             self._log_counters(sym)
 
                             if cross_up_closed or cross_down_closed:
                                 passed_diff = diff5 > atr_factor
                                 passed_body = body_size > body_limit
-                                passed_breakout = breakout_ok
 
                                 if passed_diff:
                                     self.contadores['diff'] += 1
                                 if passed_body:
                                     self.contadores['body'] += 1
-                                if passed_breakout:
-                                    self.contadores['breakout'] += 1
 
                                 print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
                                 print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
-                                print(f"{sym} – breakout ok? {passed_breakout}")
                                 self._log_counters(sym)
 
-                                if passed_diff and passed_body and passed_breakout:
+                                if passed_diff and passed_body:
                                     if cross_up_closed and ema9_5 > ema26_5:
                                         sl = close_price - atr
                                         tp = close_price + 2 * atr
@@ -754,11 +721,6 @@ class ImbalanceBot:
                     ema26_new = close_5m if prev26_5 is None else close_5m * (2/27) + prev26_5 * (1 - 2/27)
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
-                    # Actualizar historial para el filtro de breakout
-                    highs_hist = self.highs_5m_history.setdefault(sym, deque(maxlen=BREAKOUT_N))
-                    lows_hist = self.lows_5m_history.setdefault(sym, deque(maxlen=BREAKOUT_N))
-                    highs_hist.append(high_5m)
-                    lows_hist.append(low_5m)
 
                     # Actualizar ATR(14) en 5 minutos
                     prev_close = self.prev_close_5m.get(sym)
