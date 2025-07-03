@@ -54,6 +54,9 @@ ATR_PERIOD       = 14
 # Factor para el tamaño mínimo del cuerpo respecto al ATR(1m)
 BODY_FACTOR      = Decimal('0.3')
 
+# Número de velas consecutivas para evaluar el PAE
+NUM_VELAS        = 3
+
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     """
@@ -277,6 +280,10 @@ class ImbalanceBot:
         self.tr_history_1m     = {}
         self.prev_close_1m     = {}
 
+        # Historial de diferencia de EMAs y PAE por símbolo
+        self.diff_history      = {}
+        self.pae_history       = {}
+
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high   = {}
         self.last_candle_low    = {}
@@ -289,6 +296,7 @@ class ImbalanceBot:
             'cruces': 0,
             'diff': 0,
             'body': 0,
+            'pae': 0,
         }
 
     def _log_counters(self, sym):
@@ -297,7 +305,7 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores | Cruces: {c['cruces']} | "
-            f"Diff: {c['diff']} | Body: {c['body']}"
+            f"Diff: {c['diff']} | Body: {c['body']} | PAE: {c['pae']}"
         )
         print("-" * 40)
 
@@ -371,6 +379,7 @@ class ImbalanceBot:
             'cruces': 0,
             'diff': 0,
             'body': 0,
+            'pae': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -516,6 +525,8 @@ class ImbalanceBot:
                 # EMA iniciales por promedio simple
                 ema9  = sum(closes[:9]) / 9 if len(closes) >= 9 else None
                 ema26_tmp = None
+                diff_hist = deque(maxlen=NUM_VELAS + 2)
+                pae_hist  = deque(maxlen=NUM_VELAS)
                 if len(closes) >= 26:
                     # Actualizar ema9 hasta la vela 26
                     ema9_tmp = ema9
@@ -523,10 +534,16 @@ class ImbalanceBot:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     ema26_tmp = sum(closes[:26]) / 26
 
-                    # Iterar precios restantes calculando EMAs
+                    diff_hist.append(ema9_tmp - ema26_tmp)
+
+                    # Iterar precios restantes calculando EMAs y PAE
                     for price in closes[26:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                         ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
+                        diff_hist.append(ema9_tmp - ema26_tmp)
+                        if len(diff_hist) >= 3:
+                            pae_val = diff_hist[-1] - (diff_hist[-2] - diff_hist[-3])
+                            pae_hist.append(pae_val)
 
                     self.ema9[s]  = ema9_tmp
                     self.ema26[s] = ema26_tmp
@@ -536,6 +553,9 @@ class ImbalanceBot:
                     for price in closes[9:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     self.ema9[s] = ema9_tmp
+
+                self.diff_history[s] = diff_hist
+                self.pae_history[s]  = pae_hist
 
 
 
@@ -647,16 +667,27 @@ class ImbalanceBot:
                             if cross_up_closed or cross_down_closed:
                                 passed_diff = diff5 > atr_factor
                                 passed_body = body_size > body_limit
+                                pae_hist = self.pae_history.get(sym, deque())
+                                pae_vals = list(pae_hist)[-NUM_VELAS:]
+                                passed_pae = False
+                                if len(pae_vals) == NUM_VELAS:
+                                    if cross_up_closed:
+                                        passed_pae = all(pae_vals[i] < pae_vals[i+1] for i in range(len(pae_vals)-1)) and pae_vals[0] > 0
+                                    elif cross_down_closed:
+                                        passed_pae = all(pae_vals[i] > pae_vals[i+1] for i in range(len(pae_vals)-1)) and pae_vals[0] < 0
                                 if passed_diff:
                                     self.contadores['diff'] += 1
                                 if passed_body:
                                     self.contadores['body'] += 1
+                                if passed_pae:
+                                    self.contadores['pae'] += 1
 
                                 print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
                                 print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
+                                print(f"{sym} – pae  ok? {passed_pae} (total pae: {self.contadores['pae']})")
                                 self._log_counters(sym)
 
-                                if passed_diff and passed_body:
+                                if passed_diff and passed_body and passed_pae:
                                     if cross_up_closed and ema9_5 > ema26_5:
                                         sl = close_price - atr
                                         tp = close_price + 2 * atr
@@ -685,6 +716,18 @@ class ImbalanceBot:
 
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym]= ema26_tmp
+
+                        diff_hist = self.diff_history.setdefault(sym, deque(maxlen=NUM_VELAS + 2))
+                        pae_hist = self.pae_history.setdefault(sym, deque(maxlen=NUM_VELAS))
+                        diff_hist.append(ema9_tmp - ema26_tmp)
+                        if len(diff_hist) >= 3:
+                            pae_val = diff_hist[-1] - (diff_hist[-2] - diff_hist[-3])
+                            pae_hist.append(pae_val)
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            f"[DEBUG_PAE] {sym} PAEs: " +
+                            ", ".join(f"{v:.6f}" for v in list(pae_hist)[-NUM_VELAS:])
+                        )
 
                         # Actualizar ATR(14) en 1 minuto
                         prev_close1m = self.prev_close_1m.get(sym)
