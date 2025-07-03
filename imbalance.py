@@ -687,6 +687,15 @@ class ImbalanceBot:
                                             passed_keltner = close_price > band.get('upper')
                                         elif cross_down_closed:
                                             passed_keltner = close_price < band.get('lower')
+                                    # Print band values for debugging
+                                    try:
+                                        print(
+                                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                            f"[DEBUG_reader] Bands → Upper: {band.get('upper'):.6f} "
+                                            f"Lower: {band.get('lower'):.6f}"
+                                        )
+                                    except Exception:
+                                        pass
 
                                 if passed_diff:
                                     self.contadores['diff'] += 1
