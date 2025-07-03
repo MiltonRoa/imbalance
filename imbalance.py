@@ -38,7 +38,7 @@ LOCAL_TZ           = ZoneInfo('America/Asuncion')
 
 # Parámetros para seleccionar pares
 TOP_VOLUME         = 70
-TOP_VOLATILITY     = 25    # Solo 1 par para pruebas
+TOP_VOLATILITY     = 25    # Número de pares a seleccionar por volatilidad
 CANDIDATE_POOL     = 200
 
 # Número de velas iniciales para precargar datos
