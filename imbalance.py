@@ -54,6 +54,9 @@ ATR_PERIOD       = 14
 # Factor para el tamaño mínimo del cuerpo respecto al ATR(1m)
 BODY_FACTOR      = Decimal('0.3')
 
+# Factor multiplicador del ATR para el canal de Keltner
+KC_ATR_MULT     = Decimal('1')
+
 
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
@@ -474,8 +477,8 @@ class ImbalanceBot:
             ema20_tmp[sym] = ema20_5m
             if ema20_5m is not None:
                 keltner_tmp[sym] = {
-                    'upper': ema20_5m + atr_abs,
-                    'lower': ema20_5m - atr_abs,
+                    'upper': ema20_5m + atr_abs * float(KC_ATR_MULT),
+                    'lower': ema20_5m - atr_abs * float(KC_ATR_MULT),
                     'ts': int(klines[-1][6]),
                 }
             else:
@@ -779,8 +782,8 @@ class ImbalanceBot:
                     self.atr_pct_values[sym] = atr / close_5m if close_5m else 0.0
                     self.prev_close_5m[sym] = close_5m
                     self.keltner_bands[sym] = {
-                        'upper': ema20_new + atr,
-                        'lower': ema20_new - atr,
+                        'upper': ema20_new + atr * float(KC_ATR_MULT),
+                        'lower': ema20_new - atr * float(KC_ATR_MULT),
                         'ts': k5.get('T'),
                     }
 
@@ -791,7 +794,8 @@ class ImbalanceBot:
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
                         f"EMA20_5m: {ema20_new:.6f} Diff5: {diff5:.6f} ATR5: {atr:.6f} "
                         f"ATRxF: {atr_factor:.6f} "
-                        f"KUpper: {ema20_new + atr:.6f} KLower: {ema20_new - atr:.6f}"
+                        f"KUpper: {ema20_new + atr * float(KC_ATR_MULT):.6f} "
+                        f"KLower: {ema20_new - atr * float(KC_ATR_MULT):.6f}"
                     )
 
 
