@@ -654,13 +654,15 @@ class ImbalanceBot:
                             atr1m = self.atr_values_1m.get(sym, 0)
                             body_size = abs(close_price - open_val)
                             body_limit = atr1m * float(BODY_FACTOR)
+                            pae_vals = list(self.pae_history.get(sym, deque()))[-NUM_VELAS:]
+                            pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
                             print(
                                 datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                                 f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
                                 f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
                                 f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
                                 f"ATRxF: {atr_factor:.6f} Body: {body_size:.6f} "
-                                f"Limit: {body_limit:.6f}"
+                                f"Limit: {body_limit:.6f} PAEs: {pae_str}"
                             )
                             self._log_counters(sym)
 
