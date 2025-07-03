@@ -39,6 +39,9 @@ The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ t
 exceed a configurable minimum. This threshold is controlled by
 `DIFF_FACTOR` (default `0.6`).
 
+The Keltner Channel used for confirmation multiplies the 5‑minute ATR by
+`KC_ATR_MULT` (default `1.0`) to determine its upper and lower bands.
+
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for

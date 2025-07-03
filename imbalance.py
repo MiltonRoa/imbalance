@@ -54,6 +54,9 @@ ATR_PERIOD       = 14
 # Factor para el tamaño mínimo del cuerpo respecto al ATR(1m)
 BODY_FACTOR      = Decimal('0.3')
 
+# Multiplicador del ATR para las bandas del Canal de Keltner
+KC_ATR_MULT      = Decimal('1')
+
 
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
@@ -269,6 +272,10 @@ class ImbalanceBot:
         # EMAs en marco temporal de 5 minutos
         self.ema9_5m           = {}
         self.ema26_5m          = {}
+        # EMA20 en marco temporal de 5 minutos para el canal de Keltner
+        self.ema20_5m          = {}
+        # Bandas superior/inferior del canal de Keltner por símbolo
+        self.keltner_bands     = {}
 
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m     = {}
@@ -290,6 +297,7 @@ class ImbalanceBot:
             'cruces': 0,
             'diff': 0,
             'body': 0,
+            'keltner': 0,
         }
 
     def _log_counters(self, sym):
@@ -298,7 +306,8 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores | Cruces: {c['cruces']} | "
-            f"Diff: {c['diff']} | Body: {c['body']}"
+            f"Diff: {c['diff']} | Body: {c['body']} | "
+            f"Keltner: {c['keltner']}"
         )
         print("-" * 40)
 
@@ -372,6 +381,7 @@ class ImbalanceBot:
             'cruces': 0,
             'diff': 0,
             'body': 0,
+            'keltner': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -411,6 +421,8 @@ class ImbalanceBot:
         tr_history_1m_tmp = {}
         prev_close_1m_tmp = {}
         atr_1m_tmp = {}
+        ema20_tmp = {}
+        keltner_tmp = {}
         for sym in usdt_tickers:
             klines = await self.client.futures_klines(
                 symbol=sym, interval='5m', limit=30
@@ -439,6 +451,7 @@ class ImbalanceBot:
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
+            ema20_5m = None
             if len(closes5) >= 9:
                 ema9_tmp = sum(closes5[:9]) / 9
                 if len(closes5) >= 26:
@@ -454,8 +467,24 @@ class ImbalanceBot:
                     for price in closes5[9:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     ema9_5m = ema9_tmp
+            if len(closes5) >= 20:
+                ema20_tmp_val = sum(closes5[:20]) / 20
+                for price in closes5[20:]:
+                    ema20_tmp_val = price * (2/21) + ema20_tmp_val * (1 - 2/21)
+                ema20_5m = ema20_tmp_val
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
+            ema20_tmp[sym] = ema20_5m
+            if ema20_5m is not None:
+                band_up = ema20_5m + atr_abs * float(KC_ATR_MULT)
+                band_lo = ema20_5m - atr_abs * float(KC_ATR_MULT)
+                keltner_tmp[sym] = {
+                    'upper': band_up,
+                    'lower': band_lo,
+                    'ts': int(klines[-1][6]),
+                }
+            else:
+                keltner_tmp[sym] = None
 
 
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
@@ -464,6 +493,10 @@ class ImbalanceBot:
         )
         self.symbols = sorted_by_atr[:TOP_VOLATILITY]
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "[INIT] TOP_VOLATILITY symbols:", self.symbols)
+
+        # Guardar EMA20 y bandas de Keltner solo para los símbolos seleccionados
+        self.ema20_5m = {s: ema20_tmp.get(s) for s in self.symbols}
+        self.keltner_bands = {s: keltner_tmp.get(s) for s in self.symbols}
 
         # Guardar historial de TR y último cierre de 5m solo para los símbolos seleccionados
         self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
@@ -646,17 +679,42 @@ class ImbalanceBot:
                             if cross_up_closed or cross_down_closed:
                                 passed_diff = diff5 > atr_factor
                                 passed_body = body_size > body_limit
+                                band = self.keltner_bands.get(sym)
+                                passed_keltner = False
+                                if band:
+                                    ts5 = band.get('ts')
+                                    ts1 = k.get('T')
+                                    if ts5 is not None and ts1 is not None and ts1 - ts5 <= 5 * 60 * 1000:
+                                        if cross_up_closed:
+                                            passed_keltner = close_price > band.get('upper')
+                                        elif cross_down_closed:
+                                            passed_keltner = close_price < band.get('lower')
 
                                 if passed_diff:
                                     self.contadores['diff'] += 1
                                 if passed_body:
                                     self.contadores['body'] += 1
+                                if passed_keltner:
+                                    self.contadores['keltner'] += 1
 
                                 print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
                                 print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
+                                if band:
+                                    up_val = band.get('upper')
+                                    lo_val = band.get('lower')
+                                    print(
+                                        f"{sym} – keltner ok? {passed_keltner} "
+                                        f"(total keltner: {self.contadores['keltner']}) "
+                                        f"Upper: {up_val:.6f} Lower: {lo_val:.6f}"
+                                    )
+                                else:
+                                    print(
+                                        f"{sym} – keltner ok? {passed_keltner} "
+                                        f"(total keltner: {self.contadores['keltner']})"
+                                    )
                                 self._log_counters(sym)
 
-                                if passed_diff and passed_body:
+                                if passed_diff and passed_body and passed_keltner:
                                     if cross_up_closed and ema9_5 > ema26_5:
                                         sl = close_price - atr
                                         tp = close_price + 2 * atr
@@ -717,10 +775,13 @@ class ImbalanceBot:
                 if is_closed_5m:
                     prev9_5 = self.ema9_5m.get(sym)
                     prev26_5 = self.ema26_5m.get(sym)
+                    prev20_5 = self.ema20_5m.get(sym)
                     ema9_new = close_5m if prev9_5 is None else close_5m * (2/10) + prev9_5 * (1 - 2/10)
                     ema26_new = close_5m if prev26_5 is None else close_5m * (2/27) + prev26_5 * (1 - 2/27)
+                    ema20_new = close_5m if prev20_5 is None else close_5m * (2/21) + prev20_5 * (1 - 2/21)
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
+                    self.ema20_5m[sym] = ema20_new
 
                     # Actualizar ATR(14) en 5 minutos
                     prev_close = self.prev_close_5m.get(sym)
@@ -734,13 +795,22 @@ class ImbalanceBot:
                     self.atr_values[sym] = atr
                     self.atr_pct_values[sym] = atr / close_5m if close_5m else 0.0
                     self.prev_close_5m[sym] = close_5m
+                    band_up = ema20_new + atr * float(KC_ATR_MULT)
+                    band_lo = ema20_new - atr * float(KC_ATR_MULT)
+                    self.keltner_bands[sym] = {
+                        'upper': band_up,
+                        'lower': band_lo,
+                        'ts': k5.get('T'),
+                    }
 
                     diff5 = abs(ema9_new - ema26_new)
                     atr_factor = atr * float(DIFF_FACTOR)
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
-                        f"Diff5: {diff5:.6f} ATR5: {atr:.6f} ATRxF: {atr_factor:.6f}"
+                        f"EMA20_5m: {ema20_new:.6f} Diff5: {diff5:.6f} ATR5: {atr:.6f} "
+                        f"ATRxF: {atr_factor:.6f} KCmult: {float(KC_ATR_MULT):.2f} "
+                        f"KUpper: {band_up:.6f} KLower: {band_lo:.6f}"
                     )
 
 
