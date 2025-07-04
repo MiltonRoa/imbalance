@@ -283,6 +283,9 @@ class ImbalanceBot:
         # Historial de diferencia de EMAs y PAE por símbolo
         self.diff_history      = {}
         self.pae_history       = {}
+        # Historial de diferencia y PAE para velas de 5 minutos
+        self.diff_history_5m   = {}
+        self.pae_5m            = {}
 
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high   = {}
@@ -297,6 +300,7 @@ class ImbalanceBot:
             'diff': 0,
             'body': 0,
             'pae': 0,
+            'pae5m': 0,
         }
 
     def _log_counters(self, sym):
@@ -305,7 +309,8 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores | Cruces: {c['cruces']} | "
-            f"Diff: {c['diff']} | Body: {c['body']} | PAE: {c['pae']}"
+            f"Diff: {c['diff']} | Body: {c['body']} | PAE: {c['pae']} | "
+            f"PAE5m: {c['pae5m']}"
         )
         print("-" * 40)
 
@@ -380,6 +385,7 @@ class ImbalanceBot:
             'diff': 0,
             'body': 0,
             'pae': 0,
+            'pae5m': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -447,23 +453,31 @@ class ImbalanceBot:
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
+            diff_hist5 = deque(maxlen=3)
+            pae5_val = None
             if len(closes5) >= 9:
                 ema9_tmp = sum(closes5[:9]) / 9
                 if len(closes5) >= 26:
                     for price in closes5[9:26]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     ema26_tmp = sum(closes5[:26]) / 26
+                    diff_hist5.append(ema9_tmp - ema26_tmp)
                     for price in closes5[26:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                         ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
+                        diff_hist5.append(ema9_tmp - ema26_tmp)
                     ema9_5m = ema9_tmp
                     ema26_5m = ema26_tmp
+                    if len(diff_hist5) >= 3:
+                        pae5_val = diff_hist5[-1] - (diff_hist5[-2] - diff_hist5[-3])
                 else:
                     for price in closes5[9:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     ema9_5m = ema9_tmp
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
+            self.diff_history_5m[sym] = diff_hist5
+            self.pae_5m[sym] = pae5_val
 
 
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
@@ -478,6 +492,8 @@ class ImbalanceBot:
         # Guardar historial de TR y último cierre de 5m solo para los símbolos seleccionados
         self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
+        self.diff_history_5m = {s: self.diff_history_5m.get(s, deque(maxlen=3)) for s in self.symbols}
+        self.pae_5m = {s: self.pae_5m.get(s) for s in self.symbols}
 
         # 4) Inicializar estructuras por símbolo
         for s in self.symbols:
@@ -656,13 +672,15 @@ class ImbalanceBot:
                             body_limit = atr1m * float(BODY_FACTOR)
                             pae_vals = list(self.pae_history.get(sym, deque()))[-NUM_VELAS:]
                             pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
+                            pae5_val = self.pae_5m.get(sym)
+                            pae5_str = f"{pae5_val:.6f}" if pae5_val is not None else "None"
                             print(
                                 datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                                 f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
                                 f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
                                 f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
                                 f"ATRxF: {atr_factor:.6f} Body: {body_size:.6f} "
-                                f"Limit: {body_limit:.6f} PAEs: {pae_str}"
+                                f"Limit: {body_limit:.6f} PAEs: {pae_str} PAE5m: {pae5_str}"
                             )
                             self._log_counters(sym)
 
@@ -677,19 +695,29 @@ class ImbalanceBot:
                                         passed_pae = all(pae_vals[i] < pae_vals[i+1] for i in range(len(pae_vals)-1)) and pae_vals[0] > 0
                                     elif cross_down_closed:
                                         passed_pae = all(pae_vals[i] > pae_vals[i+1] for i in range(len(pae_vals)-1)) and pae_vals[0] < 0
+                                pae5_val = self.pae_5m.get(sym)
+                                passed_pae5m = False
+                                if pae5_val is not None:
+                                    if cross_up_closed:
+                                        passed_pae5m = pae5_val > 0
+                                    elif cross_down_closed:
+                                        passed_pae5m = pae5_val < 0
                                 if passed_diff:
                                     self.contadores['diff'] += 1
                                 if passed_body:
                                     self.contadores['body'] += 1
                                 if passed_pae:
                                     self.contadores['pae'] += 1
+                                if passed_pae5m:
+                                    self.contadores['pae5m'] += 1
 
                                 print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
                                 print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
                                 print(f"{sym} – pae  ok? {passed_pae} (total pae: {self.contadores['pae']})")
+                                print(f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})")
                                 self._log_counters(sym)
 
-                                if passed_diff and passed_body and passed_pae:
+                                if passed_diff and passed_body and passed_pae and passed_pae5m:
                                     if cross_up_closed and ema9_5 > ema26_5:
                                         sl = close_price - atr
                                         tp = close_price + 2 * atr
@@ -767,6 +795,13 @@ class ImbalanceBot:
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
 
+                    diff_hist5 = self.diff_history_5m.setdefault(sym, deque(maxlen=3))
+                    diff_hist5.append(ema9_new - ema26_new)
+                    if len(diff_hist5) >= 3:
+                        self.pae_5m[sym] = diff_hist5[-1] - (diff_hist5[-2] - diff_hist5[-3])
+                    else:
+                        self.pae_5m[sym] = None
+
                     # Actualizar ATR(14) en 5 minutos
                     prev_close = self.prev_close_5m.get(sym)
                     if prev_close is not None:
@@ -782,11 +817,13 @@ class ImbalanceBot:
 
                     diff5 = abs(ema9_new - ema26_new)
                     atr_factor = atr * float(DIFF_FACTOR)
+                    pae5_dbg = self.pae_5m.get(sym)
+                    pae5_str = f"{pae5_dbg:.6f}" if pae5_dbg is not None else "None"
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
                         f"Diff5: {diff5:.6f} ATR5: {atr:.6f} "
-                        f"ATRxF: {atr_factor:.6f}"
+                        f"ATRxF: {atr_factor:.6f} PAE5m: {pae5_str}"
                     )
 
 
