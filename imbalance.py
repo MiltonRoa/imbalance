@@ -207,7 +207,7 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     # 13) Programar SL (STOP_MARKET)
     opposite = Client.SIDE_SELL if signal == 'long' else Client.SIDE_BUY
     try:
-        await client.futures_create_order(
+        sl_response = await client.futures_create_order(
             symbol        = sym,
             side          = opposite,
             type          = 'STOP_MARKET',
@@ -219,9 +219,11 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     except BinanceAPIException as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– ERROR SL (", sym, "):", e)
+        sl_response = None
     except Exception as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– ERROR GENÉRICO SL (", sym, "):", e)
+        sl_response = None
 
     # 14) Programar TP (TAKE_PROFIT_MARKET)
     try:
@@ -240,6 +242,8 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     except Exception as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– ERROR GENÉRICO TP (", sym, "):", e)
+
+    return sl_response['orderId'] if sl_response else None
 
 
 
@@ -294,6 +298,9 @@ class ImbalanceBot:
         # Referencia al WebSocket para cerrar en el refilter
         self.ws                 = None
 
+        # Registro de operaciones activas para administrar SL dinámico
+        self.active_trades      = {}
+
         # Contadores de condiciones para depurar señales
         self.contadores = {
             'cruces': 0,
@@ -323,6 +330,7 @@ class ImbalanceBot:
         4) Abre WebSocket suscribiéndose a:
            - {sym}@kline_1m
            - {sym}@kline_5m
+           - !markPrice@arr
         5) Ejecuta _reader(ws) para procesar las velas
         6) Si el WebSocket cierra, se reconecta con nuevos símbolos
         """
@@ -338,6 +346,7 @@ class ImbalanceBot:
                 sl = s.lower()
                 streams.append(f"{sl}@kline_1m")
                 streams.append(f"{sl}@kline_5m")
+            streams.append('!markPrice@arr')
             uri = 'wss://fstream.binance.com/stream?streams=' + '/'.join(streams)
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                   "[DEBUG] URI:", uri, "Symbols:", self.symbols)
@@ -602,6 +611,19 @@ class ImbalanceBot:
             if self.ws:
                 await self.ws.close()  # ⚡ ADDED
 
+    async def _execute_trade(self, sym, signal, entry, sl, tp, atr):
+        """Envía la orden y registra la información para gestionar el SL"""
+        order_id = await place_futures_order_async(
+            self.client, sym, signal, entry, sl, tp
+        )
+        if order_id:
+            activation = entry + atr if signal == 'long' else entry - atr
+            self.active_trades[sym] = {
+                'orderId': order_id,
+                'side': signal,
+                'activation': activation,
+            }
+
     async def _reader(self, ws):
         """
         Lee todos los mensajes del WebSocket de velas y genera señales
@@ -722,8 +744,8 @@ class ImbalanceBot:
                                         sl = close_price - atr
                                         tp = close_price + 2 * atr
                                         asyncio.create_task(
-                                            place_futures_order_async(
-                                                self.client, sym, 'long', close_price, sl, tp
+                                            self._execute_trade(
+                                                sym, 'long', close_price, sl, tp, atr
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
@@ -731,8 +753,8 @@ class ImbalanceBot:
                                         sl = close_price + atr
                                         tp = close_price - 2 * atr
                                         asyncio.create_task(
-                                            place_futures_order_async(
-                                                self.client, sym, 'short', close_price, sl, tp
+                                            self._execute_trade(
+                                                sym, 'short', close_price, sl, tp, atr
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
@@ -825,6 +847,35 @@ class ImbalanceBot:
                         f"Diff5: {diff5:.6f} ATR5: {atr:.6f} "
                         f"ATRxF: {atr_factor:.6f} PAE5m: {pae5_str}"
                     )
+
+            elif "@markPrice" in stream:
+                sym = data.get('s', '').upper()
+                mark = float(data.get('p', 0))
+                trade = self.active_trades.get(sym)
+                if trade:
+                    side = trade['side']
+                    activation = trade['activation']
+                    triggered = (
+                        side == 'long' and mark >= activation
+                    ) or (
+                        side == 'short' and mark <= activation
+                    )
+                    if triggered:
+                        try:
+                            await self.client.futures_cancel_order(
+                                symbol=sym,
+                                orderId=trade['orderId']
+                            )
+                            print(
+                                datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                f"[INFO] Cancelado STOP_MARKET {trade['orderId']} en {sym}"
+                            )
+                        except Exception as e:
+                            print(
+                                datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                f"[ERROR] Al cancelar STOP_MARKET de {sym}:", e
+                            )
+                        self.active_trades.pop(sym, None)
 
 
 if __name__ == '__main__':
