@@ -57,6 +57,9 @@ BODY_FACTOR      = Decimal('0.3')
 # Número de velas consecutivas para evaluar el PAE
 NUM_VELAS        = 3
 
+# Registro de operaciones activas para gestionar trailing y SL
+active_trades = {}
+
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     """
@@ -207,7 +210,7 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     # 13) Programar SL (STOP_MARKET)
     opposite = Client.SIDE_SELL if signal == 'long' else Client.SIDE_BUY
     try:
-        await client.futures_create_order(
+        sl_order = await client.futures_create_order(
             symbol        = sym,
             side          = opposite,
             type          = 'STOP_MARKET',
@@ -240,6 +243,23 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     except Exception as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– ERROR GENÉRICO TP (", sym, "):", e)
+
+    # 15) Guardar información para trailing y notificar precios
+    atr_val = abs(entry - sl)
+    activation_price = entry + atr_val if signal == 'long' else entry - atr_val
+    active_trades[sym] = {
+        'side': signal,
+        'entry': entry,
+        'activation_price': activation_price,
+        'sl_order_id': sl_order['orderId'],
+        'sl_active': True,
+        'initial_sl': sl_price,
+    }
+    print(
+        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+        f"[INFO] {sym} Entry {entry:.6f} | Activation {activation_price:.6f} "
+        f"| SL {sl_price}"
+    )
 
 
 
@@ -627,6 +647,32 @@ class ImbalanceBot:
                 low_val     = float(k.get('l', 0))
                 open_val    = float(k.get('o', 0))
                 is_closed   = k.get('x', False)
+
+                # --- Manejo de activación de trailing ---
+                trade = active_trades.get(sym)
+                if trade and trade.get('sl_active'):
+                    activated = False
+                    if trade['side'] == 'long' and high_val >= trade['activation_price']:
+                        activated = True
+                    elif trade['side'] == 'short' and low_val <= trade['activation_price']:
+                        activated = True
+                    if activated:
+                        try:
+                            await self.client.futures_cancel_order(
+                                symbol=sym,
+                                orderId=trade['sl_order_id']
+                            )
+                            trade['sl_active'] = False
+                            print(
+                                datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                f"[INFO] {sym} SL cancelado tras activar trailing"
+                            )
+                        except Exception as e:
+                            print(
+                                datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                f"[ERROR] No se pudo cancelar SL de {sym}:",
+                                e,
+                            )
 
                 if len(self.closes_history[sym]) >= 26:
                     prev_ema9  = self.ema9.get(sym)
