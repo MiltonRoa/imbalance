@@ -57,10 +57,14 @@ BODY_FACTOR      = Decimal('0.3')
 # Número de velas consecutivas para evaluar el PAE
 NUM_VELAS        = 3
 
+# Porcentaje para el trailing stop
+TRAILING_CALLBACK = Decimal('0.2')
 
-async def place_futures_order_async(client, sym, signal, entry, sl, tp):
+
+async def place_futures_order_async(client, sym, signal, entry, sl, tp,
+                                    activation_price=None, trailing_side=None):
     """
-    Envía orden de mercado + SL + TP asegurándose de cumplir:
+    Envía orden de mercado + SL + TP y trailing stop (opcional) asegurándose de cumplir:
       • stepSize y minQty  (LOT_SIZE)
       • tickSize           (PRICE_FILTER)
       • minNotional (si existe; en caso contrario se omite)
@@ -240,6 +244,26 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     except Exception as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– ERROR GENÉRICO TP (", sym, "):", e)
+
+    # 15) Programar trailing stop si se solicitó
+    if activation_price is not None and trailing_side is not None:
+        try:
+            await client.futures_create_order(
+                symbol        = sym,
+                side          = trailing_side,
+                type          = 'TRAILING_STOP_MARKET',
+                activationPrice = f"{activation_price:.{precision_price}f}",
+                callbackRate  = float(TRAILING_CALLBACK),
+                closePosition = True
+            )
+            print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                  "– Trailing stop activado a", activation_price)
+        except BinanceAPIException as e:
+            print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                  "– ERROR Trailing Stop (", sym, "):", e)
+        except Exception as e:
+            print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                  "– ERROR GENÉRICO Trailing Stop (", sym, "):", e)
 
 
 
@@ -721,18 +745,24 @@ class ImbalanceBot:
                                     if cross_up_closed and ema9_5 > ema26_5:
                                         sl = close_price - atr
                                         tp = close_price + 2 * atr
+                                        activation = close_price * Decimal('1.004')
                                         asyncio.create_task(
                                             place_futures_order_async(
-                                                self.client, sym, 'long', close_price, sl, tp
+                                                self.client, sym, 'long', close_price, sl, tp,
+                                                activation_price=activation,
+                                                trailing_side=Client.SIDE_SELL
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
                                     elif cross_down_closed and ema9_5 < ema26_5:
                                         sl = close_price + atr
                                         tp = close_price - 2 * atr
+                                        activation = close_price * Decimal('0.996')
                                         asyncio.create_task(
                                             place_futures_order_async(
-                                                self.client, sym, 'short', close_price, sl, tp
+                                                self.client, sym, 'short', close_price, sl, tp,
+                                                activation_price=activation,
+                                                trailing_side=Client.SIDE_BUY
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
