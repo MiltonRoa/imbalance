@@ -405,11 +405,17 @@ class ImbalanceBot:
                 filters = s.get('filters', [])
                 lot = next(f for f in filters if f['filterType'] == 'LOT_SIZE')
                 price = next(f for f in filters if f['filterType'] == 'PRICE_FILTER')
-                try:
+                min_notional_filter = next(
+                    (f for f in filters if f['filterType'] == 'MIN_NOTIONAL'),
+                    None,
+                )
+                if min_notional_filter:
                     min_notional = float(
-                        next(f['minNotional'] for f in filters if f['filterType'] == 'MIN_NOTIONAL')
+                        min_notional_filter.get('minNotional')
+                        or min_notional_filter.get('notional')
+                        or 0
                     )
-                except StopIteration:
+                else:
                     min_notional = 0.0
 
                 step = float(lot['stepSize'])
