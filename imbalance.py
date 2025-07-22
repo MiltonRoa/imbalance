@@ -57,10 +57,13 @@ BODY_FACTOR      = Decimal('0.3')
 # Número de velas consecutivas para evaluar el PAE
 NUM_VELAS        = 3
 
+# Intervalo de chequeo para monitorear el trailing stop
+TRAILING_CHECK_INTERVAL = 1  # Segundos
 
-async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
+
+async def place_futures_order_async(client, bot, sym, signal, entry, sl, activation):
     """
-    Envía orden de mercado + SL + TP asegurándose de cumplir:
+    Envía orden de mercado, SL inicial y trailing stop asegurándose de cumplir:
       • stepSize y minQty  (LOT_SIZE)
       • tickSize           (PRICE_FILTER)
       • minNotional (si existe; en caso contrario se omite)
@@ -74,7 +77,10 @@ async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
                 f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
                 data={
                     'chat_id': TELEGRAM_CHAT_ID,
-                    'text': f"🔔 {signal.upper()} {sym}\nEntry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}"
+                    'text': (
+                        f"🔔 {signal.upper()} {sym}\n"
+                        f"Entry: {entry:.6f}  SL: {sl:.6f}  Act: {activation:.6f}"
+                    )
                 }
             )
     except Exception as e:
@@ -178,11 +184,14 @@ async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                   "– Ajuste quantity por minNotional:", quantity)
 
-    # 11) Formatear SL y TP al tickSize correspondiente
+    # 11) Formatear SL y activation al tickSize correspondiente
     sl_price = float(f"{sl:.{precision_price}f}")
-    tp_price = float(f"{tp:.{precision_price}f}")
-    print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-          "– SL formateado:", sl_price, "TP formateado:", tp_price)
+    act_price = float(f"{activation:.{precision_price}f}")
+    print(
+        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+        "– SL formateado:", sl_price,
+        "Activation:", act_price,
+    )
 
     # 12) Enviar orden de mercado (MARKET)
     side_order = Client.SIDE_BUY if signal == 'long' else Client.SIDE_SELL
@@ -216,35 +225,50 @@ async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
         )
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– SL programado a", sl_price)
-        if hasattr(bot, 'active_trades'):
-            bot.active_trades[sl_order['orderId']] = {
-                'activation': sl_price,
-                'side': opposite
-            }
     except BinanceAPIException as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– ERROR SL (", sym, "):", e)
+        return
     except Exception as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– ERROR GENÉRICO SL (", sym, "):", e)
+        return
 
-    # 14) Programar TP (TAKE_PROFIT_MARKET)
+    # 14) Programar TRAILING_STOP_MARKET
+    trail_info = None
     try:
-        await client.futures_create_order(
+        trail_order = await client.futures_create_order(
             symbol        = sym,
             side          = opposite,
-            type          = 'TAKE_PROFIT_MARKET',
-            stopPrice     = f"{tp_price}",
-            closePosition = True
+            type          = 'TRAILING_STOP_MARKET',
+            activationPrice = f"{act_price}",
+            callbackRate   = 0.3,
+            closePosition  = True,
         )
-        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-              "– TP programado a", tp_price)
+        print(
+            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+            f"– Trailing programado a {act_price}",
+        )
+        if hasattr(bot, 'active_trades'):
+            trail_info = {
+                'direction': signal,
+                'close_side': opposite,
+                'stop_order_id': sl_order['orderId'],
+                'activation_price': act_price,
+                'trailing_active': False,
+            }
+            bot.active_trades[sym] = trail_info
     except BinanceAPIException as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-              "– ERROR TP (", sym, "):", e)
+              "– ERROR Trailing (", sym, "):", e)
+        return
     except Exception as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-              "– ERROR GENÉRICO TP (", sym, "):", e)
+              "– ERROR GENÉRICO Trailing (", sym, "):", e)
+        return
+
+    if trail_info is not None:
+        asyncio.create_task(bot._monitor_trade(sym))
 
 
 
@@ -255,7 +279,7 @@ class ImbalanceBot:
         self.api_secret         = api_secret
         self.symbols            = []
 
-        # Registro de órdenes stop activas por orderId
+        # Registro de trades activos por símbolo
         self.active_trades      = {}
 
         # Timestamp de última señal por símbolo
@@ -321,6 +345,57 @@ class ImbalanceBot:
             f"PAE5m: {c['pae5m']}"
         )
         print("-" * 40)
+
+    async def _monitor_trade(self, sym):
+        """Cancela el SL fijo cuando se activa el trailing."""
+        while sym in self.active_trades:
+            trade = self.active_trades.get(sym)
+            await asyncio.sleep(TRAILING_CHECK_INTERVAL)
+            if trade is None:
+                continue
+
+            # Verificar si la posición sigue abierta
+            try:
+                pos_info = await self.client.futures_position_information(symbol=sym)
+                position_amt = float(pos_info[0]['positionAmt'])
+            except Exception as e:
+                print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                      f"[ERROR Trailing] No se pudo obtener posicion de {sym}:", e)
+                continue
+
+            if position_amt == 0:
+                self.active_trades.pop(sym, None)
+                print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                      f"[INFO] Trade cerrado para {sym}")
+                break
+
+            # Precio actual
+            try:
+                mark = await self.client.futures_mark_price(symbol=sym)
+                price = float(mark['markPrice'])
+            except Exception as e:
+                print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                      f"[ERROR Trailing] Precio no disponible para {sym}:", e)
+                continue
+
+            if not trade.get('trailing_active'):
+                act = trade['activation_price']
+                hit = (
+                    price >= act if trade['direction'] == 'long' else price <= act
+                )
+                if hit:
+                    try:
+                        await self.client.futures_cancel_order(
+                            symbol=sym, orderId=trade['stop_order_id']
+                        )
+                        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                              "Trailing activado, SL cancelado")
+                    except Exception as e:
+                        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                              f"[ERROR Trailing] Cancelando SL de {sym}:", e)
+                    trade['trailing_active'] = True
+                    self.active_trades[sym] = trade
+
 
 
     async def start(self):
@@ -727,8 +802,8 @@ class ImbalanceBot:
 
                                 if passed_diff and passed_body and passed_pae and passed_pae5m:
                                     if cross_up_closed and ema9_5 > ema26_5:
-                                        sl = close_price - atr
-                                        tp = close_price + 2 * atr
+                                        sl = close_price - 1.5 * atr
+                                        activation = close_price + 0.5 * atr
                                         asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
@@ -737,13 +812,13 @@ class ImbalanceBot:
                                                 'long',
                                                 close_price,
                                                 sl,
-                                                tp,
+                                                activation,
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
                                     elif cross_down_closed and ema9_5 < ema26_5:
-                                        sl = close_price + atr
-                                        tp = close_price - 2 * atr
+                                        sl = close_price + 1.5 * atr
+                                        activation = close_price - 0.5 * atr
                                         asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
@@ -752,7 +827,7 @@ class ImbalanceBot:
                                                 'short',
                                                 close_price,
                                                 sl,
-                                                tp,
+                                                activation,
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
