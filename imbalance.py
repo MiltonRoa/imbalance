@@ -58,7 +58,7 @@ BODY_FACTOR      = Decimal('0.3')
 NUM_VELAS        = 3
 
 
-async def place_futures_order_async(client, sym, signal, entry, sl, tp):
+async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
     """
     Envía orden de mercado + SL + TP asegurándose de cumplir:
       • stepSize y minQty  (LOT_SIZE)
@@ -207,7 +207,7 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     # 13) Programar SL (STOP_MARKET)
     opposite = Client.SIDE_SELL if signal == 'long' else Client.SIDE_BUY
     try:
-        await client.futures_create_order(
+        sl_order = await client.futures_create_order(
             symbol        = sym,
             side          = opposite,
             type          = 'STOP_MARKET',
@@ -216,6 +216,11 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
         )
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– SL programado a", sl_price)
+        if hasattr(bot, 'active_trades'):
+            bot.active_trades[sl_order['orderId']] = {
+                'activation': sl_price,
+                'side': opposite
+            }
     except BinanceAPIException as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– ERROR SL (", sym, "):", e)
@@ -249,6 +254,9 @@ class ImbalanceBot:
         self.api_key            = api_key
         self.api_secret         = api_secret
         self.symbols            = []
+
+        # Registro de órdenes stop activas por orderId
+        self.active_trades      = {}
 
         # Timestamp de última señal por símbolo
         self.last_signal_time   = {}
@@ -723,7 +731,13 @@ class ImbalanceBot:
                                         tp = close_price + 2 * atr
                                         asyncio.create_task(
                                             place_futures_order_async(
-                                                self.client, sym, 'long', close_price, sl, tp
+                                                self.client,
+                                                self,
+                                                sym,
+                                                'long',
+                                                close_price,
+                                                sl,
+                                                tp,
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
@@ -732,7 +746,13 @@ class ImbalanceBot:
                                         tp = close_price - 2 * atr
                                         asyncio.create_task(
                                             place_futures_order_async(
-                                                self.client, sym, 'short', close_price, sl, tp
+                                                self.client,
+                                                self,
+                                                sym,
+                                                'short',
+                                                close_price,
+                                                sl,
+                                                tp,
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
