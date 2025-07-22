@@ -356,8 +356,14 @@ class ImbalanceBot:
 
             # Verificar si la posición sigue abierta
             try:
-                pos_info = await self.client.futures_position_information(symbol=sym)
-                position_amt = float(pos_info[0]['positionAmt'])
+                side = 'LONG' if trade['direction'] == 'long' else 'SHORT'
+                pos_info = await self.client.futures_position_information(
+                    symbol=sym, positionSide=side
+                )
+
+                # La API puede devolver una lista filtrada por positionSide
+                pos_entry = pos_info[0] if isinstance(pos_info, list) else pos_info
+                position_amt = float(pos_entry['positionAmt']) if pos_entry else 0.0
             except Exception as e:
                 print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                       f"[ERROR Trailing] No se pudo obtener posicion de {sym}:", e)
