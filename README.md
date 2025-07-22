@@ -39,6 +39,13 @@ The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ t
 exceed a configurable minimum. This threshold is controlled by
 `DIFF_FACTOR` (default `0.6`).
 
+El bot utiliza un trailing stop interno de Binance. Al abrir una
+operación se coloca un `STOP_MARKET` fijo y una orden
+`TRAILING_STOP_MARKET` cuyo `activationPrice` se calcula a
+`entry_price ± 0.5 × ATR` (según la dirección). Cuando el precio toca esa
+zona se cancela el SL fijo y el trailing queda activo con un
+`callbackRate` del 0.3 %.
+
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for
