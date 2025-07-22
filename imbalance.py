@@ -57,6 +57,9 @@ BODY_FACTOR      = Decimal('0.3')
 # Número de velas consecutivas para evaluar el PAE
 NUM_VELAS        = 3
 
+# Intervalo de consulta para el seguimiento del trailing stop (segundos)
+TRAIL_POLL_INTERVAL = 1
+
 
 async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     """
@@ -206,14 +209,16 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
 
     # 13) Programar SL (STOP_MARKET)
     opposite = Client.SIDE_SELL if signal == 'long' else Client.SIDE_BUY
+    sl_order_id = None
     try:
-        await client.futures_create_order(
+        resp_sl = await client.futures_create_order(
             symbol        = sym,
             side          = opposite,
             type          = 'STOP_MARKET',
             stopPrice     = f"{sl_price}",
             closePosition = True
         )
+        sl_order_id = resp_sl.get('orderId')
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– SL programado a", sl_price)
     except BinanceAPIException as e:
@@ -240,6 +245,8 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
     except Exception as e:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
               "– ERROR GENÉRICO TP (", sym, "):", e)
+
+    return sl_order_id
 
 
 
@@ -294,6 +301,10 @@ class ImbalanceBot:
         # Referencia al WebSocket para cerrar en el refilter
         self.ws                 = None
 
+        # Tareas y órdenes para trailing stop
+        self.trailing_tasks     = {}
+        self.trailing_orders    = {}
+
         # Contadores de condiciones para depurar señales
         self.contadores = {
             'cruces': 0,
@@ -313,6 +324,18 @@ class ImbalanceBot:
             f"PAE5m: {c['pae5m']}"
         )
         print("-" * 40)
+
+    async def _place_with_trailing(self, sym, signal, entry, sl, tp, activation_price):
+        """Coloca la orden y lanza el seguimiento del trailing stop."""
+        sl_order_id = await place_futures_order_async(
+            self.client, sym, signal, entry, sl, tp
+        )
+        if sl_order_id is not None:
+            self.trailing_orders[sym] = sl_order_id
+            task = asyncio.create_task(
+                self._monitor_trailing_stop(sym, signal, activation_price, sl_order_id)
+            )
+            self.trailing_tasks[sym] = task
 
 
     async def start(self):
@@ -602,6 +625,31 @@ class ImbalanceBot:
             if self.ws:
                 await self.ws.close()  # ⚡ ADDED
 
+    async def _monitor_trailing_stop(self, sym, side, activation_price, order_id):
+        """Revisa el markPrice cada segundo y activa el trailing stop."""
+        while True:
+            await asyncio.sleep(TRAIL_POLL_INTERVAL)
+            try:
+                mp = await self.client.futures_mark_price(symbol=sym)
+                price = float(mp.get('markPrice', 0))
+            except Exception as e:
+                print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                      f"[ERROR Trailing] No se pudo obtener markPrice de {sym}:", e)
+                continue
+
+            if (
+                (side == 'long' and price >= activation_price) or
+                (side == 'short' and price <= activation_price)
+            ):
+                try:
+                    await self.client.futures_cancel_order(symbol=sym, orderId=order_id)
+                    print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                          f"[INFO] Trailing stop activado en {sym} a {price:.6f}")
+                except Exception as e:
+                    print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                          f"[ERROR Trailing] No se pudo cancelar SL en {sym}:", e)
+                break
+
     async def _reader(self, ws):
         """
         Lee todos los mensajes del WebSocket de velas y genera señales
@@ -722,8 +770,8 @@ class ImbalanceBot:
                                         sl = close_price - atr
                                         tp = close_price + 2 * atr
                                         asyncio.create_task(
-                                            place_futures_order_async(
-                                                self.client, sym, 'long', close_price, sl, tp
+                                            self._place_with_trailing(
+                                                sym, 'long', close_price, sl, tp, tp
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
@@ -731,8 +779,8 @@ class ImbalanceBot:
                                         sl = close_price + atr
                                         tp = close_price - 2 * atr
                                         asyncio.create_task(
-                                            place_futures_order_async(
-                                                self.client, sym, 'short', close_price, sl, tp
+                                            self._place_with_trailing(
+                                                sym, 'short', close_price, sl, tp, tp
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
