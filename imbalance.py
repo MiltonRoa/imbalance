@@ -58,12 +58,14 @@ BODY_FACTOR      = Decimal('0.3')
 NUM_VELAS        = 3
 
 
-async def place_futures_order_async(client, sym, signal, entry, sl, tp):
+async def place_futures_order_async(client, sym, signal, entry, sl, tp,
+                                    trailing_stop: bool = False):
     """
     Envía orden de mercado + SL + TP asegurándose de cumplir:
       • stepSize y minQty  (LOT_SIZE)
       • tickSize           (PRICE_FILTER)
       • minNotional (si existe; en caso contrario se omite)
+    Si `trailing_stop` es True, no se envía orden de TP.
     """
     now_str = datetime.now(LOCAL_TZ).strftime('%H:%M:%S')
 
@@ -224,22 +226,23 @@ async def place_futures_order_async(client, sym, signal, entry, sl, tp):
               "– ERROR GENÉRICO SL (", sym, "):", e)
 
     # 14) Programar TP (TAKE_PROFIT_MARKET)
-    try:
-        await client.futures_create_order(
-            symbol        = sym,
-            side          = opposite,
-            type          = 'TAKE_PROFIT_MARKET',
-            stopPrice     = f"{tp_price}",
-            closePosition = True
-        )
-        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-              "– TP programado a", tp_price)
-    except BinanceAPIException as e:
-        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-              "– ERROR TP (", sym, "):", e)
-    except Exception as e:
-        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-              "– ERROR GENÉRICO TP (", sym, "):", e)
+    if not trailing_stop:
+        try:
+            await client.futures_create_order(
+                symbol        = sym,
+                side          = opposite,
+                type          = 'TAKE_PROFIT_MARKET',
+                stopPrice     = f"{tp_price}",
+                closePosition = True
+            )
+            print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                  "– TP programado a", tp_price)
+        except BinanceAPIException as e:
+            print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                  "– ERROR TP (", sym, "):", e)
+        except Exception as e:
+            print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                  "– ERROR GENÉRICO TP (", sym, "):", e)
 
 
 
