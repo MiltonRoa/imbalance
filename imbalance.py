@@ -124,40 +124,24 @@ async def place_futures_order_async(client, bot, sym, signal, entry, sl, activat
     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
           "– Cálculo notional:", notional, "raw_qty:", raw_qty)
 
-    # 5) Obtener exchange_info y los filtros de este símbolo
-    try:
-        info     = await client.futures_exchange_info()
-        sym_info = next(s for s in info['symbols'] if s['symbol'] == sym)
-    except Exception as e:
+    # 5) Obtener filtros del símbolo desde la caché precargada
+    filter_info = getattr(bot, 'symbol_filters', {}).get(sym)
+    if filter_info is None:
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-              "– ERROR AL OBTENER exchange_info (", sym, "):", e)
+              f"[ERROR] Filtros no encontrados para {sym}")
         return
 
-    # 6) Extraer filtros LOT_SIZE y PRICE_FILTER
-    lot_filter     = next(f for f in sym_info['filters'] if f['filterType'] == 'LOT_SIZE')
-    step_size      = float(lot_filter['stepSize'])
-    min_qty        = float(lot_filter['minQty'])
-    precision_qty  = int(round(-math.log(step_size, 10), 0))
+    step_size       = filter_info['step_size']
+    min_qty         = filter_info['min_qty']
+    precision_qty   = filter_info['precision_qty']
+    tick_size       = filter_info['tick_size']
+    precision_price = filter_info['precision_price']
+    min_notional    = filter_info['min_notional']
+
     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
           "– step_size:", step_size, "min_qty:", min_qty, "precision_qty:", precision_qty)
-
-    price_filter   = next(f for f in sym_info['filters'] if f['filterType'] == 'PRICE_FILTER')
-    tick_size      = float(price_filter['tickSize'])
-    precision_price= int(round(-math.log(tick_size, 10), 0))
     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
           "– tick_size:", tick_size, "precision_price:", precision_price)
-
-    # 7) Extraer minNotional (si existe; si no, queda 0.0)
-    try:
-        min_notional = float(
-            next(f['minNotional'] for f in sym_info['filters'] if f['filterType'] == 'MIN_NOTIONAL')
-        )
-    except StopIteration:
-        min_notional = 0.0
-    except Exception as e:
-        min_notional = 0.0
-        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-              "– Error al extraer minNotional, se usará 0.0, error:", e)
     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "– min_notional:", min_notional)
 
     # 8) Calcular quantity base y ajustarla a stepSize
@@ -323,6 +307,9 @@ class ImbalanceBot:
         self.last_candle_high   = {}
         self.last_candle_low    = {}
 
+        # Filtros de tamaño y precio por símbolo
+        self.symbol_filters     = {}
+
         # Referencia al WebSocket para cerrar en el refilter
         self.ws                 = None
 
@@ -404,6 +391,45 @@ class ImbalanceBot:
 
 
 
+    async def _cache_symbol_filters(self):
+        """Carga en memoria los filtros de lote y precio para cada símbolo."""
+        try:
+            info = await self.client.futures_exchange_info()
+        except Exception as e:
+            print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                  "[ERROR] No se pudo obtener exchange_info:", e)
+            return
+
+        for s in info.get('symbols', []):
+            try:
+                filters = s.get('filters', [])
+                lot = next(f for f in filters if f['filterType'] == 'LOT_SIZE')
+                price = next(f for f in filters if f['filterType'] == 'PRICE_FILTER')
+                try:
+                    min_notional = float(
+                        next(f['minNotional'] for f in filters if f['filterType'] == 'MIN_NOTIONAL')
+                    )
+                except StopIteration:
+                    min_notional = 0.0
+
+                step = float(lot['stepSize'])
+                tick = float(price['tickSize'])
+                self.symbol_filters[s['symbol']] = {
+                    'step_size': step,
+                    'min_qty': float(lot['minQty']),
+                    'precision_qty': int(round(-math.log(step, 10), 0)),
+                    'tick_size': tick,
+                    'precision_price': int(round(-math.log(tick, 10), 0)),
+                    'min_notional': min_notional,
+                }
+            except Exception as e:
+                print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                      f"[ERROR] Procesando filtros de {s.get('symbol')}:", e)
+
+        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+              f"[INIT] Filtros cargados: {len(self.symbol_filters)} símbolos")
+
+
     async def start(self):
         """
         1) Crea cliente asíncrono de Binance Futures
@@ -417,6 +443,7 @@ class ImbalanceBot:
         """
         self.client = await AsyncClient.create(self.api_key, self.api_secret)
 
+        await self._cache_symbol_filters()
         await self._init_symbols()
         asyncio.create_task(self._periodic_refilter())
 
