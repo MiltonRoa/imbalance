@@ -343,13 +343,14 @@ class ImbalanceBot:
 
             # Verificar si la posición sigue abierta
             try:
-                side = 'LONG' if trade['direction'] == 'long' else 'SHORT'
-                pos_info = await self.client.futures_position_information(
-                    symbol=sym, positionSide=side
-                )
-
-                # La API puede devolver una lista filtrada por positionSide
-                pos_entry = pos_info[0] if isinstance(pos_info, list) else pos_info
+                pos_info = await self.client.futures_position_information(symbol=sym)
+                if isinstance(pos_info, list):
+                    pos_entry = next(
+                        (p for p in pos_info if float(p.get('positionAmt', 0)) != 0),
+                        None,
+                    )
+                else:
+                    pos_entry = pos_info if float(pos_info.get('positionAmt', 0)) != 0 else None
                 position_amt = float(pos_entry['positionAmt']) if pos_entry else 0.0
             except Exception as e:
                 print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
