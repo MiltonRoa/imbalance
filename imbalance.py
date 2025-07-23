@@ -51,8 +51,8 @@ DIFF_FACTOR       = Decimal('0.6')
 # Número de períodos para el cálculo del ATR en 5 minutos
 ATR_PERIOD       = 14
 
-# Factor para el tamaño mínimo del cuerpo respecto al ATR(1m)
-BODY_FACTOR      = Decimal('0.3')
+# Número de velas para el cálculo de la asimetría
+ASYMMETRY_N     = 5
 
 # Número de velas consecutivas para evaluar el PAE
 NUM_VELAS        = 3
@@ -280,6 +280,8 @@ class ImbalanceBot:
 
         # Historial de cierres de velas 1m por símbolo
         self.closes_history     = {}
+        self.high_history       = {}
+        self.low_history        = {}
 
         # EMAs para las señales por cruce
         self.ema9               = {}
@@ -317,7 +319,7 @@ class ImbalanceBot:
         self.contadores = {
             'cruces': 0,
             'diff': 0,
-            'body': 0,
+            'asymmetry': 0,
             'pae': 0,
             'pae5m': 0,
         }
@@ -328,7 +330,7 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores | Cruces: {c['cruces']} | "
-            f"Diff: {c['diff']} | Body: {c['body']} | PAE: {c['pae']} | "
+            f"Diff: {c['diff']} | Asym: {c['asymmetry']} | PAE: {c['pae']} | "
             f"PAE5m: {c['pae5m']}"
         )
         print("-" * 40)
@@ -509,7 +511,7 @@ class ImbalanceBot:
         self.contadores = {
             'cruces': 0,
             'diff': 0,
-            'body': 0,
+            'asymmetry': 0,
             'pae': 0,
             'pae5m': 0,
         }
@@ -625,6 +627,8 @@ class ImbalanceBot:
         for s in self.symbols:
             self.last_signal_time[s] = 0
             self.closes_history[s]   = deque(maxlen=INIT_CANDLES)
+            self.high_history[s]     = deque(maxlen=INIT_CANDLES)
+            self.low_history[s]      = deque(maxlen=INIT_CANDLES)
             self.ema9[s]            = None
             self.ema26[s]           = None
             self.last_candle_high[s]= None
@@ -643,6 +647,8 @@ class ImbalanceBot:
                     low_v   = float(candle[3])
                     close_v = float(candle[4])
                     self.closes_history[s].append(close_v)
+                    self.high_history[s].append(high_v)
+                    self.low_history[s].append(low_v)
                     if prev_close1m is not None:
                         tr = max(high_v - low_v,
                                  abs(high_v - prev_close1m),
@@ -793,57 +799,88 @@ class ImbalanceBot:
                         if atr > 0 and ema9_5 is not None and ema26_5 is not None:
                             diff5 = abs(ema9_5 - ema26_5)
                             atr_factor = atr * float(DIFF_FACTOR)
-                            atr1m = self.atr_values_1m.get(sym, 0)
-                            body_size = abs(close_price - open_val)
-                            body_limit = atr1m * float(BODY_FACTOR)
-                            pae_vals = list(self.pae_history.get(sym, deque()))[-NUM_VELAS:]
-                            pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
+
+                            closes_list = list(self.closes_history.get(sym, deque()))
+                            highs_list = list(self.high_history.get(sym, deque()))
+                            lows_list = list(self.low_history.get(sym, deque()))
+
+                            if (
+                                len(closes_list) >= ASYMMETRY_N
+                                and len(highs_list) >= ASYMMETRY_N
+                                and len(lows_list) >= ASYMMETRY_N
+                            ):
+                                window_closes = closes_list[-ASYMMETRY_N:]
+                                window_highs = highs_list[-ASYMMETRY_N:]
+                                window_lows = lows_list[-ASYMMETRY_N:]
+                                asymmetry = sum(
+                                    (c - l) - (h - c)
+                                    for c, l, h in zip(window_closes, window_lows, window_highs)
+                                )
+                            else:
+                                asymmetry = 0
+                        pae_vals = list(self.pae_history.get(sym, deque()))[-NUM_VELAS:]
+                        pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
+                        pae5_val = self.pae_5m.get(sym)
+                        pae5_str = f"{pae5_val:.6f}" if pae5_val is not None else "None"
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
+                            f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
+                            f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
+                            f"ATRxF: {atr_factor:.6f} Asym: {asymmetry:.6f} "
+                            f"PAEs: {pae_str} PAE5m: {pae5_str}"
+                        )
+                        self._log_counters(sym)
+
+                        if cross_up_closed or cross_down_closed:
+                            passed_diff = diff5 > atr_factor
+                            passed_asym = (
+                                (asymmetry > 0 and cross_up_closed)
+                                or (asymmetry < 0 and cross_down_closed)
+                            )
+                            pae_hist = self.pae_history.get(sym, deque())
+                            pae_vals = list(pae_hist)[-NUM_VELAS:]
+                            passed_pae = False
+                            if len(pae_vals) == NUM_VELAS:
+                                if cross_up_closed:
+                                    passed_pae = all(
+                                        pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1)
+                                    ) and pae_vals[0] > 0
+                                elif cross_down_closed:
+                                    passed_pae = all(
+                                        pae_vals[i] > pae_vals[i + 1] for i in range(len(pae_vals) - 1)
+                                    ) and pae_vals[0] < 0
                             pae5_val = self.pae_5m.get(sym)
-                            pae5_str = f"{pae5_val:.6f}" if pae5_val is not None else "None"
+                            passed_pae5m = False
+                            if pae5_val is not None:
+                                if cross_up_closed:
+                                    passed_pae5m = pae5_val > 0
+                                elif cross_down_closed:
+                                    passed_pae5m = pae5_val < 0
+                            if passed_diff:
+                                self.contadores['diff'] += 1
+                            if passed_asym:
+                                self.contadores['asymmetry'] += 1
+                            if passed_pae:
+                                self.contadores['pae'] += 1
+                            if passed_pae5m:
+                                self.contadores['pae5m'] += 1
+
                             print(
-                                datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
-                                f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
-                                f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
-                                f"ATRxF: {atr_factor:.6f} Body: {body_size:.6f} "
-                                f"Limit: {body_limit:.6f} PAEs: {pae_str} PAE5m: {pae5_str}"
+                                f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
+                            )
+                            print(
+                                f"{sym} – asym ok? {passed_asym} (total asym: {self.contadores['asymmetry']})"
+                            )
+                            print(
+                                f"{sym} – pae  ok? {passed_pae} (total pae: {self.contadores['pae']})"
+                            )
+                            print(
+                                f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
                             )
                             self._log_counters(sym)
 
-                            if cross_up_closed or cross_down_closed:
-                                passed_diff = diff5 > atr_factor
-                                passed_body = body_size > body_limit
-                                pae_hist = self.pae_history.get(sym, deque())
-                                pae_vals = list(pae_hist)[-NUM_VELAS:]
-                                passed_pae = False
-                                if len(pae_vals) == NUM_VELAS:
-                                    if cross_up_closed:
-                                        passed_pae = all(pae_vals[i] < pae_vals[i+1] for i in range(len(pae_vals)-1)) and pae_vals[0] > 0
-                                    elif cross_down_closed:
-                                        passed_pae = all(pae_vals[i] > pae_vals[i+1] for i in range(len(pae_vals)-1)) and pae_vals[0] < 0
-                                pae5_val = self.pae_5m.get(sym)
-                                passed_pae5m = False
-                                if pae5_val is not None:
-                                    if cross_up_closed:
-                                        passed_pae5m = pae5_val > 0
-                                    elif cross_down_closed:
-                                        passed_pae5m = pae5_val < 0
-                                if passed_diff:
-                                    self.contadores['diff'] += 1
-                                if passed_body:
-                                    self.contadores['body'] += 1
-                                if passed_pae:
-                                    self.contadores['pae'] += 1
-                                if passed_pae5m:
-                                    self.contadores['pae5m'] += 1
-
-                                print(f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})")
-                                print(f"{sym} – body ok? {passed_body} (total body: {self.contadores['body']})")
-                                print(f"{sym} – pae  ok? {passed_pae} (total pae: {self.contadores['pae']})")
-                                print(f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})")
-                                self._log_counters(sym)
-
-                                if passed_diff and passed_body and passed_pae and passed_pae5m:
+                            if passed_diff and passed_asym and passed_pae and passed_pae5m:
                                     if cross_up_closed and ema9_5 > ema26_5:
                                         sl = close_price - 1.5 * atr
                                         activation = close_price + 0.5 * atr
@@ -877,6 +914,8 @@ class ImbalanceBot:
 
                     if is_closed:
                         self.closes_history[sym].append(close_price)
+                        self.high_history[sym].append(high_val)
+                        self.low_history[sym].append(low_val)
 
                         # ⚡ ADDED: almacenar high y low de la vela cerrada
                         self.last_candle_high[sym] = high_val  # ⚡ ADDED
