@@ -768,7 +768,6 @@ class ImbalanceBot:
             stream = msg.get('stream', '')
             data   = msg.get('data', {})
             sym    = stream.split('@')[0].upper()
-            now_ms = int(time.time() * 1000)
 
             # ——— Impresión de depuración cada vez que llega un paquete ———
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -780,7 +779,6 @@ class ImbalanceBot:
                 close_price = float(k.get('c', 0))
                 high_val    = float(k.get('h', 0))
                 low_val     = float(k.get('l', 0))
-                open_val    = float(k.get('o', 0))
                 is_closed   = k.get('x', False)
 
                 if len(self.closes_history[sym]) >= 26:
