@@ -824,12 +824,15 @@ class ImbalanceBot:
                             closes_list = list(self.closes_history.get(sym, deque()))
                             highs_list = list(self.high_history.get(sym, deque()))
                             lows_list = list(self.low_history.get(sym, deque()))
-                            if is_closed:
-                                closes_list.append(close_price)
-                                highs_list.append(high_val)
-                                lows_list.append(low_val)
 
-                            asymmetry = self._calc_asymmetry(closes_list, highs_list, lows_list)
+                            # Usar solo las velas cerradas previas al cruce para
+                            # calcular la asimetría. No se agrega la vela que
+                            # acaba de cerrar y produjo el cruce.
+                            asymmetry = self._calc_asymmetry(
+                                closes_list,
+                                highs_list,
+                                lows_list,
+                            )
                         pae_vals = list(self.pae_history.get(sym, deque()))[-NUM_VELAS:]
                         pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
                         pae5_val = self.pae_5m.get(sym)
