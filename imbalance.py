@@ -363,13 +363,16 @@ class ImbalanceBot:
                       f"[INFO] Trade cerrado para {sym}")
                 break
 
-            # Precio actual
+            # Precio actual utilizando ticker
             try:
-                mark = await self.client.futures_mark_price(symbol=sym)
-                price = float(mark['markPrice'])
+                ticker = await self.client.futures_symbol_ticker(symbol=sym)
+                price = float(ticker['price'])
             except Exception as e:
-                print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                      f"[ERROR Trailing] Precio no disponible para {sym}:", e)
+                print(
+                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                    f"[ERROR Trailing] Ticker no disponible para {sym}:",
+                    e,
+                )
                 continue
 
             if not trade.get('trailing_active'):
