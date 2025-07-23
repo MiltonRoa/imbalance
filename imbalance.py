@@ -282,6 +282,7 @@ class ImbalanceBot:
         self.closes_history     = {}
         self.high_history       = {}
         self.low_history        = {}
+        self.asymmetry          = {}
 
         # EMAs para las señales por cruce
         self.ema9               = {}
@@ -334,6 +335,19 @@ class ImbalanceBot:
             f"PAE5m: {c['pae5m']}"
         )
         print("-" * 40)
+
+    def _calc_asymmetry(self, closes, highs, lows):
+        """Calcula la asimetría de las últimas ASYMMETRY_N velas."""
+        if (
+            len(closes) >= ASYMMETRY_N
+            and len(highs) >= ASYMMETRY_N
+            and len(lows) >= ASYMMETRY_N
+        ):
+            window_c = list(closes)[-ASYMMETRY_N:]
+            window_h = list(highs)[-ASYMMETRY_N:]
+            window_l = list(lows)[-ASYMMETRY_N:]
+            return sum((c - l) - (h - c) for c, l, h in zip(window_c, window_l, window_h))
+        return 0
 
     async def _monitor_trade(self, sym):
         """Cancela el SL fijo cuando se activa el trailing."""
@@ -718,6 +732,15 @@ class ImbalanceBot:
         self.prev_close_1m = {s: prev_close_1m_tmp.get(s) for s in self.symbols}
         self.atr_values_1m = {s: atr_1m_tmp.get(s, 0.0) for s in self.symbols}
 
+        # Calcular asimetría inicial para cada símbolo
+        self.asymmetry = {}
+        for s in self.symbols:
+            self.asymmetry[s] = self._calc_asymmetry(
+                self.closes_history.get(s, []),
+                self.high_history.get(s, []),
+                self.low_history.get(s, []),
+            )
+
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "– Pares seleccionados:", self.symbols)
 
     async def _periodic_refilter(self):
@@ -803,21 +826,12 @@ class ImbalanceBot:
                             closes_list = list(self.closes_history.get(sym, deque()))
                             highs_list = list(self.high_history.get(sym, deque()))
                             lows_list = list(self.low_history.get(sym, deque()))
+                            if is_closed:
+                                closes_list.append(close_price)
+                                highs_list.append(high_val)
+                                lows_list.append(low_val)
 
-                            if (
-                                len(closes_list) >= ASYMMETRY_N
-                                and len(highs_list) >= ASYMMETRY_N
-                                and len(lows_list) >= ASYMMETRY_N
-                            ):
-                                window_closes = closes_list[-ASYMMETRY_N:]
-                                window_highs = highs_list[-ASYMMETRY_N:]
-                                window_lows = lows_list[-ASYMMETRY_N:]
-                                asymmetry = sum(
-                                    (c - l) - (h - c)
-                                    for c, l, h in zip(window_closes, window_lows, window_highs)
-                                )
-                            else:
-                                asymmetry = 0
+                            asymmetry = self._calc_asymmetry(closes_list, highs_list, lows_list)
                         pae_vals = list(self.pae_history.get(sym, deque()))[-NUM_VELAS:]
                         pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
                         pae5_val = self.pae_5m.get(sym)
@@ -951,11 +965,21 @@ class ImbalanceBot:
                         self.atr_values_1m[sym] = sum(hist1m) / len(hist1m)
                         self.prev_close_1m[sym] = close_price
 
-                        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                              "[DEBUG_reader]   → Vela 1m cerrada para", sym,
-                              ", close:", close_price,
-                              ", high:", high_val,
-                              ", low:", low_val)
+                        # Calcular y almacenar asimetría con la nueva vela
+                        self.asymmetry[sym] = self._calc_asymmetry(
+                            self.closes_history[sym],
+                            self.high_history[sym],
+                            self.low_history[sym],
+                        )
+
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            "[DEBUG_reader]   → Vela 1m cerrada para", sym,
+                            ", close:", close_price,
+                            ", high:", high_val,
+                            ", low:", low_val,
+                            ", asym:", f"{self.asymmetry[sym]:.6f}",
+                        )
                         self._log_counters(sym)
 
             elif f"@kline_5m" in stream:
