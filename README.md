@@ -38,16 +38,10 @@ The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ t
 exceed a configurable minimum. This threshold is controlled by
 `DIFF_FACTOR` (default `0.6`).
 
-El bot utiliza un trailing stop interno de Binance. Al abrir una
-operación se coloca un `STOP_MARKET` fijo y una orden
-`TRAILING_STOP_MARKET` cuyo `activationPrice` se calcula a
-`entry_price ± 0.5 × ATR` (según la dirección). Cuando el precio toca esa
-zona se cancela el SL fijo y el trailing queda activo con un
-`callbackRate` del 0.3 %. La activación se comprueba consultando la orden
-`TRAILING_STOP_MARKET` mediante la API: si `activateTime` es mayor a cero,
-si `activatePrice` es distinto de cero o si el `status` dejado por Binance
-no es `"NEW"`, el trailing se considera habilitado y se cancela la orden de
-stop inicial.
+Al abrir una operación se programa un `STOP_MARKET` y un
+`TAKE_PROFIT_MARKET` calculados a `entry_price ± 1.5 × ATR` dependiendo de
+la dirección de la operación. Cuando la posición se cierra por cualquier
+motivo se cancelan las órdenes restantes para liberar margen.
 
 ## Debug Dashboard
 
@@ -61,8 +55,8 @@ DASHBOARD=1 python imbalance.py
 python imbalance.py --dashboard
 ```
 
-The dashboard clears the console every second showing symbol, trailing order
-ID, stop order ID, activation price and whether the trailing stop is active.
+The dashboard clears the console every second showing symbol, stop order ID
+and TP order ID for each active trade.
 Regular log messages appear normally when the dashboard is not enabled.
 
 ## License
