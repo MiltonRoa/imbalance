@@ -44,9 +44,10 @@ operación se coloca un `STOP_MARKET` fijo y una orden
 `TRAILING_STOP_MARKET` cuyo `activationPrice` se calcula a
 `entry_price ± 0.5 × ATR` (según la dirección). Cuando el precio toca esa
 zona se cancela el SL fijo y el trailing queda activo con un
-`callbackRate` del 0.3 %. La activación ahora se verifica usando el
-último precio negociado (last price) en lugar del *mark price*,
-garantizando que la orden de stop inicial se cancele correctamente.
+`callbackRate` del 0.3 %. La activación ahora se verifica consultando el
+estado de la orden `TRAILING_STOP_MARKET` vía API (campo `activateTime`),
+garantizando que la orden de stop inicial se cancele únicamente cuando el
+trailing esté confirmado por Binance.
 
 ## License
 

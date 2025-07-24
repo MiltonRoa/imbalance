@@ -238,6 +238,7 @@ async def place_futures_order_async(client, bot, sym, signal, entry, sl, activat
                 'direction': signal,
                 'close_side': opposite,
                 'stop_order_id': sl_order['orderId'],
+                'trailing_order_id': trail_order['orderId'],
                 'activation_price': act_price,
                 'trailing_active': False,
             }
@@ -350,7 +351,7 @@ class ImbalanceBot:
         return 0
 
     async def _monitor_trade(self, sym):
-        """Cancela el SL fijo cuando se activa el trailing."""
+        """Cancela el SL fijo cuando la orden trailing se activa."""
         while sym in self.active_trades:
             trade = self.active_trades.get(sym)
             await asyncio.sleep(TRAILING_CHECK_INTERVAL)
@@ -379,33 +380,36 @@ class ImbalanceBot:
                       f"[INFO] Trade cerrado para {sym}")
                 break
 
-            # Precio actual utilizando ticker
-            try:
-                ticker = await self.client.futures_symbol_ticker(symbol=sym)
-                price = float(ticker['price'])
-            except Exception as e:
-                print(
-                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                    f"[ERROR Trailing] Ticker no disponible para {sym}:",
-                    e,
-                )
-                continue
-
             if not trade.get('trailing_active'):
-                act = trade['activation_price']
-                hit = (
-                    price >= act if trade['direction'] == 'long' else price <= act
-                )
-                if hit:
+                trailing_id = trade.get('trailing_order_id')
+                if trailing_id is None:
+                    continue
+                try:
+                    order_info = await self.client.futures_get_order(
+                        symbol=sym, orderId=trailing_id
+                    )
+                    activate_time = int(order_info.get('activateTime', 0))
+                except Exception as e:
+                    print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                          f"[ERROR Trailing] Consultando orden de {sym}:", e)
+                    continue
+
+                if activate_time > 0:
                     try:
                         await self.client.futures_cancel_order(
-                            symbol=sym, orderId=trade['stop_order_id']
+                            symbol=sym,
+                            orderId=trade['stop_order_id'],
                         )
-                        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                              "Trailing activado, SL cancelado")
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            "Trailing activado, SL cancelado",
+                        )
                     except Exception as e:
-                        print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                              f"[ERROR Trailing] Cancelando SL de {sym}:", e)
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            f"[ERROR Trailing] Cancelando SL de {sym}:",
+                            e,
+                        )
                     trade['trailing_active'] = True
                     self.active_trades[sym] = trade
 
