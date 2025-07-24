@@ -343,6 +343,36 @@ class ImbalanceBot:
         )
         print("-" * 40)
 
+    def _debug_state(self, sym):
+        """Imprime los valores actuales de los indicadores principales."""
+        pae_hist = self.pae_history.get(sym)
+        if pae_hist:
+            pae_str = ", ".join(f"{v:.6f}" for v in list(pae_hist)[-NUM_VELAS:])
+        else:
+            pae_str = "None"
+        pae5_val = self.pae_5m.get(sym)
+        pae5_str = f"{pae5_val:.6f}" if pae5_val is not None else "None"
+        closes = self.closes_history.get(sym, [])
+        closes_str = ", ".join(f"{c:.6f}" for c in list(closes)[-STRUCT_N:])
+        asym = self.asymmetry.get(sym, 0)
+        asym_th = self.atr_values_1m.get(sym, 0) * float(ASYMMETRY_FACTOR)
+        ema9_5 = self.ema9_5m.get(sym)
+        ema26_5 = self.ema26_5m.get(sym)
+        diff5 = (
+            abs(ema9_5 - ema26_5)
+            if ema9_5 is not None and ema26_5 is not None
+            else None
+        )
+        diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
+        atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
+        print(
+            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+            f"[DEBUG_reader] PAE1m: {pae_str} "
+            f"PAE5m: {pae5_str} Asym: {asym:.6f} "
+            f"T_Asym: {asym_th:.6f} Closes: {closes_str} "
+            f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f}"
+        )
+
     def _calc_asymmetry(self, closes, highs, lows):
         """Calcula la asimetría de las últimas ASYMMETRY_N velas."""
         if (
@@ -819,8 +849,12 @@ class ImbalanceBot:
             sym    = stream.split('@')[0].upper()
 
             # ——— Impresión de depuración cada vez que llega un paquete ———
-            print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                  "[DEBUG_reader] Stream recibido:", stream)
+            print(
+                datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                "[DEBUG_reader] Stream recibido:",
+                stream,
+            )
+            self._debug_state(sym)
             self._log_counters(sym)
 
             if f"@kline_1m" in stream:
@@ -927,18 +961,24 @@ class ImbalanceBot:
                                 asymmetry = self.asymmetry.get(sym, 0)
 
                                 pae5_val = self.pae_5m.get(sym)
+                                asym_threshold = (
+                                    self.atr_values_1m.get(sym, 0)
+                                    * float(ASYMMETRY_FACTOR)
+                                )
+                                last_closes = list(self.closes_history[sym])[-STRUCT_N:]
+                                pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
+                                closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
                                 print(
                                     datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                    f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
-                                    f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
-                                    f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
-                                    f"ATRxF: {atr_factor:.6f} Asym: {asymmetry:.6f} "
-                                    f"PAE5m: {pae5_val if pae5_val is not None else 'None'}"
+                                    f"[DEBUG_reader] PAE1m: {pae_str} "
+                                    f"PAE5m: {pae5_val if pae5_val is not None else 'None'} "
+                                    f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
+                                    f"Closes: {closes_str} Diff5: {diff5:.6f} "
+                                    f"T_Diff: {atr_factor:.6f}"
                                 )
                                 self._log_counters(sym)
 
                                 passed_diff = diff5 > atr_factor
-                                asym_threshold = self.atr_values_1m.get(sym, 0) * float(ASYMMETRY_FACTOR)
                                 passed_asym = (
                                     (asymmetry > asym_threshold and trigger_long)
                                     or (asymmetry < -asym_threshold and trigger_short)
