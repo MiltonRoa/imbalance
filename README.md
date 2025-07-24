@@ -49,6 +49,22 @@ si `activatePrice` es distinto de cero o si el `status` dejado por Binance
 no es `"NEW"`, el trailing se considera habilitado y se cancela la orden de
 stop inicial.
 
+## Debug Dashboard
+
+You can display a live dashboard that lists all entries in `active_trades`.
+Enable it by setting `DASHBOARD=1` in the environment or by launching the
+bot with the `--dashboard` flag:
+
+```bash
+DASHBOARD=1 python imbalance.py
+# or
+python imbalance.py --dashboard
+```
+
+The dashboard clears the console every second showing symbol, trailing order
+ID, stop order ID, activation price and whether the trailing stop is active.
+Regular log messages appear normally when the dashboard is not enabled.
+
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for

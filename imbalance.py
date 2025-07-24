@@ -7,6 +7,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from collections import deque
 import os
+import sys
 import aiohttp
 import websockets
 from binance import AsyncClient, BinanceAPIException, Client
@@ -265,10 +266,14 @@ async def place_futures_order_async(client, bot, sym, signal, entry, sl, activat
 
 
 class ImbalanceBot:
-    def __init__(self, api_key, api_secret):
+    def __init__(self, api_key, api_secret, enable_dashboard=False):
         self.api_key            = api_key
         self.api_secret         = api_secret
         self.symbols            = []
+
+        # Bandera para mostrar dashboard
+        self.enable_dashboard   = enable_dashboard
+        self.dashboard_task     = None
 
         # Registro de trades activos por símbolo
         self.active_trades      = {}
@@ -568,6 +573,9 @@ class ImbalanceBot:
         await self._init_symbols()
         asyncio.create_task(self._periodic_refilter())
 
+        if self.enable_dashboard:
+            self.dashboard_task = asyncio.create_task(self._dashboard_loop())
+
         while True:
             # Construir URI del WebSocket con velas de 1 y 5 minutos
             streams = []
@@ -609,6 +617,13 @@ class ImbalanceBot:
             print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                   "[INFO] Error al cerrar conexión:", e)
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "[INFO] Bot finalizado.")
+
+        if self.dashboard_task:
+            self.dashboard_task.cancel()
+            try:
+                await self.dashboard_task
+            except asyncio.CancelledError:
+                pass
 
     async def _init_symbols(self):
         """
@@ -851,6 +866,26 @@ class ImbalanceBot:
             # ⚡ ADDED: cerrar el WebSocket para reconectar
             if self.ws:
                 await self.ws.close()  # ⚡ ADDED
+
+    async def _dashboard_loop(self):
+        """Muestra un resumen en consola de los trades activos."""
+        while True:
+            # Limpiar pantalla
+            os.system('cls' if os.name == 'nt' else 'clear')
+            print('Active Trades')
+            print('-' * 60)
+            for sym, t in self.active_trades.items():
+                act_price = t.get('activation_price')
+                act_price_str = f"{act_price:.6f}" if isinstance(act_price, (int, float)) else str(act_price)
+                print(
+                    f"{sym:<10} "
+                    f"TrailID: {t.get('trailing_order_id')} "
+                    f"StopID: {t.get('stop_order_id')} "
+                    f"Act: {act_price_str} "
+                    f"Active: {t.get('trailing_active')}"
+                )
+            print('\nPress Ctrl+C to exit')
+            await asyncio.sleep(1)
 
     async def _reader(self, ws):
         """
@@ -1107,8 +1142,10 @@ class ImbalanceBot:
 
 
 if __name__ == '__main__':
+    enable_dash = os.getenv('DASHBOARD') == '1' or '--dashboard' in sys.argv
     try:
-        asyncio.run(ImbalanceBot(API_KEY, API_SECRET).start())
+        bot = ImbalanceBot(API_KEY, API_SECRET, enable_dashboard=enable_dash)
+        asyncio.run(bot.start())
     except KeyboardInterrupt:
         pass
 
