@@ -927,18 +927,24 @@ class ImbalanceBot:
                                 asymmetry = self.asymmetry.get(sym, 0)
 
                                 pae5_val = self.pae_5m.get(sym)
+                                asym_threshold = (
+                                    self.atr_values_1m.get(sym, 0)
+                                    * float(ASYMMETRY_FACTOR)
+                                )
+                                last_closes = list(self.closes_history[sym])[-STRUCT_N:]
+                                pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
+                                closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
                                 print(
                                     datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                    f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
-                                    f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
-                                    f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
-                                    f"ATRxF: {atr_factor:.6f} Asym: {asymmetry:.6f} "
-                                    f"PAE5m: {pae5_val if pae5_val is not None else 'None'}"
+                                    f"[DEBUG_reader] PAE1m: {pae_str} "
+                                    f"PAE5m: {pae5_val if pae5_val is not None else 'None'} "
+                                    f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
+                                    f"Closes: {closes_str} Diff5: {diff5:.6f} "
+                                    f"T_Diff: {atr_factor:.6f}"
                                 )
                                 self._log_counters(sym)
 
                                 passed_diff = diff5 > atr_factor
-                                asym_threshold = self.atr_values_1m.get(sym, 0) * float(ASYMMETRY_FACTOR)
                                 passed_asym = (
                                     (asymmetry > asym_threshold and trigger_long)
                                     or (asymmetry < -asym_threshold and trigger_short)
