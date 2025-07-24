@@ -61,5 +61,48 @@ class MonitorTradeTest(unittest.TestCase):
         self.assertIn(('BTCUSDT', 123), calls)
         self.assertIn(('BTCUSDT', 456), calls)
 
+    def test_sl_cancelled_when_trailing_activates(self):
+        bot = ImbalanceBot("key", "secret")
+        calls = []
+
+        async def fake_position_information(symbol):
+            return [{'positionAmt': '1'}]
+
+        async def fake_cancel_order(symbol, orderId):
+            calls.append((symbol, orderId))
+            return {}
+
+        async def fake_get_order(symbol, orderId):
+            return {'activateTime': 0, 'activatePrice': 99, 'status': 'NEW'}
+
+        bot.client = SimpleNamespace(
+            futures_position_information=fake_position_information,
+            futures_cancel_order=fake_cancel_order,
+            futures_get_order=fake_get_order,
+        )
+
+        bot.active_trades['BTCUSDT'] = {
+            'direction': 'long',
+            'close_side': 'SELL',
+            'stop_order_id': 123,
+            'trailing_order_id': 456,
+            'activation_price': 100.0,
+            'trailing_active': False,
+        }
+
+        async def run_and_cancel():
+            task = asyncio.create_task(bot._monitor_trade('BTCUSDT'))
+            await asyncio.sleep(0.01)
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+        with unittest.mock.patch.object(imbalance, 'TRAILING_CHECK_INTERVAL', 0):
+            asyncio.run(run_and_cancel())
+
+        self.assertIn(('BTCUSDT', 123), calls)
+
 if __name__ == '__main__':
     unittest.main()
