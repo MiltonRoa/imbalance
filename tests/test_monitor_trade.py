@@ -54,6 +54,34 @@ class MonitorTradeTest(unittest.TestCase):
         self.assertIn(('BTCUSDT', 123), calls)
         self.assertIn(('BTCUSDT', 456), calls)
 
+    def test_trade_removed_after_position_closes(self):
+        bot = ImbalanceBot("key", "secret")
+        calls = []
+
+        async def fake_position_information(symbol):
+            return [{'positionAmt': '0'}]
+
+        async def fake_cancel_order(symbol, orderId):
+            calls.append((symbol, orderId))
+            return {}
+
+        bot.client = SimpleNamespace(
+            futures_position_information=fake_position_information,
+            futures_cancel_order=fake_cancel_order,
+        )
+
+        bot.active_trades['ETHUSDT'] = {
+            'close_side': 'SELL',
+            'stop_order_id': 555,
+            'tp_order_id': 777,
+        }
+
+        with unittest.mock.patch.object(imbalance, 'ORDER_CHECK_INTERVAL', 0):
+            asyncio.run(bot._monitor_trade('ETHUSDT'))
+
+        self.assertNotIn('ETHUSDT', bot.active_trades)
+        self.assertEqual(sorted(calls), [('ETHUSDT', 555), ('ETHUSDT', 777)])
+
     def test_no_cancel_when_position_open(self):
         bot = ImbalanceBot("key", "secret")
         calls = []
