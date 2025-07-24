@@ -65,7 +65,7 @@ NUM_VELAS        = 3
 STRUCT_N         = 4
 
 # Intervalo de chequeo para monitorear las órdenes de cierre
-TRAILING_CHECK_INTERVAL = 1  # Segundos
+ORDER_CHECK_INTERVAL = 1  # Segundos
 
 
 async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
@@ -394,7 +394,7 @@ class ImbalanceBot:
         """Monitorea la posición y cancela las órdenes de cierre cuando se cierra."""
         while sym in self.active_trades:
             trade = self.active_trades.get(sym)
-            await asyncio.sleep(TRAILING_CHECK_INTERVAL)
+            await asyncio.sleep(ORDER_CHECK_INTERVAL)
             if trade is None:
                 continue
 
@@ -411,7 +411,7 @@ class ImbalanceBot:
                 position_amt = float(pos_entry['positionAmt']) if pos_entry else 0.0
             except Exception as e:
                 print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                      f"[ERROR Trailing] No se pudo obtener posicion de {sym}:", e)
+                      f"[ERROR monitor] No se pudo obtener posicion de {sym}:", e)
                 continue
 
             if position_amt == 0:
