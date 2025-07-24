@@ -90,5 +90,28 @@ class MonitorTradeTest(unittest.TestCase):
 
         self.assertEqual(calls, [])
 
+    def test_dashboard_displays_tp_id(self):
+        bot = ImbalanceBot("key", "secret")
+        bot.active_trades['BTCUSDT'] = {
+            'close_side': 'SELL',
+            'stop_order_id': 10,
+            'tp_order_id': 20,
+        }
+
+        async def run_dashboard_once():
+            with unittest.mock.patch('os.system'), \
+                 unittest.mock.patch('builtins.print') as mock_print:
+                task = asyncio.create_task(bot._dashboard_loop())
+                await asyncio.sleep(0.05)
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+            return [" ".join(str(a) for a in call.args) for call in mock_print.call_args_list]
+
+        output = asyncio.run(run_dashboard_once())
+        self.assertTrue(any('TPID: 20' in line for line in output))
+
 if __name__ == '__main__':
     unittest.main()
