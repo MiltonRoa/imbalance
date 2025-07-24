@@ -332,6 +332,9 @@ class ImbalanceBot:
             'estructura': 0,
         }
 
+        # Modo depuración para imprimir detalles de órdenes
+        self.debug_order_info = False
+
     def _log_counters(self, sym):
         """Imprime los contadores actuales separados por una línea."""
         c = self.contadores
@@ -463,13 +466,26 @@ class ImbalanceBot:
                     order_info = await self.client.futures_get_order(
                         symbol=sym, orderId=trailing_id
                     )
-                    activate_time = int(order_info.get('activateTime', 0))
+                    activate_time  = int(order_info.get('activateTime', 0))
+                    activate_price = float(order_info.get('activatePrice', 0) or 0)
+                    status         = order_info.get('status')
+
+                    if getattr(self, 'debug_order_info', False):
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            '[DEBUG_monitor] order_info:',
+                            order_info,
+                        )
                 except Exception as e:
                     print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                           f"[ERROR Trailing] Consultando orden de {sym}:", e)
                     continue
 
-                if activate_time > 0:
+                if (
+                    activate_time > 0
+                    or activate_price > 0
+                    or (status is not None and status != 'NEW')
+                ):
                     try:
                         await self.client.futures_cancel_order(
                             symbol=sym,
