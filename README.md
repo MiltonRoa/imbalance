@@ -40,8 +40,9 @@ exceed a configurable minimum. This threshold is controlled by
 
 Al abrir una operación se programa un `STOP_MARKET` y un
 `TAKE_PROFIT_MARKET` calculados a `entry_price ± 1.5 × ATR` dependiendo de
-la dirección de la operación. Cuando la posición se cierra por cualquier
-motivo se cancelan las órdenes restantes para liberar margen.
+la dirección de la operación. No se utilizan trailing stops; el SL y el TP
+se fijan al entrar. Cuando la posición se cierra por cualquier motivo se
+cancelan las órdenes restantes para liberar margen.
 
 ## Debug Dashboard
 
