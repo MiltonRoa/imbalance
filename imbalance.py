@@ -60,6 +60,9 @@ ASYMMETRY_FACTOR = Decimal('0.3')
 # Número de velas consecutivas para evaluar el PAE
 NUM_VELAS        = 3
 
+# Número de velas consecutivas para el filtro direccional
+STRUCT_N         = 4
+
 # Intervalo de chequeo para monitorear el trailing stop
 TRAILING_CHECK_INTERVAL = 1  # Segundos
 
@@ -326,6 +329,7 @@ class ImbalanceBot:
             'asymmetry': 0,
             'pae': 0,
             'pae5m': 0,
+            'estructura': 0,
         }
 
     def _log_counters(self, sym):
@@ -334,7 +338,8 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores | Diff: {c['diff']} | "
-            f"Asym: {c['asymmetry']} | PAE: {c['pae']} | PAE5m: {c['pae5m']}"
+            f"Asym: {c['asymmetry']} | PAE: {c['pae']} | "
+            f"PAE5m: {c['pae5m']} | Estruc: {c['estructura']}"
         )
         print("-" * 40)
 
@@ -571,6 +576,7 @@ class ImbalanceBot:
             'asymmetry': 0,
             'pae': 0,
             'pae5m': 0,
+            'estructura': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -897,6 +903,16 @@ class ImbalanceBot:
                         if trigger_long or trigger_short:
                             self.contadores['pae'] += 1
 
+                            passed_estructura = False
+                            if len(self.closes_history[sym]) >= STRUCT_N:
+                                last_closes = list(self.closes_history[sym])[-STRUCT_N:]
+                                if trigger_long and all(last_closes[i] < last_closes[i + 1] for i in range(STRUCT_N - 1)):
+                                    passed_estructura = True
+                                elif trigger_short and all(last_closes[i] > last_closes[i + 1] for i in range(STRUCT_N - 1)):
+                                    passed_estructura = True
+                            if passed_estructura:
+                                self.contadores['estructura'] += 1
+
                             atr = self.atr_values.get(sym, 0)
                             ema9_5 = self.ema9_5m.get(sym)
                             ema26_5 = self.ema26_5m.get(sym)
@@ -950,9 +966,12 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
                                 )
+                                print(
+                                    f"{sym} – struct ok? {passed_estructura} (total struct: {self.contadores['estructura']})"
+                                )
                                 self._log_counters(sym)
 
-                                if passed_diff and passed_asym and passed_pae5m:
+                                if passed_diff and passed_asym and passed_pae5m and passed_estructura:
                                     if trigger_long and ema9_5 > ema26_5:
                                         sl = close_price - 1.5 * atr
                                         activation = close_price + 0.5 * atr
