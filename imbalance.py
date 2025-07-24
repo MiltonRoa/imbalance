@@ -70,7 +70,10 @@ ORDER_CHECK_INTERVAL = 1  # Segundos
 
 async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
     """
-    Envía orden de mercado y programa órdenes de cierre asegurándose de cumplir:
+    Envía una orden de mercado y programa el `STOP_MARKET` y el
+    `TAKE_PROFIT_MARKET` de inmediato a `entry ± 1.5 × ATR`. No se
+    utiliza trailing stop. Cuando la posición se cierra, las órdenes
+    pendientes se cancelan. Cumple además con:
       • stepSize y minQty  (LOT_SIZE)
       • tickSize           (PRICE_FILTER)
       • minNotional (si existe; en caso contrario se omite)
