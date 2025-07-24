@@ -27,12 +27,11 @@ The 24-hour futures volume used to rank pairs is obtained via
 `client.futures_ticker()`, which provides a `quoteVolume` field for each
 symbol.
 
-Signals are generated in real time when the 9-period EMA crosses the
-26-period EMA on the 1-minute timeframe. A trade is sent only if this
-cross aligns with the trend indicated by the 9 and 26 EMAs calculated on
-the 5-minute candles (long when EMA₉ > EMA₂₆, short when EMA₉ <
-EMA₂₆). Signals are generated only when the 1‑minute candle closes above
-or below both EMAs.
+Signals are generated in real time when the 1‑minute PAE indicator shows
+a valid pattern – `NUM_VELAS` consecutive values trending up above zero
+(long) or trending down below zero (short). Once this trigger fires, the
+bot checks that the 5‑minute EMAs confirm the direction (long when
+EMA₉ > EMA₂₆, short when EMA₉ < EMA₂₆).
 
 
 The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ to

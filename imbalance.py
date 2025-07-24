@@ -319,7 +319,6 @@ class ImbalanceBot:
 
         # Contadores de condiciones para depurar señales
         self.contadores = {
-            'cruces': 0,
             'diff': 0,
             'asymmetry': 0,
             'pae': 0,
@@ -331,9 +330,8 @@ class ImbalanceBot:
         c = self.contadores
         print("-" * 40)
         print(
-            f"{sym} – Contadores | Cruces: {c['cruces']} | "
-            f"Diff: {c['diff']} | Asym: {c['asymmetry']} | PAE: {c['pae']} | "
-            f"PAE5m: {c['pae5m']}"
+            f"{sym} – Contadores | Diff: {c['diff']} | "
+            f"Asym: {c['asymmetry']} | PAE: {c['pae']} | PAE5m: {c['pae5m']}"
         )
         print("-" * 40)
 
@@ -566,7 +564,6 @@ class ImbalanceBot:
         """
         # Reiniciar contadores cada vez que se filtran símbolos
         self.contadores = {
-            'cruces': 0,
             'diff': 0,
             'asymmetry': 0,
             'pae': 0,
@@ -803,8 +800,8 @@ class ImbalanceBot:
     async def _reader(self, ws):
         """
         Lee todos los mensajes del WebSocket de velas y genera señales
-        por cruce de EMAs en 1 minuto, confirmadas con la tendencia de las
-        EMAs de 5 minutos.
+        cuando el PAE de 1 minuto produce un patrón válido. Las señales se
+        confirman con la tendencia de las EMAs de 5 minutos.
         """
         async for msg_str in ws:
             msg    = json.loads(msg_str)
@@ -833,113 +830,123 @@ class ImbalanceBot:
 
                     ema9_tmp  = close_price * (2/10) + prev_ema9 * (1 - 2/10)
                     ema26_tmp = close_price * (2/27) + prev_ema26 * (1 - 2/27)
-                    cross_up   = prev_ema9 <= prev_ema26 and ema9_tmp > ema26_tmp
-                    cross_down = prev_ema9 >= prev_ema26 and ema9_tmp < ema26_tmp
-
-                    # Solo consideramos el cruce cuando la vela se ha cerrado
-                    # por encima/por debajo de ambas EMAs
-                    cross_up_closed = (
-                        is_closed
-                        and cross_up
-                        and close_price > ema9_tmp
-                        and close_price > ema26_tmp
-                    )
-                    cross_down_closed = (
-                        is_closed
-                        and cross_down
-                        and close_price < ema9_tmp
-                        and close_price < ema26_tmp
-                    )
 
                     now_ts = time.time()
-                    if cross_up_closed or cross_down_closed:
-                        self.contadores['cruces'] += 1
-                        print(f"{sym} – Cruces detectados: {self.contadores['cruces']}")
 
-                    if now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN:
-                        atr = self.atr_values.get(sym, 0)
-                        ema9_5 = self.ema9_5m.get(sym)
-                        ema26_5 = self.ema26_5m.get(sym)
-                        if atr > 0 and ema9_5 is not None and ema26_5 is not None:
-                            diff5 = abs(ema9_5 - ema26_5)
-                            atr_factor = atr * float(DIFF_FACTOR)
+                    if is_closed:
+                        self.closes_history[sym].append(close_price)
+                        self.high_history[sym].append(high_val)
+                        self.low_history[sym].append(low_val)
+                        self.last_candle_high[sym] = high_val
+                        self.last_candle_low[sym] = low_val
 
-                            closes_list = list(self.closes_history.get(sym, deque()))
-                            highs_list = list(self.high_history.get(sym, deque()))
-                            lows_list = list(self.low_history.get(sym, deque()))
+                        self.ema9[sym] = ema9_tmp
+                        self.ema26[sym] = ema26_tmp
 
-                            # Usar solo las velas cerradas previas al cruce para
-                            # calcular la asimetría. No se agrega la vela que
-                            # acaba de cerrar y produjo el cruce.
-                            asymmetry = self._calc_asymmetry(
-                                closes_list,
-                                highs_list,
-                                lows_list,
-                            )
-                        pae_vals = list(self.pae_history.get(sym, deque()))[-NUM_VELAS:]
-                        pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
-                        pae5_val = self.pae_5m.get(sym)
-                        pae5_str = f"{pae5_val:.6f}" if pae5_val is not None else "None"
+                        diff_hist = self.diff_history.setdefault(sym, deque(maxlen=NUM_VELAS + 2))
+                        pae_hist = self.pae_history.setdefault(sym, deque(maxlen=NUM_VELAS))
+                        diff_hist.append(ema9_tmp - ema26_tmp)
+                        pae_val = None
+                        if len(diff_hist) >= 3:
+                            pae_val = diff_hist[-1] - (diff_hist[-2] - diff_hist[-3])
+                            pae_hist.append(pae_val)
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                            f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
-                            f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
-                            f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
-                            f"ATRxF: {atr_factor:.6f} Asym: {asymmetry:.6f} "
-                            f"PAEs: {pae_str} PAE5m: {pae5_str}"
+                            f"[DEBUG_PAE] {sym} PAEs: " + ", ".join(f"{v:.6f}" for v in list(pae_hist)[-NUM_VELAS:])
                         )
-                        self._log_counters(sym)
 
-                        if cross_up_closed or cross_down_closed:
-                            passed_diff = diff5 > atr_factor
-                            passed_asym = (
-                                (asymmetry > 0 and cross_up_closed)
-                                or (asymmetry < 0 and cross_down_closed)
+                        prev_close1m = self.prev_close_1m.get(sym)
+                        if prev_close1m is not None:
+                            tr = max(
+                                high_val - low_val,
+                                abs(high_val - prev_close1m),
+                                abs(low_val - prev_close1m)
                             )
-                            pae_hist = self.pae_history.get(sym, deque())
-                            pae_vals = list(pae_hist)[-NUM_VELAS:]
-                            passed_pae = False
-                            if len(pae_vals) == NUM_VELAS:
-                                if cross_up_closed:
-                                    passed_pae = all(
-                                        pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1)
-                                    ) and pae_vals[0] > 0
-                                elif cross_down_closed:
-                                    passed_pae = all(
-                                        pae_vals[i] > pae_vals[i + 1] for i in range(len(pae_vals) - 1)
-                                    ) and pae_vals[0] < 0
-                            pae5_val = self.pae_5m.get(sym)
-                            passed_pae5m = False
-                            if pae5_val is not None:
-                                if cross_up_closed:
-                                    passed_pae5m = pae5_val > 0
-                                elif cross_down_closed:
-                                    passed_pae5m = pae5_val < 0
-                            if passed_diff:
-                                self.contadores['diff'] += 1
-                            if passed_asym:
-                                self.contadores['asymmetry'] += 1
-                            if passed_pae:
-                                self.contadores['pae'] += 1
-                            if passed_pae5m:
-                                self.contadores['pae5m'] += 1
+                        else:
+                            tr = high_val - low_val
+                        hist1m = self.tr_history_1m.setdefault(sym, deque(maxlen=ATR_PERIOD))
+                        hist1m.append(tr)
+                        self.atr_values_1m[sym] = sum(hist1m) / len(hist1m)
+                        self.prev_close_1m[sym] = close_price
 
-                            print(
-                                f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
-                            )
-                            print(
-                                f"{sym} – asym ok? {passed_asym} (total asym: {self.contadores['asymmetry']})"
-                            )
-                            print(
-                                f"{sym} – pae  ok? {passed_pae} (total pae: {self.contadores['pae']})"
-                            )
-                            print(
-                                f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
-                            )
-                            self._log_counters(sym)
+                        self.asymmetry[sym] = self._calc_asymmetry(
+                            self.closes_history[sym],
+                            self.high_history[sym],
+                            self.low_history[sym],
+                        )
 
-                            if passed_diff and passed_asym and passed_pae and passed_pae5m:
-                                    if cross_up_closed and ema9_5 > ema26_5:
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            "[DEBUG_reader]   → Vela 1m cerrada para", sym,
+                            ", close:", close_price,
+                            ", high:", high_val,
+                            ", low:", low_val,
+                            ", asym:", f"{self.asymmetry[sym]:.6f}",
+                        )
+
+                        pae_vals = list(pae_hist)[-NUM_VELAS:]
+                        trigger_long = False
+                        trigger_short = False
+                        if len(pae_vals) == NUM_VELAS:
+                            trigger_long = all(pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1)) and pae_vals[0] > 0
+                            trigger_short = all(pae_vals[i] > pae_vals[i + 1] for i in range(len(pae_vals) - 1)) and pae_vals[0] < 0
+
+                        if trigger_long or trigger_short:
+                            self.contadores['pae'] += 1
+
+                            atr = self.atr_values.get(sym, 0)
+                            ema9_5 = self.ema9_5m.get(sym)
+                            ema26_5 = self.ema26_5m.get(sym)
+                            if (
+                                now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
+                                and atr > 0
+                                and ema9_5 is not None and ema26_5 is not None
+                            ):
+                                diff5 = abs(ema9_5 - ema26_5)
+                                atr_factor = atr * float(DIFF_FACTOR)
+
+                                asymmetry = self.asymmetry.get(sym, 0)
+
+                                pae5_val = self.pae_5m.get(sym)
+                                print(
+                                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                    f"[DEBUG_reader] EMA1m9: {ema9_tmp:.6f} "
+                                    f"EMA1m26: {ema26_tmp:.6f} EMA5m9: {ema9_5:.6f} "
+                                    f"EMA5m26: {ema26_5:.6f} Diff5: {diff5:.6f} "
+                                    f"ATRxF: {atr_factor:.6f} Asym: {asymmetry:.6f} "
+                                    f"PAE5m: {pae5_val if pae5_val is not None else 'None'}"
+                                )
+                                self._log_counters(sym)
+
+                                passed_diff = diff5 > atr_factor
+                                passed_asym = (asymmetry > 0 and trigger_long) or (asymmetry < 0 and trigger_short)
+                                passed_pae5m = False
+                                if pae5_val is not None:
+                                    if trigger_long:
+                                        passed_pae5m = pae5_val > 0
+                                    elif trigger_short:
+                                        passed_pae5m = pae5_val < 0
+
+                                if passed_diff:
+                                    self.contadores['diff'] += 1
+                                if passed_asym:
+                                    self.contadores['asymmetry'] += 1
+                                if passed_pae5m:
+                                    self.contadores['pae5m'] += 1
+
+                                print(
+                                    f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
+                                )
+                                print(
+                                    f"{sym} – asym ok? {passed_asym} (total asym: {self.contadores['asymmetry']})"
+                                )
+                                print(
+                                    f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
+                                )
+                                self._log_counters(sym)
+
+                                if passed_diff and passed_asym and passed_pae5m:
+                                    if trigger_long and ema9_5 > ema26_5:
                                         sl = close_price - 1.5 * atr
                                         activation = close_price + 0.5 * atr
                                         asyncio.create_task(
@@ -954,7 +961,7 @@ class ImbalanceBot:
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
-                                    elif cross_down_closed and ema9_5 < ema26_5:
+                                    elif trigger_short and ema9_5 < ema26_5:
                                         sl = close_price + 1.5 * atr
                                         activation = close_price - 0.5 * atr
                                         asyncio.create_task(
@@ -970,61 +977,6 @@ class ImbalanceBot:
                                         )
                                         self.last_signal_time[sym] = now_ts
 
-                    if is_closed:
-                        self.closes_history[sym].append(close_price)
-                        self.high_history[sym].append(high_val)
-                        self.low_history[sym].append(low_val)
-
-                        # ⚡ ADDED: almacenar high y low de la vela cerrada
-                        self.last_candle_high[sym] = high_val  # ⚡ ADDED
-                        self.last_candle_low[sym]  = low_val   # ⚡ ADDED
-
-                        self.ema9[sym] = ema9_tmp
-                        self.ema26[sym]= ema26_tmp
-
-                        diff_hist = self.diff_history.setdefault(sym, deque(maxlen=NUM_VELAS + 2))
-                        pae_hist = self.pae_history.setdefault(sym, deque(maxlen=NUM_VELAS))
-                        diff_hist.append(ema9_tmp - ema26_tmp)
-                        if len(diff_hist) >= 3:
-                            pae_val = diff_hist[-1] - (diff_hist[-2] - diff_hist[-3])
-                            pae_hist.append(pae_val)
-                        print(
-                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                            f"[DEBUG_PAE] {sym} PAEs: " +
-                            ", ".join(f"{v:.6f}" for v in list(pae_hist)[-NUM_VELAS:])
-                        )
-
-                        # Actualizar ATR(14) en 1 minuto
-                        prev_close1m = self.prev_close_1m.get(sym)
-                        if prev_close1m is not None:
-                            tr = max(
-                                high_val - low_val,
-                                abs(high_val - prev_close1m),
-                                abs(low_val - prev_close1m)
-                            )
-                        else:
-                            tr = high_val - low_val
-                        hist1m = self.tr_history_1m.setdefault(sym, deque(maxlen=ATR_PERIOD))
-                        hist1m.append(tr)
-                        self.atr_values_1m[sym] = sum(hist1m) / len(hist1m)
-                        self.prev_close_1m[sym] = close_price
-
-                        # Calcular y almacenar asimetría con la nueva vela
-                        self.asymmetry[sym] = self._calc_asymmetry(
-                            self.closes_history[sym],
-                            self.high_history[sym],
-                            self.low_history[sym],
-                        )
-
-                        print(
-                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                            "[DEBUG_reader]   → Vela 1m cerrada para", sym,
-                            ", close:", close_price,
-                            ", high:", high_val,
-                            ", low:", low_val,
-                            ", asym:", f"{self.asymmetry[sym]:.6f}",
-                        )
-                        self._log_counters(sym)
 
             elif f"@kline_5m" in stream:
                 k5 = data.get('k', {})
