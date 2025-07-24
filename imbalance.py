@@ -54,6 +54,9 @@ ATR_PERIOD       = 14
 # Número de velas para el cálculo de la asimetría
 ASYMMETRY_N     = 5
 
+# Factor aplicado al ATR(1m) para definir el umbral de asimetría
+ASYMMETRY_FACTOR = Decimal('0.3')
+
 # Número de velas consecutivas para evaluar el PAE
 NUM_VELAS        = 3
 
@@ -919,7 +922,11 @@ class ImbalanceBot:
                                 self._log_counters(sym)
 
                                 passed_diff = diff5 > atr_factor
-                                passed_asym = (asymmetry > 0 and trigger_long) or (asymmetry < 0 and trigger_short)
+                                asym_threshold = self.atr_values_1m.get(sym, 0) * float(ASYMMETRY_FACTOR)
+                                passed_asym = (
+                                    (asymmetry > asym_threshold and trigger_long)
+                                    or (asymmetry < -asym_threshold and trigger_short)
+                                )
                                 passed_pae5m = False
                                 if pae5_val is not None:
                                     if trigger_long:
