@@ -47,7 +47,7 @@ class MonitorTradeTest(unittest.TestCase):
             'tp_order_id': 456,
         }
 
-        with unittest.mock.patch.object(imbalance, 'TRAILING_CHECK_INTERVAL', 0):
+        with unittest.mock.patch.object(imbalance, 'ORDER_CHECK_INTERVAL', 0):
             asyncio.run(bot._monitor_trade('BTCUSDT'))
 
         self.assertNotIn('BTCUSDT', bot.active_trades)
@@ -85,7 +85,7 @@ class MonitorTradeTest(unittest.TestCase):
             except asyncio.CancelledError:
                 pass
 
-        with unittest.mock.patch.object(imbalance, 'TRAILING_CHECK_INTERVAL', 0):
+        with unittest.mock.patch.object(imbalance, 'ORDER_CHECK_INTERVAL', 0):
             asyncio.run(run_and_cancel())
 
         self.assertEqual(calls, [])
