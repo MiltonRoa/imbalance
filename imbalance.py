@@ -375,9 +375,48 @@ class ImbalanceBot:
                 continue
 
             if position_amt == 0:
+                # Cancelar las ordenes reduce-only que pudieran quedar activas
+                stop_id = trade.get('stop_order_id')
+                if stop_id:
+                    try:
+                        await self.client.futures_cancel_order(
+                            symbol=sym,
+                            orderId=stop_id,
+                        )
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            f"[INFO] Orden STOP {stop_id} cancelada para {sym}",
+                        )
+                    except Exception as e:
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            f"[ERROR Trailing] Cancelando STOP restante de {sym}:",
+                            e,
+                        )
+
+                trail_id = trade.get('trailing_order_id')
+                if trail_id:
+                    try:
+                        await self.client.futures_cancel_order(
+                            symbol=sym,
+                            orderId=trail_id,
+                        )
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            f"[INFO] Orden trailing {trail_id} cancelada para {sym}",
+                        )
+                    except Exception as e:
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            f"[ERROR Trailing] Cancelando trailing restante de {sym}:",
+                            e,
+                        )
+
                 self.active_trades.pop(sym, None)
-                print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                      f"[INFO] Trade cerrado para {sym}")
+                print(
+                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                    f"[INFO] Trade cerrado para {sym}"
+                )
                 break
 
             if not trade.get('trailing_active'):
