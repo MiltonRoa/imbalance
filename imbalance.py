@@ -974,7 +974,9 @@ class ImbalanceBot:
                                 asymmetry = self.asymmetry.get(sym, 0)
 
                                 pae5_hist = self.pae_history_5m.get(sym, [])
-                                pae5_val = pae5_hist[-1] if pae5_hist else None
+                                pae5_str = ", ".join(
+                                    f"{v:.6f}" for v in list(pae5_hist)[-NUM_PAE5M:]
+                                ) or "None"
                                 asym_threshold = (
                                     self.atr_values_1m.get(sym, 0)
                                     * float(ASYMMETRY_FACTOR)
@@ -985,7 +987,7 @@ class ImbalanceBot:
                                 print(
                                     datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                                     f"[DEBUG_reader] PAE1m: {pae_str} "
-                                    f"PAE5m: {pae5_val if pae5_val is not None else 'None'} "
+                                    f"PAE5m: {pae5_str} "
                                     f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
                                     f"Closes: {closes_str} Diff5: {diff5:.6f} "
                                     f"T_Diff: {atr_factor:.6f}"
