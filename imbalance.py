@@ -67,6 +67,12 @@ NUM_PAE5M        = 2
 # Número de velas consecutivas para el filtro direccional
 STRUCT_N         = 4
 
+# ---- Filtro de expansión ----
+# Número de velas hacia atrás para medir la expansión
+EXPANSION_N      = 3
+# Factor multiplicador del ATR(1m) para validar la expansión
+EXPANSION_FACTOR = Decimal('2')
+
 # Intervalo de chequeo para monitorear las órdenes de cierre
 ORDER_CHECK_INTERVAL = 1  # Segundos
 
@@ -338,6 +344,7 @@ class ImbalanceBot:
             'pae': 0,
             'pae5m': 0,
             'estructura': 0,
+            'expansion': 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -350,7 +357,8 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"Asym: {c['asymmetry']} | PAE: {c['pae']} | "
-            f"PAE5m: {c['pae5m']} | Estruc: {c['estructura']}"
+            f"PAE5m: {c['pae5m']} | Estruc: {c['estructura']} | "
+            f"Exp: {c['expansion']}"
         )
         print("-" * 40)
 
@@ -598,6 +606,7 @@ class ImbalanceBot:
             'pae': 0,
             'pae5m': 0,
             'estructura': 0,
+            'expansion': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -1008,12 +1017,38 @@ class ImbalanceBot:
                                     elif trigger_short:
                                         passed_pae5m = curr_p5 < prev_p5 and curr_p5 < 0 and prev_p5 < 0
 
+                                # ---- Filtro de expansión ----
+                                exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
+                                expansion_val = None
+                                passed_expansion = False
+                                if (
+                                    len(self.high_history.get(sym, [])) > EXPANSION_N
+                                    and len(self.low_history.get(sym, [])) > EXPANSION_N
+                                ):
+                                    high0 = self.high_history[sym][-1]
+                                    low0 = self.low_history[sym][-1]
+                                    high_n = self.high_history[sym][-(EXPANSION_N + 1)]
+                                    low_n = self.low_history[sym][-(EXPANSION_N + 1)]
+                                    if trigger_long:
+                                        expansion_val = high0 - low_n
+                                    elif trigger_short:
+                                        expansion_val = high_n - low0
+                                    passed_expansion = expansion_val < exp_limit
+
                                 if passed_diff:
                                     self.contadores['diff'] += 1
                                 if passed_asym:
                                     self.contadores['asymmetry'] += 1
                                 if passed_pae5m:
                                     self.contadores['pae5m'] += 1
+                                if passed_expansion:
+                                    self.contadores['expansion'] += 1
+
+                                exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
+                                print(
+                                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                    f"[DEBUG_expansion] {sym} Exp: {exp_val_str} Lim: {exp_limit:.6f}"
+                                )
 
                                 print(
                                     f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
@@ -1027,9 +1062,12 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – struct ok? {passed_estructura} (total struct: {self.contadores['estructura']})"
                                 )
+                                print(
+                                    f"{sym} – expansion ok? {passed_expansion} (total exp: {self.contadores['expansion']})"
+                                )
                                 self._log_counters(sym)
 
-                                if passed_diff and passed_asym and passed_pae5m and passed_estructura:
+                                if passed_diff and passed_asym and passed_pae5m and passed_estructura and passed_expansion:
                                     if trigger_long and ema9_5 > ema26_5:
                                         sl = close_price - 1.5 * atr
                                         tp = close_price + 1.5 * atr
