@@ -3,6 +3,7 @@ import unittest
 import unittest.mock
 from types import SimpleNamespace, ModuleType
 import sys, os
+from collections import deque
 
 # Stub external dependencies to import imbalance without installing them
 sys.modules.setdefault('aiohttp', ModuleType('aiohttp'))
@@ -22,7 +23,7 @@ sys.modules.setdefault('binance', binance_stub)
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 import imbalance
-from imbalance import ImbalanceBot
+from imbalance import ImbalanceBot, INIT_CANDLES, NUM_VELAS, NUM_PAE5M
 
 class MonitorTradeTest(unittest.TestCase):
     def test_orders_cancelled_when_trade_closes(self):
@@ -140,6 +141,25 @@ class MonitorTradeTest(unittest.TestCase):
 
         output = asyncio.run(run_dashboard_once())
         self.assertTrue(any('TPID: 20' in line for line in output))
+
+    def test_expansion_computed_after_start(self):
+        bot = ImbalanceBot("k", "s")
+        sym = 'TESTUSDT'
+        bot.high_history[sym] = deque([1, 2, 3, 4], maxlen=INIT_CANDLES)
+        bot.low_history[sym] = deque([0.5, 1, 1.5, 2], maxlen=INIT_CANDLES)
+        bot.closes_history[sym] = deque([1, 1, 1, 1], maxlen=INIT_CANDLES)
+        bot.pae_history[sym] = deque([0.1, 0.2, 0.3], maxlen=NUM_VELAS)
+        bot.pae_history_5m[sym] = deque(maxlen=NUM_PAE5M)
+        bot.ema9_5m[sym] = bot.ema26_5m[sym] = 1
+        bot.atr_values[sym] = 1
+        bot.atr_values_1m[sym] = 1
+
+        with unittest.mock.patch('builtins.print'):
+            bot._debug_state(sym)
+
+        self.assertIsNotNone(bot.expansion_long[sym])
+        self.assertIsNotNone(bot.expansion_short[sym])
+        self.assertIsNotNone(bot.last_expansion[sym])
 
 if __name__ == '__main__':
     unittest.main()
