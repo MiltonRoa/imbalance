@@ -327,6 +327,11 @@ class ImbalanceBot:
         self.pae_5m            = {}
         self.pae_history_5m    = {}
 
+        # Valores de expansión calculados por símbolo
+        self.expansion_long    = {}
+        self.expansion_short   = {}
+        self.last_expansion    = {}
+
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high   = {}
         self.last_candle_low    = {}
@@ -362,6 +367,24 @@ class ImbalanceBot:
         )
         print("-" * 40)
 
+    def _compute_expansion(self, sym):
+        """Calcula y almacena la expansión para el símbolo."""
+        highs = self.high_history.get(sym, [])
+        lows = self.low_history.get(sym, [])
+        if len(highs) > EXPANSION_N and len(lows) > EXPANSION_N:
+            high0 = highs[-1]
+            low0 = lows[-1]
+            high_n = highs[-(EXPANSION_N + 1)]
+            low_n = lows[-(EXPANSION_N + 1)]
+            exp_long = high0 - low_n
+            exp_short = high_n - low0
+            self.expansion_long[sym] = exp_long
+            self.expansion_short[sym] = exp_short
+            return exp_long, exp_short
+        self.expansion_long[sym] = None
+        self.expansion_short[sym] = None
+        return None, None
+
     def _debug_state(self, sym):
         """Imprime los valores actuales de los indicadores principales."""
         pae_hist = self.pae_history.get(sym)
@@ -393,24 +416,26 @@ class ImbalanceBot:
         trigger_long = False
         trigger_short = False
         if len(pae_vals) == NUM_VELAS:
-            trigger_long = all(pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1)) and pae_vals[0] > 0
-            trigger_short = all(pae_vals[i] > pae_vals[i + 1] for i in range(len(pae_vals) - 1)) and pae_vals[0] < 0
+            trigger_long = all(
+                pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1)
+            ) and pae_vals[0] > 0
+            trigger_short = all(
+                pae_vals[i] > pae_vals[i + 1] for i in range(len(pae_vals) - 1)
+            ) and pae_vals[0] < 0
 
         exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
+        exp_long, exp_short = self._compute_expansion(sym)
         expansion_val = None
-        if (
-            len(self.high_history.get(sym, [])) > EXPANSION_N
-            and len(self.low_history.get(sym, [])) > EXPANSION_N
-        ):
-            high0 = self.high_history[sym][-1]
-            low0 = self.low_history[sym][-1]
-            high_n = self.high_history[sym][-(EXPANSION_N + 1)]
-            low_n = self.low_history[sym][-(EXPANSION_N + 1)]
-            if trigger_long:
-                expansion_val = high0 - low_n
-            elif trigger_short:
-                expansion_val = high_n - low0
-        exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
+        if trigger_long:
+            expansion_val = exp_long
+        elif trigger_short:
+            expansion_val = exp_short
+        elif exp_long is not None and exp_short is not None:
+            expansion_val = min(exp_long, exp_short)
+        self.last_expansion[sym] = expansion_val
+        exp_val_str = (
+            f"{expansion_val:.6f}" if expansion_val is not None else "None"
+        )
 
         print(
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -966,6 +991,12 @@ class ImbalanceBot:
                             self.low_history[sym],
                         )
 
+                        exp_long, exp_short = self._compute_expansion(sym)
+                        exp_val = None
+                        if exp_long is not None and exp_short is not None:
+                            exp_val = min(exp_long, exp_short)
+                        self.last_expansion[sym] = exp_val
+
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                             "[DEBUG_reader]   → Vela 1m cerrada para", sym,
@@ -973,6 +1004,8 @@ class ImbalanceBot:
                             ", high:", high_val,
                             ", low:", low_val,
                             ", asym:", f"{self.asymmetry[sym]:.6f}",
+                            ", exp:",
+                            f"{exp_val:.6f}" if exp_val is not None else "None",
                         )
 
                         pae_vals = list(pae_hist)[-NUM_VELAS:]
@@ -1022,19 +1055,15 @@ class ImbalanceBot:
 
                                 # ---- Filtro de expansión ----
                                 exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
+                                exp_long, exp_short = self._compute_expansion(sym)
                                 expansion_val = None
-                                if (
-                                    len(self.high_history.get(sym, [])) > EXPANSION_N
-                                    and len(self.low_history.get(sym, [])) > EXPANSION_N
-                                ):
-                                    high0 = self.high_history[sym][-1]
-                                    low0 = self.low_history[sym][-1]
-                                    high_n = self.high_history[sym][-(EXPANSION_N + 1)]
-                                    low_n = self.low_history[sym][-(EXPANSION_N + 1)]
-                                    if trigger_long:
-                                        expansion_val = high0 - low_n
-                                    elif trigger_short:
-                                        expansion_val = high_n - low0
+                                if trigger_long:
+                                    expansion_val = exp_long
+                                elif trigger_short:
+                                    expansion_val = exp_short
+                                elif exp_long is not None and exp_short is not None:
+                                    expansion_val = min(exp_long, exp_short)
+                                self.last_expansion[sym] = expansion_val
 
                                 exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
 
