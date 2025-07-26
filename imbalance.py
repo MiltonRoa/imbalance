@@ -387,12 +387,38 @@ class ImbalanceBot:
         )
         diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
         atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
+
+        # ---- Expansión actual ----
+        pae_vals = list(pae_hist)[-NUM_VELAS:] if pae_hist else []
+        trigger_long = False
+        trigger_short = False
+        if len(pae_vals) == NUM_VELAS:
+            trigger_long = all(pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1)) and pae_vals[0] > 0
+            trigger_short = all(pae_vals[i] > pae_vals[i + 1] for i in range(len(pae_vals) - 1)) and pae_vals[0] < 0
+
+        exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
+        expansion_val = None
+        if (
+            len(self.high_history.get(sym, [])) > EXPANSION_N
+            and len(self.low_history.get(sym, [])) > EXPANSION_N
+        ):
+            high0 = self.high_history[sym][-1]
+            low0 = self.low_history[sym][-1]
+            high_n = self.high_history[sym][-(EXPANSION_N + 1)]
+            low_n = self.low_history[sym][-(EXPANSION_N + 1)]
+            if trigger_long:
+                expansion_val = high0 - low_n
+            elif trigger_short:
+                expansion_val = high_n - low0
+        exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
+
         print(
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
             f"[DEBUG_reader] PAE1m: {pae_str} "
             f"PAE5m: {pae5_str} Asym: {asym:.6f} "
             f"T_Asym: {asym_th:.6f} Closes: {closes_str} "
-            f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f}"
+            f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
+            f"Exp: {exp_val_str} T_Exp: {exp_limit:.6f}"
         )
 
     def _calc_asymmetry(self, closes, highs, lows):
