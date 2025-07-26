@@ -993,13 +993,33 @@ class ImbalanceBot:
                                 last_closes = list(self.closes_history[sym])[-STRUCT_N:]
                                 pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
                                 closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
+
+                                # ---- Filtro de expansión ----
+                                exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
+                                expansion_val = None
+                                if (
+                                    len(self.high_history.get(sym, [])) > EXPANSION_N
+                                    and len(self.low_history.get(sym, [])) > EXPANSION_N
+                                ):
+                                    high0 = self.high_history[sym][-1]
+                                    low0 = self.low_history[sym][-1]
+                                    high_n = self.high_history[sym][-(EXPANSION_N + 1)]
+                                    low_n = self.low_history[sym][-(EXPANSION_N + 1)]
+                                    if trigger_long:
+                                        expansion_val = high0 - low_n
+                                    elif trigger_short:
+                                        expansion_val = high_n - low0
+
+                                exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
+
                                 print(
                                     datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                                     f"[DEBUG_reader] PAE1m: {pae_str} "
                                     f"PAE5m: {pae5_str} "
                                     f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
                                     f"Closes: {closes_str} Diff5: {diff5:.6f} "
-                                    f"T_Diff: {atr_factor:.6f}"
+                                    f"T_Diff: {atr_factor:.6f} Exp: {exp_val_str} "
+                                    f"T_Exp: {exp_limit:.6f}"
                                 )
                                 self._log_counters(sym)
 
@@ -1018,22 +1038,9 @@ class ImbalanceBot:
                                         passed_pae5m = curr_p5 < prev_p5 and curr_p5 < 0 and prev_p5 < 0
 
                                 # ---- Filtro de expansión ----
-                                exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
-                                expansion_val = None
-                                passed_expansion = False
-                                if (
-                                    len(self.high_history.get(sym, [])) > EXPANSION_N
-                                    and len(self.low_history.get(sym, [])) > EXPANSION_N
-                                ):
-                                    high0 = self.high_history[sym][-1]
-                                    low0 = self.low_history[sym][-1]
-                                    high_n = self.high_history[sym][-(EXPANSION_N + 1)]
-                                    low_n = self.low_history[sym][-(EXPANSION_N + 1)]
-                                    if trigger_long:
-                                        expansion_val = high0 - low_n
-                                    elif trigger_short:
-                                        expansion_val = high_n - low0
-                                    passed_expansion = expansion_val < exp_limit
+                                passed_expansion = (
+                                    expansion_val is not None and expansion_val < exp_limit
+                                )
 
                                 if passed_diff:
                                     self.contadores['diff'] += 1
