@@ -721,7 +721,7 @@ class ImbalanceBot:
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
-            diff_hist5 = deque(maxlen=4)
+            diff_hist5 = deque(maxlen=5)
             pae_hist5 = deque(maxlen=NUM_PAE5M)
             pae5_val = None
             if len(closes5) >= 9:
@@ -743,7 +743,7 @@ class ImbalanceBot:
             self.ema26_5m[sym] = ema26_5m
 
             ranges5 = [float(c[2]) - float(c[3]) for c in klines]
-            for r in ranges5[-4:]:
+            for r in ranges5[-5:]:
                 diff_hist5.append(r)
             for i in range(3, len(ranges5)):
                 pae_val = ranges5[i] - 2 * ranges5[i-1] + ranges5[i-2]
@@ -766,7 +766,7 @@ class ImbalanceBot:
         # Guardar historial de TR y último cierre de 5m solo para los símbolos seleccionados
         self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
-        self.diff_history_5m = {s: self.diff_history_5m.get(s, deque(maxlen=4)) for s in self.symbols}
+        self.diff_history_5m = {s: self.diff_history_5m.get(s, deque(maxlen=5)) for s in self.symbols}
         self.pae_5m = {s: self.pae_5m.get(s) for s in self.symbols}
         self.pae_history_5m = {s: self.pae_history_5m.get(s, deque(maxlen=NUM_PAE5M)) for s in self.symbols}
 
@@ -1173,7 +1173,7 @@ class ImbalanceBot:
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
 
-                    diff_hist5 = self.diff_history_5m.setdefault(sym, deque(maxlen=4))
+                    diff_hist5 = self.diff_history_5m.setdefault(sym, deque(maxlen=5))
                     diff_hist5.append(high_5m - low_5m)
                     pae_hist5 = self.pae_history_5m.setdefault(sym, deque(maxlen=NUM_PAE5M))
                     if len(diff_hist5) >= 4:
