@@ -412,16 +412,12 @@ class ImbalanceBot:
         atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
 
         # ---- Expansión actual ----
-        pae_vals = list(pae_hist)[-NUM_VELAS:] if pae_hist else []
+        pae_vals = list(pae_hist)[-2:] if pae_hist else []
         trigger_long = False
         trigger_short = False
-        if len(pae_vals) == NUM_VELAS:
-            trigger_long = all(
-                pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1)
-            ) and pae_vals[0] > 0
-            trigger_short = all(
-                pae_vals[i] > pae_vals[i + 1] for i in range(len(pae_vals) - 1)
-            ) and pae_vals[0] < 0
+        if len(pae_vals) == 2:
+            trigger_long = pae_vals[-1] > pae_vals[-2] and pae_vals[-1] > 0
+            trigger_short = pae_vals[-1] < pae_vals[-2] and pae_vals[-1] < 0
 
         exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
         exp_long, exp_short = self._compute_expansion(sym)
@@ -725,7 +721,7 @@ class ImbalanceBot:
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
-            diff_hist5 = deque(maxlen=3)
+            diff_hist5 = deque(maxlen=4)
             pae_hist5 = deque(maxlen=NUM_PAE5M)
             pae5_val = None
             if len(closes5) >= 9:
@@ -734,24 +730,25 @@ class ImbalanceBot:
                     for price in closes5[9:26]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     ema26_tmp = sum(closes5[:26]) / 26
-                    diff_hist5.append(ema9_tmp - ema26_tmp)
                     for price in closes5[26:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                         ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
-                        diff_hist5.append(ema9_tmp - ema26_tmp)
-                        if len(diff_hist5) >= 3:
-                            pae_val = diff_hist5[-1] - (diff_hist5[-2] - diff_hist5[-3])
-                            pae_hist5.append(pae_val)
                     ema9_5m = ema9_tmp
                     ema26_5m = ema26_tmp
-                    if pae_hist5:
-                        pae5_val = pae_hist5[-1]
                 else:
                     for price in closes5[9:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     ema9_5m = ema9_tmp
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
+
+            ranges5 = [float(c[2]) - float(c[3]) for c in klines]
+            for r in ranges5[-4:]:
+                diff_hist5.append(r)
+            for i in range(3, len(ranges5)):
+                pae_val = ranges5[i] - 2 * ranges5[i-1] + ranges5[i-2]
+                pae_hist5.append(pae_val)
+            pae5_val = pae_hist5[-1] if pae_hist5 else None
             self.diff_history_5m[sym] = diff_hist5
             self.pae_5m[sym] = pae5_val
             self.pae_history_5m[sym] = pae_hist5
@@ -769,7 +766,7 @@ class ImbalanceBot:
         # Guardar historial de TR y último cierre de 5m solo para los símbolos seleccionados
         self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
-        self.diff_history_5m = {s: self.diff_history_5m.get(s, deque(maxlen=3)) for s in self.symbols}
+        self.diff_history_5m = {s: self.diff_history_5m.get(s, deque(maxlen=4)) for s in self.symbols}
         self.pae_5m = {s: self.pae_5m.get(s) for s in self.symbols}
         self.pae_history_5m = {s: self.pae_history_5m.get(s, deque(maxlen=NUM_PAE5M)) for s in self.symbols}
 
@@ -832,16 +829,9 @@ class ImbalanceBot:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     ema26_tmp = sum(closes[:26]) / 26
 
-                    diff_hist.append(ema9_tmp - ema26_tmp)
-
-                    # Iterar precios restantes calculando EMAs y PAE
                     for price in closes[26:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                         ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
-                        diff_hist.append(ema9_tmp - ema26_tmp)
-                        if len(diff_hist) >= 3:
-                            pae_val = diff_hist[-1] - (diff_hist[-2] - diff_hist[-3])
-                            pae_hist.append(pae_val)
 
                     self.ema9[s]  = ema9_tmp
                     self.ema26[s] = ema26_tmp
@@ -851,6 +841,13 @@ class ImbalanceBot:
                     for price in closes[9:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     self.ema9[s] = ema9_tmp
+
+                ranges = [h - l for h, l in zip(self.high_history[s], self.low_history[s])]
+                for r in ranges[-(NUM_VELAS + 2):]:
+                    diff_hist.append(r)
+                for i in range(2, len(diff_hist)):
+                    pae_val = diff_hist[i] - 2 * diff_hist[i-1] + diff_hist[i-2]
+                    pae_hist.append(pae_val)
 
                 self.diff_history[s] = diff_hist
                 self.pae_history[s]  = pae_hist
@@ -961,10 +958,10 @@ class ImbalanceBot:
 
                         diff_hist = self.diff_history.setdefault(sym, deque(maxlen=NUM_VELAS + 2))
                         pae_hist = self.pae_history.setdefault(sym, deque(maxlen=NUM_VELAS))
-                        diff_hist.append(ema9_tmp - ema26_tmp)
+                        diff_hist.append(high_val - low_val)
                         pae_val = None
-                        if len(diff_hist) >= 3:
-                            pae_val = diff_hist[-1] - (diff_hist[-2] - diff_hist[-3])
+                        if len(diff_hist) >= 4:
+                            pae_val = diff_hist[-1] - 2 * diff_hist[-2] + diff_hist[-3]
                             pae_hist.append(pae_val)
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -1008,12 +1005,12 @@ class ImbalanceBot:
                             f"{exp_val:.6f}" if exp_val is not None else "None",
                         )
 
-                        pae_vals = list(pae_hist)[-NUM_VELAS:]
+                        pae_vals = list(pae_hist)[-2:]
                         trigger_long = False
                         trigger_short = False
-                        if len(pae_vals) == NUM_VELAS:
-                            trigger_long = all(pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1)) and pae_vals[0] > 0
-                            trigger_short = all(pae_vals[i] > pae_vals[i + 1] for i in range(len(pae_vals) - 1)) and pae_vals[0] < 0
+                        if len(pae_vals) == 2:
+                            trigger_long = pae_vals[-1] > pae_vals[-2] and pae_vals[-1] > 0
+                            trigger_short = pae_vals[-1] < pae_vals[-2] and pae_vals[-1] < 0
 
                         if trigger_long or trigger_short:
                             self.contadores['pae'] += 1
@@ -1176,11 +1173,11 @@ class ImbalanceBot:
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
 
-                    diff_hist5 = self.diff_history_5m.setdefault(sym, deque(maxlen=3))
-                    diff_hist5.append(ema9_new - ema26_new)
+                    diff_hist5 = self.diff_history_5m.setdefault(sym, deque(maxlen=4))
+                    diff_hist5.append(high_5m - low_5m)
                     pae_hist5 = self.pae_history_5m.setdefault(sym, deque(maxlen=NUM_PAE5M))
-                    if len(diff_hist5) >= 3:
-                        pae_val = diff_hist5[-1] - (diff_hist5[-2] - diff_hist5[-3])
+                    if len(diff_hist5) >= 4:
+                        pae_val = diff_hist5[-1] - 2 * diff_hist5[-2] + diff_hist5[-3]
                         self.pae_5m[sym] = pae_val
                         pae_hist5.append(pae_val)
                     else:
