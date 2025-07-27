@@ -384,6 +384,19 @@ class ImbalanceBot:
         self.expansion_short[sym] = None
         return None, None
 
+    def _should_trigger_signal(self, pae_hist):
+        """Devuelve True para long o short si el PAE cumple el patrón."""
+        pae_vals = list(pae_hist)[-NUM_VELAS:]
+        if len(pae_vals) < NUM_VELAS:
+            return False, False
+
+        increasing = all(pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1))
+        decreasing = all(pae_vals[i] > pae_vals[i + 1] for i in range(len(pae_vals) - 1))
+
+        trigger_long = increasing and all(v > 0 for v in pae_vals)
+        trigger_short = decreasing and all(v < 0 for v in pae_vals)
+        return trigger_long, trigger_short
+
     def _debug_state(self, sym):
         """Imprime los valores actuales de los indicadores principales."""
         pae_hist = self.pae_history.get(sym)
@@ -411,12 +424,10 @@ class ImbalanceBot:
         atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
 
         # ---- Expansión actual ----
-        pae_vals = list(pae_hist)[-2:] if pae_hist else []
-        trigger_long = False
-        trigger_short = False
-        if len(pae_vals) == 2:
-            trigger_long = pae_vals[-1] > pae_vals[-2] and pae_vals[-1] > 0
-            trigger_short = pae_vals[-1] < pae_vals[-2] and pae_vals[-1] < 0
+        if pae_hist:
+            trigger_long, trigger_short = self._should_trigger_signal(pae_hist)
+        else:
+            trigger_long = trigger_short = False
 
         exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
         exp_long, exp_short = self._compute_expansion(sym)
@@ -1004,12 +1015,8 @@ class ImbalanceBot:
                             f"{exp_val:.6f}" if exp_val is not None else "None",
                         )
 
-                        pae_vals = list(pae_hist)[-2:]
-                        trigger_long = False
-                        trigger_short = False
-                        if len(pae_vals) == 2:
-                            trigger_long = pae_vals[-1] > pae_vals[-2] and pae_vals[-1] > 0
-                            trigger_short = pae_vals[-1] < pae_vals[-2] and pae_vals[-1] < 0
+                        trigger_long, trigger_short = self._should_trigger_signal(pae_hist)
+                        pae_vals = list(pae_hist)[-NUM_VELAS:]
 
                         if trigger_long or trigger_short:
                             self.contadores['pae'] += 1
