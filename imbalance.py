@@ -71,6 +71,9 @@ EXPANSION_N      = 3
 # Factor multiplicador del ATR(1m) para validar la expansión
 EXPANSION_FACTOR = Decimal('2')
 
+# Número de velas a mirar atrás para confirmar ruptura
+MICRO_BREAK_N = 2
+
 # Intervalo de chequeo para monitorear las órdenes de cierre
 ORDER_CHECK_INTERVAL = 1  # Segundos
 
@@ -347,6 +350,7 @@ class ImbalanceBot:
             'pae': 0,
             'pae5m': 0,
             'expansion': 0,
+            'micro': 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -359,7 +363,8 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"Asym: {c['asymmetry']} | PAE: {c['pae']} | "
-            f"PAE5m: {c['pae5m']} | Exp: {c['expansion']}"
+            f"PAE5m: {c['pae5m']} | Exp: {c['expansion']} | "
+            f"Micro: {c['micro']}"
         )
         print("-" * 40)
 
@@ -407,8 +412,8 @@ class ImbalanceBot:
         else:
             pae5_str = "None"
         closes = self.closes_history.get(sym, [])
-        # Mostrar los últimos 4 cierres de vela
-        closes_str = ", ".join(f"{c:.6f}" for c in list(closes)[-4:])
+        # Mostrar los últimos 3 cierres (incluyendo el actual)
+        closes_str = ", ".join(f"{c:.6f}" for c in list(closes)[-3:])
         asym = self.asymmetry.get(sym, 0)
         asym_th = self.atr_values_1m.get(sym, 0) * float(ASYMMETRY_FACTOR)
         ema9_5 = self.ema9_5m.get(sym)
@@ -661,6 +666,7 @@ class ImbalanceBot:
             'pae': 0,
             'pae5m': 0,
             'expansion': 0,
+            'micro': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -1039,7 +1045,7 @@ class ImbalanceBot:
                                     self.atr_values_1m.get(sym, 0)
                                     * float(ASYMMETRY_FACTOR)
                                 )
-                                last_closes = list(self.closes_history[sym])[-4:]
+                                last_closes = list(self.closes_history[sym])[-3:]
                                 pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
                                 closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
 
@@ -1056,6 +1062,10 @@ class ImbalanceBot:
                                 self.last_expansion[sym] = expansion_val
 
                                 exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
+                                print(
+                                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                    f"[DEBUG_micro] Closes ({MICRO_BREAK_N + 1}): {closes_str}"
+                                )
 
                                 print(
                                     datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -1086,6 +1096,22 @@ class ImbalanceBot:
                                     expansion_val is not None and expansion_val < exp_limit
                                 )
 
+                                # ---- Ruptura de microestructura ----
+                                passed_micro = False
+                                if (
+                                    len(self.high_history.get(sym, [])) >= MICRO_BREAK_N + 1
+                                    and len(self.low_history.get(sym, [])) >= MICRO_BREAK_N + 1
+                                ):
+                                    prev_highs = list(self.high_history[sym])[-(MICRO_BREAK_N + 1):-1]
+                                    prev_lows = list(self.low_history[sym])[-(MICRO_BREAK_N + 1):-1]
+                                    if trigger_long:
+                                        passed_micro = close_price > max(prev_highs)
+                                    elif trigger_short:
+                                        passed_micro = close_price < min(prev_lows)
+
+                                if passed_micro:
+                                    self.contadores['micro'] += 1
+
                                 if passed_diff:
                                     self.contadores['diff'] += 1
                                 if passed_asym:
@@ -1113,9 +1139,18 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – expansion ok? {passed_expansion} (total exp: {self.contadores['expansion']})"
                                 )
+                                print(
+                                    f"{sym} – micro ok? {passed_micro} (total micro: {self.contadores['micro']})"
+                                )
                                 self._log_counters(sym)
 
-                                if passed_diff and passed_asym and passed_pae5m and passed_expansion:
+                                if (
+                                    passed_diff
+                                    and passed_asym
+                                    and passed_pae5m
+                                    and passed_expansion
+                                    and passed_micro
+                                ):
                                     if trigger_long and ema9_5 > ema26_5:
                                         sl = close_price - 1.5 * atr
                                         tp = close_price + 1.5 * atr
