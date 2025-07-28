@@ -1086,13 +1086,12 @@ class ImbalanceBot:
                                     or (asymmetry < -asym_threshold and trigger_short)
                                 )
                                 passed_pae5m = False
-                                if len(pae5_hist) >= 2:
-                                    prev_p5 = pae5_hist[-2]
-                                    curr_p5 = pae5_hist[-1]
+                                if len(pae5_hist) >= PAE_COUNT_5M:
+                                    slice_5m = list(pae5_hist)[-PAE_COUNT_5M:]
                                     if trigger_long:
-                                        passed_pae5m = curr_p5 > prev_p5 and curr_p5 > 0 and prev_p5 > 0
+                                        passed_pae5m = all(v > 0 for v in slice_5m)
                                     elif trigger_short:
-                                        passed_pae5m = curr_p5 < prev_p5 and curr_p5 < 0 and prev_p5 < 0
+                                        passed_pae5m = all(v < 0 for v in slice_5m)
 
                                 # ---- Filtro de expansión ----
                                 passed_expansion = (
