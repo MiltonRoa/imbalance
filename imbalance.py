@@ -57,11 +57,10 @@ ASYMMETRY_N     = 5
 # Factor aplicado al ATR(1m) para definir el umbral de asimetría
 ASYMMETRY_FACTOR = Decimal('0.3')
 
-# Número de velas consecutivas para evaluar el PAE
-NUM_VELAS        = 3
-
-# Número de valores a comparar para el PAE de 5 minutos
-NUM_PAE5M        = 2
+# Número de valores del PAE en 1 minuto y 5 minutos
+# (cantidad de resultados consecutivos requeridos)
+PAE_COUNT_1M     = 3
+PAE_COUNT_5M     = 2
 
 # Número de velas consecutivas para el filtro direccional
 STRUCT_N         = 4
@@ -386,8 +385,8 @@ class ImbalanceBot:
 
     def _should_trigger_signal(self, pae_hist):
         """Devuelve True para long o short si el PAE cumple el patrón."""
-        pae_vals = list(pae_hist)[-NUM_VELAS:]
-        if len(pae_vals) < NUM_VELAS:
+        pae_vals = list(pae_hist)[-PAE_COUNT_1M:]
+        if len(pae_vals) < PAE_COUNT_1M:
             return False, False
 
         increasing = all(pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1))
@@ -401,12 +400,12 @@ class ImbalanceBot:
         """Imprime los valores actuales de los indicadores principales."""
         pae_hist = self.pae_history.get(sym)
         if pae_hist:
-            pae_str = ", ".join(f"{v:.6f}" for v in list(pae_hist)[-NUM_VELAS:])
+            pae_str = ", ".join(f"{v:.6f}" for v in list(pae_hist)[-PAE_COUNT_1M:])
         else:
             pae_str = "None"
         pae5_hist = self.pae_history_5m.get(sym)
         if pae5_hist:
-            pae5_str = ", ".join(f"{v:.6f}" for v in list(pae5_hist)[-NUM_PAE5M:])
+            pae5_str = ", ".join(f"{v:.6f}" for v in list(pae5_hist)[-PAE_COUNT_5M:])
         else:
             pae5_str = "None"
         closes = self.closes_history.get(sym, [])
@@ -731,8 +730,8 @@ class ImbalanceBot:
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
-            diff_hist5 = deque(maxlen=5)
-            pae_hist5 = deque(maxlen=NUM_PAE5M)
+            diff_hist5 = deque(maxlen=PAE_COUNT_5M + 2)
+            pae_hist5 = deque(maxlen=PAE_COUNT_5M)
             pae5_val = None
             if len(closes5) >= 9:
                 ema9_tmp = sum(closes5[:9]) / 9
@@ -753,9 +752,9 @@ class ImbalanceBot:
             self.ema26_5m[sym] = ema26_5m
 
             ranges5 = [float(c[2]) - float(c[3]) for c in klines]
-            for r in ranges5[-5:]:
+            for r in ranges5[-(PAE_COUNT_5M + 2):]:
                 diff_hist5.append(r)
-            for i in range(3, len(ranges5)):
+            for i in range(PAE_COUNT_5M + 1, len(ranges5)):
                 pae_val = ranges5[i] - 2 * ranges5[i-1] + ranges5[i-2]
                 pae_hist5.append(pae_val)
             pae5_val = pae_hist5[-1] if pae_hist5 else None
@@ -776,9 +775,9 @@ class ImbalanceBot:
         # Guardar historial de TR y último cierre de 5m solo para los símbolos seleccionados
         self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
-        self.diff_history_5m = {s: self.diff_history_5m.get(s, deque(maxlen=5)) for s in self.symbols}
+        self.diff_history_5m = {s: self.diff_history_5m.get(s, deque(maxlen=PAE_COUNT_5M + 2)) for s in self.symbols}
         self.pae_5m = {s: self.pae_5m.get(s) for s in self.symbols}
-        self.pae_history_5m = {s: self.pae_history_5m.get(s, deque(maxlen=NUM_PAE5M)) for s in self.symbols}
+        self.pae_history_5m = {s: self.pae_history_5m.get(s, deque(maxlen=PAE_COUNT_5M)) for s in self.symbols}
 
         # 4) Inicializar estructuras por símbolo
         for s in self.symbols:
@@ -830,8 +829,8 @@ class ImbalanceBot:
                 # EMA iniciales por promedio simple
                 ema9  = sum(closes[:9]) / 9 if len(closes) >= 9 else None
                 ema26_tmp = None
-                diff_hist = deque(maxlen=NUM_VELAS + 2)
-                pae_hist  = deque(maxlen=NUM_VELAS)
+                diff_hist = deque(maxlen=PAE_COUNT_1M + 2)
+                pae_hist  = deque(maxlen=PAE_COUNT_1M)
                 if len(closes) >= 26:
                     # Actualizar ema9 hasta la vela 26
                     ema9_tmp = ema9
@@ -853,7 +852,7 @@ class ImbalanceBot:
                     self.ema9[s] = ema9_tmp
 
                 ranges = [h - l for h, l in zip(self.high_history[s], self.low_history[s])]
-                for r in ranges[-(NUM_VELAS + 2):]:
+                for r in ranges[-(PAE_COUNT_1M + 2):]:
                     diff_hist.append(r)
                 for i in range(2, len(diff_hist)):
                     pae_val = diff_hist[i] - 2 * diff_hist[i-1] + diff_hist[i-2]
@@ -966,16 +965,16 @@ class ImbalanceBot:
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
 
-                        diff_hist = self.diff_history.setdefault(sym, deque(maxlen=NUM_VELAS + 2))
-                        pae_hist = self.pae_history.setdefault(sym, deque(maxlen=NUM_VELAS))
+                        diff_hist = self.diff_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M + 2))
+                        pae_hist = self.pae_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M))
                         diff_hist.append(high_val - low_val)
                         pae_val = None
-                        if len(diff_hist) >= 4:
+                        if len(diff_hist) >= PAE_COUNT_1M + 2:
                             pae_val = diff_hist[-1] - 2 * diff_hist[-2] + diff_hist[-3]
                             pae_hist.append(pae_val)
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                            f"[DEBUG_PAE] {sym} PAEs: " + ", ".join(f"{v:.6f}" for v in list(pae_hist)[-NUM_VELAS:])
+                            f"[DEBUG_PAE] {sym} PAEs: " + ", ".join(f"{v:.6f}" for v in list(pae_hist)[-PAE_COUNT_1M:])
                         )
 
                         prev_close1m = self.prev_close_1m.get(sym)
@@ -1016,7 +1015,7 @@ class ImbalanceBot:
                         )
 
                         trigger_long, trigger_short = self._should_trigger_signal(pae_hist)
-                        pae_vals = list(pae_hist)[-NUM_VELAS:]
+                        pae_vals = list(pae_hist)[-PAE_COUNT_1M:]
 
                         if trigger_long or trigger_short:
                             self.contadores['pae'] += 1
@@ -1046,7 +1045,7 @@ class ImbalanceBot:
 
                                 pae5_hist = self.pae_history_5m.get(sym, [])
                                 pae5_str = ", ".join(
-                                    f"{v:.6f}" for v in list(pae5_hist)[-NUM_PAE5M:]
+                                    f"{v:.6f}" for v in list(pae5_hist)[-PAE_COUNT_5M:]
                                 ) or "None"
                                 asym_threshold = (
                                     self.atr_values_1m.get(sym, 0)
@@ -1179,10 +1178,10 @@ class ImbalanceBot:
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
 
-                    diff_hist5 = self.diff_history_5m.setdefault(sym, deque(maxlen=5))
+                    diff_hist5 = self.diff_history_5m.setdefault(sym, deque(maxlen=PAE_COUNT_5M + 2))
                     diff_hist5.append(high_5m - low_5m)
-                    pae_hist5 = self.pae_history_5m.setdefault(sym, deque(maxlen=NUM_PAE5M))
-                    if len(diff_hist5) >= 4:
+                    pae_hist5 = self.pae_history_5m.setdefault(sym, deque(maxlen=PAE_COUNT_5M))
+                    if len(diff_hist5) >= PAE_COUNT_5M + 2:
                         pae_val = diff_hist5[-1] - 2 * diff_hist5[-2] + diff_hist5[-3]
                         self.pae_5m[sym] = pae_val
                         pae_hist5.append(pae_val)
