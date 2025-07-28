@@ -63,7 +63,7 @@ PAE_COUNT_1M     = 3
 PAE_COUNT_5M     = 2
 
 # Número de velas consecutivas para el filtro direccional
-STRUCT_N         = 4
+# (se usaba para el filtro direccional, pero se eliminó)
 
 # ---- Filtro de expansión ----
 # Número de velas hacia atrás para medir la expansión
@@ -346,7 +346,6 @@ class ImbalanceBot:
             'asymmetry': 0,
             'pae': 0,
             'pae5m': 0,
-            'estructura': 0,
             'expansion': 0,
         }
 
@@ -360,8 +359,7 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"Asym: {c['asymmetry']} | PAE: {c['pae']} | "
-            f"PAE5m: {c['pae5m']} | Estruc: {c['estructura']} | "
-            f"Exp: {c['expansion']}"
+            f"PAE5m: {c['pae5m']} | Exp: {c['expansion']}"
         )
         print("-" * 40)
 
@@ -409,7 +407,8 @@ class ImbalanceBot:
         else:
             pae5_str = "None"
         closes = self.closes_history.get(sym, [])
-        closes_str = ", ".join(f"{c:.6f}" for c in list(closes)[-STRUCT_N:])
+        # Mostrar los últimos 4 cierres de vela
+        closes_str = ", ".join(f"{c:.6f}" for c in list(closes)[-4:])
         asym = self.asymmetry.get(sym, 0)
         asym_th = self.atr_values_1m.get(sym, 0) * float(ASYMMETRY_FACTOR)
         ema9_5 = self.ema9_5m.get(sym)
@@ -661,7 +660,6 @@ class ImbalanceBot:
             'asymmetry': 0,
             'pae': 0,
             'pae5m': 0,
-            'estructura': 0,
             'expansion': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
@@ -1020,16 +1018,6 @@ class ImbalanceBot:
                         if trigger_long or trigger_short:
                             self.contadores['pae'] += 1
 
-                            passed_estructura = False
-                            if len(self.closes_history[sym]) >= STRUCT_N:
-                                last_closes = list(self.closes_history[sym])[-STRUCT_N:]
-                                if trigger_long and all(last_closes[i] < last_closes[i + 1] for i in range(STRUCT_N - 1)):
-                                    passed_estructura = True
-                                elif trigger_short and all(last_closes[i] > last_closes[i + 1] for i in range(STRUCT_N - 1)):
-                                    passed_estructura = True
-                            if passed_estructura:
-                                self.contadores['estructura'] += 1
-
                             atr = self.atr_values.get(sym, 0)
                             ema9_5 = self.ema9_5m.get(sym)
                             ema26_5 = self.ema26_5m.get(sym)
@@ -1051,7 +1039,7 @@ class ImbalanceBot:
                                     self.atr_values_1m.get(sym, 0)
                                     * float(ASYMMETRY_FACTOR)
                                 )
-                                last_closes = list(self.closes_history[sym])[-STRUCT_N:]
+                                last_closes = list(self.closes_history[sym])[-4:]
                                 pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
                                 closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
 
@@ -1123,14 +1111,11 @@ class ImbalanceBot:
                                     f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
                                 )
                                 print(
-                                    f"{sym} – struct ok? {passed_estructura} (total struct: {self.contadores['estructura']})"
-                                )
-                                print(
                                     f"{sym} – expansion ok? {passed_expansion} (total exp: {self.contadores['expansion']})"
                                 )
                                 self._log_counters(sym)
 
-                                if passed_diff and passed_asym and passed_pae5m and passed_estructura and passed_expansion:
+                                if passed_diff and passed_asym and passed_pae5m and passed_expansion:
                                     if trigger_long and ema9_5 > ema26_5:
                                         sl = close_price - 1.5 * atr
                                         tp = close_price + 1.5 * atr
