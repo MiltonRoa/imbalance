@@ -28,7 +28,7 @@ The 24-hour futures volume used to rank pairs is obtained via
 symbol.
 
 Signals are generated in real time when the 1‑minute PAE indicator shows
-a valid pattern – `NUM_VELAS` consecutive values trending up above zero
+a valid pattern – `PAE_COUNT_1M` consecutive values trending up above zero
 (long) or trending down below zero (short). Once this trigger fires, the
 bot checks that the 5‑minute EMAs confirm the direction (long when
 EMA₉ > EMA₂₆, short when EMA₉ < EMA₂₆).
