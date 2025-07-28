@@ -324,7 +324,7 @@ class ImbalanceBot:
         self.prev_close_1m     = {}
 
         # Historial de EMA9 para el cálculo del PAE de 1m
-        self.diff_history      = {}
+        self.ema_history       = {}
         self.pae_history       = {}
         # Historial de diferencia y PAE para velas de 5 minutos
         self.diff_history_5m   = {}
@@ -863,7 +863,7 @@ class ImbalanceBot:
 
                 self.ema9[s] = ema9_tmp
                 self.ema26[s] = ema26_tmp
-                self.diff_history[s] = ema_hist
+                self.ema_history[s] = ema_hist
                 self.pae_history[s]  = pae_hist
 
 
@@ -974,7 +974,7 @@ class ImbalanceBot:
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
 
-                        ema_hist = self.diff_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M + 2))
+                        ema_hist = self.ema_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M + 2))
                         pae_hist = self.pae_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M))
                         ema_hist.append(ema9_tmp)
                         pae_val = None
