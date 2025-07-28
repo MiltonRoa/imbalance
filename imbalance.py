@@ -48,6 +48,9 @@ INIT_CANDLES       = 30
 # antes de permitir una entrada (Diff5 > ATR5 × DIFF_FACTOR)
 DIFF_FACTOR       = Decimal('0.6')
 
+# Periodo de la EMA utilizada para el PAE de 1 minuto
+EMA_PERIOD        = 9
+
 # Número de períodos para el cálculo del ATR en 5 minutos
 ATR_PERIOD       = 14
 
@@ -320,7 +323,7 @@ class ImbalanceBot:
         self.tr_history_1m     = {}
         self.prev_close_1m     = {}
 
-        # Historial de diferencia de EMAs y PAE por símbolo
+        # Historial de EMA9 para el cálculo del PAE de 1m
         self.diff_history      = {}
         self.pae_history       = {}
         # Historial de diferencia y PAE para velas de 5 minutos
@@ -830,39 +833,37 @@ class ImbalanceBot:
 
                 closes = list(self.closes_history[s])
 
-                # EMA iniciales por promedio simple
-                ema9  = sum(closes[:9]) / 9 if len(closes) >= 9 else None
-                ema26_tmp = None
-                diff_hist = deque(maxlen=PAE_COUNT_1M + 2)
+                # Historial de EMA9 para el cálculo del PAE basado en cierres
+                ema_hist = deque(maxlen=PAE_COUNT_1M + 2)
                 pae_hist  = deque(maxlen=PAE_COUNT_1M)
-                if len(closes) >= 26:
-                    # Actualizar ema9 hasta la vela 26
-                    ema9_tmp = ema9
-                    for price in closes[9:26]:
+
+                ema9_tmp = None
+                ema26_tmp = None
+                if len(closes) >= EMA_PERIOD:
+                    ema9_tmp = sum(closes[:EMA_PERIOD]) / EMA_PERIOD
+                    ema_hist.append(ema9_tmp)
+
+                    start_idx = EMA_PERIOD
+                    if len(closes) >= 26:
+                        for price in closes[EMA_PERIOD:26]:
+                            ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                            ema_hist.append(ema9_tmp)
+                        ema26_tmp = sum(closes[:26]) / 26
+                        start_idx = 26
+                    for price in closes[start_idx:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
-                    ema26_tmp = sum(closes[:26]) / 26
+                        ema_hist.append(ema9_tmp)
+                        if ema26_tmp is not None:
+                            ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
 
-                    for price in closes[26:]:
-                        ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
-                        ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
+                    # Calcular PAE2 a partir del historial de EMA9
+                    for i in range(2, len(ema_hist)):
+                        pae_val = ema_hist[i] - 2 * ema_hist[i-1] + ema_hist[i-2]
+                        pae_hist.append(pae_val)
 
-                    self.ema9[s]  = ema9_tmp
-                    self.ema26[s] = ema26_tmp
-                elif ema9 is not None:
-                    # Solo EMA9 disponible, actualizarla a través del resto de precios
-                    ema9_tmp = ema9
-                    for price in closes[9:]:
-                        ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
-                    self.ema9[s] = ema9_tmp
-
-                ranges = [h - l for h, l in zip(self.high_history[s], self.low_history[s])]
-                for r in ranges[-(PAE_COUNT_1M + 2):]:
-                    diff_hist.append(r)
-                for i in range(2, len(diff_hist)):
-                    pae_val = diff_hist[i] - 2 * diff_hist[i-1] + diff_hist[i-2]
-                    pae_hist.append(pae_val)
-
-                self.diff_history[s] = diff_hist
+                self.ema9[s] = ema9_tmp
+                self.ema26[s] = ema26_tmp
+                self.diff_history[s] = ema_hist
                 self.pae_history[s]  = pae_hist
 
 
@@ -947,15 +948,19 @@ class ImbalanceBot:
                 low_val     = float(k.get('l', 0))
                 is_closed   = k.get('x', False)
 
-                if len(self.closes_history[sym]) >= 26:
+                required = EMA_PERIOD + PAE_COUNT_1M + 2
+                if len(self.closes_history[sym]) >= required:
                     prev_ema9  = self.ema9.get(sym)
                     prev_ema26 = self.ema26.get(sym)
                     if prev_ema9 is None:
-                        prev_ema9  = sum(list(self.closes_history[sym])[-9:]) / 9
+                        prev_ema9 = sum(list(self.closes_history[sym])[-EMA_PERIOD:]) / EMA_PERIOD
+                    if prev_ema26 is None and len(self.closes_history[sym]) >= 26:
                         prev_ema26 = sum(list(self.closes_history[sym])[-26:]) / 26
 
                     ema9_tmp  = close_price * (2/10) + prev_ema9 * (1 - 2/10)
-                    ema26_tmp = close_price * (2/27) + prev_ema26 * (1 - 2/27)
+                    ema26_tmp = None
+                    if prev_ema26 is not None:
+                        ema26_tmp = close_price * (2/27) + prev_ema26 * (1 - 2/27)
 
                     now_ts = time.time()
 
@@ -969,12 +974,12 @@ class ImbalanceBot:
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
 
-                        diff_hist = self.diff_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M + 2))
+                        ema_hist = self.diff_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M + 2))
                         pae_hist = self.pae_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M))
-                        diff_hist.append(high_val - low_val)
+                        ema_hist.append(ema9_tmp)
                         pae_val = None
-                        if len(diff_hist) >= PAE_COUNT_1M + 2:
-                            pae_val = diff_hist[-1] - 2 * diff_hist[-2] + diff_hist[-3]
+                        if len(ema_hist) >= PAE_COUNT_1M + 2:
+                            pae_val = ema_hist[-1] - 2 * ema_hist[-2] + ema_hist[-3]
                             pae_hist.append(pae_val)
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
