@@ -367,6 +367,7 @@ class ImbalanceBot:
             'pae5m': 0,
             'expansion': 0,
             'micro': 0,
+            'strong': 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -380,7 +381,7 @@ class ImbalanceBot:
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | PAE2: {c['pae']} | "
             f"PAE5m: {c['pae5m']} | Exp: {c['expansion']} | "
-            f"Micro: {c['micro']}"
+            f"Micro: {c['micro']} | Strong: {c['strong']}"
         )
         print("-" * 40)
 
@@ -702,6 +703,7 @@ class ImbalanceBot:
             'pae5m': 0,
             'expansion': 0,
             'micro': 0,
+            'strong': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -1087,6 +1089,12 @@ class ImbalanceBot:
                                     and atr > 0
                                     and ema9_5 is not None and ema26_5 is not None
                                 ):
+                                    open_val = float(k.get('o', 0))
+                                    body = abs(close_price - open_val)
+                                    range_val = high_val - low_val
+                                    body_limit = 0.5 * atr
+                                    close_limit_long = high_val - 0.1 * range_val
+                                    close_limit_short = low_val + 0.1 * range_val
                                     diff5 = abs(ema9_5 - ema26_5)
                                     atr_factor = atr * float(DIFF_FACTOR)
 
@@ -1136,6 +1144,13 @@ class ImbalanceBot:
                                     )
                                     self._log_counters(sym)
 
+                                    print(
+                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                        f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f} "
+                                        f"Close: {close_price:.6f} LLong: {close_limit_long:.6f} "
+                                        f"LShort: {close_limit_short:.6f}"
+                                    )
+
                                     passed_diff = diff5 > atr_factor
                                     passed_asym = (
                                         (asymmetry > asym_threshold and trigger_long)
@@ -1166,6 +1181,22 @@ class ImbalanceBot:
                                             passed_micro = close_price > max(prev_highs)
                                         elif trigger_short:
                                             passed_micro = close_price < min(prev_lows)
+
+                                    # ---- Vela fuerte ----
+                                    passed_strong = False
+                                    if trigger_long:
+                                        passed_strong = (
+                                            body > body_limit and
+                                            close_price >= close_limit_long
+                                        )
+                                    elif trigger_short:
+                                        passed_strong = (
+                                            body > body_limit and
+                                            close_price <= close_limit_short
+                                        )
+
+                                    if passed_strong:
+                                        self.contadores['strong'] += 1
 
                                     if passed_micro:
                                         self.contadores['micro'] += 1
@@ -1200,6 +1231,9 @@ class ImbalanceBot:
                                     print(
                                         f"{sym} – micro ok? {passed_micro} (total micro: {self.contadores['micro']})"
                                     )
+                                    print(
+                                        f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
+                                    )
                                     self._log_counters(sym)
 
                                     if (
@@ -1208,6 +1242,7 @@ class ImbalanceBot:
                                         and passed_pae5m
                                         and passed_expansion
                                         and passed_micro
+                                        and passed_strong
                                         and (fd_long or fd_short)
                                         and (
                                             (trigger_long and fd_long) or (trigger_short and fd_short)
