@@ -1068,7 +1068,22 @@ class ImbalanceBot:
                             ", low:", low_val,
                             ", asym:", f"{self.asymmetry[sym]:.6f}",
                             ", exp:",
-                            f"{exp_val:.6f}" if exp_val is not None else "None",
+                          f"{exp_val:.6f}" if exp_val is not None else "None",
+                          )
+
+                        atr = self.atr_values.get(sym, 0)
+                        open_val = float(k.get('o', 0))
+                        body = abs(close_price - open_val)
+                        range_val = high_val - low_val
+                        body_limit = 0.5 * atr
+                        close_limit_long = high_val - 0.1 * range_val
+                        close_limit_short = low_val + 0.1 * range_val
+
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f} "
+                            f"Close: {close_price:.6f} LLong: {close_limit_long:.6f} "
+                            f"LShort: {close_limit_short:.6f}"
                         )
 
                         fd_long, fd_short = self._should_trigger_first_deriv(fd_hist)
@@ -1084,19 +1099,18 @@ class ImbalanceBot:
                                 atr = self.atr_values.get(sym, 0)
                                 ema9_5 = self.ema9_5m.get(sym)
                                 ema26_5 = self.ema26_5m.get(sym)
+                                diff5 = (
+                                    abs(ema9_5 - ema26_5)
+                                    if ema9_5 is not None and ema26_5 is not None
+                                    else 0
+                                )
+                                atr_factor = atr * float(DIFF_FACTOR)
+
                                 if (
                                     now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
                                     and atr > 0
                                     and ema9_5 is not None and ema26_5 is not None
                                 ):
-                                    open_val = float(k.get('o', 0))
-                                    body = abs(close_price - open_val)
-                                    range_val = high_val - low_val
-                                    body_limit = 0.5 * atr
-                                    close_limit_long = high_val - 0.1 * range_val
-                                    close_limit_short = low_val + 0.1 * range_val
-                                    diff5 = abs(ema9_5 - ema26_5)
-                                    atr_factor = atr * float(DIFF_FACTOR)
 
                                     asymmetry = self.asymmetry.get(sym, 0)
 
@@ -1144,12 +1158,6 @@ class ImbalanceBot:
                                     )
                                     self._log_counters(sym)
 
-                                    print(
-                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                        f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f} "
-                                        f"Close: {close_price:.6f} LLong: {close_limit_long:.6f} "
-                                        f"LShort: {close_limit_short:.6f}"
-                                    )
 
                                     passed_diff = diff5 > atr_factor
                                     passed_asym = (
