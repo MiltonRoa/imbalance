@@ -1061,178 +1061,180 @@ class ImbalanceBot:
                             f"{exp_val:.6f}" if exp_val is not None else "None",
                         )
 
-                        trigger_long, trigger_short = self._should_trigger_signal(pae_hist)
                         fd_long, fd_short = self._should_trigger_first_deriv(fd_hist)
                         pae_vals = list(pae_hist)[-PAE_COUNT_1M:]
 
                         if fd_long or fd_short:
                             self.contadores['pae1'] += 1
-                        if trigger_long or trigger_short:
-                            self.contadores['pae'] += 1
 
-                            atr = self.atr_values.get(sym, 0)
-                            ema9_5 = self.ema9_5m.get(sym)
-                            ema26_5 = self.ema26_5m.get(sym)
-                            if (
-                                now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
-                                and atr > 0
-                                and ema9_5 is not None and ema26_5 is not None
-                            ):
-                                diff5 = abs(ema9_5 - ema26_5)
-                                atr_factor = atr * float(DIFF_FACTOR)
+                            trigger_long, trigger_short = self._should_trigger_signal(pae_hist)
+                            if trigger_long or trigger_short:
+                                self.contadores['pae'] += 1
 
-                                asymmetry = self.asymmetry.get(sym, 0)
+                                atr = self.atr_values.get(sym, 0)
+                                ema9_5 = self.ema9_5m.get(sym)
+                                ema26_5 = self.ema26_5m.get(sym)
+                                if (
+                                    now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
+                                    and atr > 0
+                                    and ema9_5 is not None and ema26_5 is not None
+                                ):
+                                    diff5 = abs(ema9_5 - ema26_5)
+                                    atr_factor = atr * float(DIFF_FACTOR)
 
-                                pae5_hist = self.pae_history_5m.get(sym, [])
-                                pae5_str = ", ".join(
-                                    f"{v:.6f}" for v in list(pae5_hist)[-PAE_COUNT_5M:]
-                                ) or "None"
-                                asym_threshold = (
-                                    self.atr_values_1m.get(sym, 0)
-                                    * float(ASYMMETRY_FACTOR)
-                                )
-                                last_closes = list(self.closes_history[sym])[-3:]
-                                pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
-                                closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
+                                    asymmetry = self.asymmetry.get(sym, 0)
+
+                                    pae5_hist = self.pae_history_5m.get(sym, [])
+                                    pae5_str = ", ".join(
+                                        f"{v:.6f}" for v in list(pae5_hist)[-PAE_COUNT_5M:]
+                                    ) or "None"
+                                    asym_threshold = (
+                                        self.atr_values_1m.get(sym, 0)
+                                        * float(ASYMMETRY_FACTOR)
+                                    )
+                                    last_closes = list(self.closes_history[sym])[-3:]
+                                    pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
+                                    closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
 
                                 # ---- Filtro de expansión ----
-                                exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
-                                exp_long, exp_short = self._compute_expansion(sym)
-                                expansion_val = None
-                                if trigger_long:
-                                    expansion_val = exp_long
-                                elif trigger_short:
-                                    expansion_val = exp_short
-                                elif exp_long is not None and exp_short is not None:
-                                    expansion_val = min(exp_long, exp_short)
-                                self.last_expansion[sym] = expansion_val
-
-                                exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
-                                print(
-                                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                    f"[DEBUG_micro] Closes ({MICRO_BREAK_N + 1}): {closes_str}"
-                                )
-
-                                fd_str = ", ".join(
-                                    f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
-                                )
-                                print(
-                                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                    f"[DEBUG_reader] FD1m: {fd_str} PAE1m: {pae_str} "
-                                    f"PAE5m: {pae5_str} "
-                                    f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
-                                    f"Closes: {closes_str} Diff5: {diff5:.6f} "
-                                    f"T_Diff: {atr_factor:.6f} Exp: {exp_val_str} "
-                                    f"T_Exp: {exp_limit:.6f}"
-                                )
-                                self._log_counters(sym)
-
-                                passed_diff = diff5 > atr_factor
-                                passed_asym = (
-                                    (asymmetry > asym_threshold and trigger_long)
-                                    or (asymmetry < -asym_threshold and trigger_short)
-                                )
-                                passed_pae5m = False
-                                if len(pae5_hist) >= PAE_COUNT_5M:
-                                    slice_5m = list(pae5_hist)[-PAE_COUNT_5M:]
+                                    exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
+                                    exp_long, exp_short = self._compute_expansion(sym)
+                                    expansion_val = None
                                     if trigger_long:
-                                        passed_pae5m = all(v > 0 for v in slice_5m)
+                                        expansion_val = exp_long
                                     elif trigger_short:
-                                        passed_pae5m = all(v < 0 for v in slice_5m)
+                                        expansion_val = exp_short
+                                    elif exp_long is not None and exp_short is not None:
+                                        expansion_val = min(exp_long, exp_short)
+                                    self.last_expansion[sym] = expansion_val
+
+                                    exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
+                                    print(
+                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                        f"[DEBUG_micro] Closes ({MICRO_BREAK_N + 1}): {closes_str}"
+                                    )
+
+                                    fd_str = ", ".join(
+                                        f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
+                                    )
+                                    print(
+                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                        f"[DEBUG_reader] FD1m: {fd_str} PAE1m: {pae_str} "
+                                        f"PAE5m: {pae5_str} "
+                                        f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
+                                        f"Closes: {closes_str} Diff5: {diff5:.6f} "
+                                        f"T_Diff: {atr_factor:.6f} Exp: {exp_val_str} "
+                                        f"T_Exp: {exp_limit:.6f}"
+                                    )
+                                    self._log_counters(sym)
+
+                                    passed_diff = diff5 > atr_factor
+                                    passed_asym = (
+                                        (asymmetry > asym_threshold and trigger_long)
+                                        or (asymmetry < -asym_threshold and trigger_short)
+                                    )
+                                    passed_pae5m = False
+                                    if len(pae5_hist) >= PAE_COUNT_5M:
+                                        slice_5m = list(pae5_hist)[-PAE_COUNT_5M:]
+                                        if trigger_long:
+                                            passed_pae5m = all(v > 0 for v in slice_5m)
+                                        elif trigger_short:
+                                            passed_pae5m = all(v < 0 for v in slice_5m)
 
                                 # ---- Filtro de expansión ----
-                                passed_expansion = (
-                                    expansion_val is not None and expansion_val < exp_limit
-                                )
+                                    passed_expansion = (
+                                        expansion_val is not None and expansion_val < exp_limit
+                                    )
 
                                 # ---- Ruptura de microestructura ----
-                                passed_micro = False
-                                if (
-                                    len(self.high_history.get(sym, [])) >= MICRO_BREAK_N + 1
-                                    and len(self.low_history.get(sym, [])) >= MICRO_BREAK_N + 1
-                                ):
-                                    prev_highs = list(self.high_history[sym])[-(MICRO_BREAK_N + 1):-1]
-                                    prev_lows = list(self.low_history[sym])[-(MICRO_BREAK_N + 1):-1]
-                                    if trigger_long:
-                                        passed_micro = close_price > max(prev_highs)
-                                    elif trigger_short:
-                                        passed_micro = close_price < min(prev_lows)
+                                    passed_micro = False
+                                    if (
+                                        len(self.high_history.get(sym, [])) >= MICRO_BREAK_N + 1
+                                        and len(self.low_history.get(sym, [])) >= MICRO_BREAK_N + 1
+                                    ):
+                                        prev_highs = list(self.high_history[sym])[-(MICRO_BREAK_N + 1):-1]
+                                        prev_lows = list(self.low_history[sym])[-(MICRO_BREAK_N + 1):-1]
+                                        if trigger_long:
+                                            passed_micro = close_price > max(prev_highs)
+                                        elif trigger_short:
+                                            passed_micro = close_price < min(prev_lows)
 
-                                if passed_micro:
-                                    self.contadores['micro'] += 1
+                                    if passed_micro:
+                                        self.contadores['micro'] += 1
 
-                                if passed_diff:
-                                    self.contadores['diff'] += 1
-                                if passed_asym:
-                                    self.contadores['asymmetry'] += 1
-                                if passed_pae5m:
-                                    self.contadores['pae5m'] += 1
-                                if passed_expansion:
-                                    self.contadores['expansion'] += 1
+                                    if passed_diff:
+                                        self.contadores['diff'] += 1
+                                    if passed_asym:
+                                        self.contadores['asymmetry'] += 1
+                                    if passed_pae5m:
+                                        self.contadores['pae5m'] += 1
+                                    if passed_expansion:
+                                        self.contadores['expansion'] += 1
 
-                                exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
-                                print(
-                                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                    f"[DEBUG_expansion] {sym} Exp: {exp_val_str} Lim: {exp_limit:.6f}"
-                                )
-
-                                print(
-                                    f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
-                                )
-                                print(
-                                    f"{sym} – asym ok? {passed_asym} (total asym: {self.contadores['asymmetry']})"
-                                )
-                                print(
-                                    f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
-                                )
-                                print(
-                                    f"{sym} – expansion ok? {passed_expansion} (total exp: {self.contadores['expansion']})"
-                                )
-                                print(
-                                    f"{sym} – micro ok? {passed_micro} (total micro: {self.contadores['micro']})"
-                                )
-                                self._log_counters(sym)
-
-                                if (
-                                    passed_diff
-                                    and passed_asym
-                                    and passed_pae5m
-                                    and passed_expansion
-                                    and passed_micro
-                                    and (
-                                        (trigger_long and fd_long) or (trigger_short and fd_short)
+                                    exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
+                                    print(
+                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                        f"[DEBUG_expansion] {sym} Exp: {exp_val_str} Lim: {exp_limit:.6f}"
                                     )
-                                ):
-                                    if trigger_long and ema9_5 > ema26_5:
-                                        sl = close_price - 1.5 * atr
-                                        tp = close_price + 1.5 * atr
-                                        asyncio.create_task(
-                                            place_futures_order_async(
-                                                self.client,
-                                                self,
-                                                sym,
-                                                'long',
-                                                close_price,
-                                                sl,
-                                                tp,
-                                            )
+
+                                    print(
+                                        f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
+                                    )
+                                    print(
+                                        f"{sym} – asym ok? {passed_asym} (total asym: {self.contadores['asymmetry']})"
+                                    )
+                                    print(
+                                        f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
+                                    )
+                                    print(
+                                        f"{sym} – expansion ok? {passed_expansion} (total exp: {self.contadores['expansion']})"
+                                    )
+                                    print(
+                                        f"{sym} – micro ok? {passed_micro} (total micro: {self.contadores['micro']})"
+                                    )
+                                    self._log_counters(sym)
+
+                                    if (
+                                        passed_diff
+                                        and passed_asym
+                                        and passed_pae5m
+                                        and passed_expansion
+                                        and passed_micro
+                                        and (fd_long or fd_short)
+                                        and (
+                                            (trigger_long and fd_long) or (trigger_short and fd_short)
                                         )
-                                        self.last_signal_time[sym] = now_ts
-                                    elif trigger_short and ema9_5 < ema26_5:
-                                        sl = close_price + 1.5 * atr
-                                        tp = close_price - 1.5 * atr
-                                        asyncio.create_task(
-                                            place_futures_order_async(
-                                                self.client,
-                                                self,
-                                                sym,
-                                                'short',
-                                                close_price,
-                                                sl,
-                                                tp,
+                                    ):
+                                        if trigger_long and ema9_5 > ema26_5:
+                                            sl = close_price - 1.5 * atr
+                                            tp = close_price + 1.5 * atr
+                                            asyncio.create_task(
+                                                place_futures_order_async(
+                                                    self.client,
+                                                    self,
+                                                    sym,
+                                                    'long',
+                                                    close_price,
+                                                    sl,
+                                                    tp,
+                                                )
                                             )
-                                        )
-                                        self.last_signal_time[sym] = now_ts
+                                            self.last_signal_time[sym] = now_ts
+                                        elif trigger_short and ema9_5 < ema26_5:
+                                            sl = close_price + 1.5 * atr
+                                            tp = close_price - 1.5 * atr
+                                            asyncio.create_task(
+                                                place_futures_order_async(
+                                                    self.client,
+                                                    self,
+                                                    sym,
+                                                    'short',
+                                                    close_price,
+                                                    sl,
+                                                    tp,
+                                                )
+                                            )
+                                            self.last_signal_time[sym] = now_ts
 
 
             elif f"@kline_5m" in stream:
