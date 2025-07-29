@@ -373,6 +373,9 @@ class ImbalanceBot:
         # Modo depuración para imprimir detalles de órdenes
         self.debug_order_info = False
 
+        # Últimos valores mostrados en _debug_state por símbolo
+        self._last_debug = {}
+
     def _log_counters(self, sym):
         """Imprime los contadores actuales separados por una línea."""
         c = self.contadores
@@ -431,6 +434,16 @@ class ImbalanceBot:
 
     def _debug_state(self, sym, close_price=None, open_price=None, high_val=None, low_val=None):
         """Imprime los valores actuales de los indicadores principales."""
+        last = self._last_debug.get(sym, {})
+        if close_price is None:
+            close_price = last.get('close_price')
+        if open_price is None:
+            open_price = last.get('open_price')
+        if high_val is None:
+            high_val = last.get('high_val')
+        if low_val is None:
+            low_val = last.get('low_val')
+
         pae_hist = self.pae_history.get(sym)
         if pae_hist:
             pae_str = ", ".join(f"{v:.6f}" for v in list(pae_hist)[-PAE_COUNT_1M:])
@@ -481,10 +494,10 @@ class ImbalanceBot:
             f"{expansion_val:.6f}" if expansion_val is not None else "None"
         )
 
-        body = None
-        body_limit = None
-        close_limit_long = None
-        close_limit_short = None
+        body = last.get('body')
+        body_limit = last.get('body_limit')
+        close_limit_long = last.get('close_limit_long')
+        close_limit_short = last.get('close_limit_short')
         if (
             close_price is not None
             and open_price is not None
@@ -497,6 +510,16 @@ class ImbalanceBot:
             body_limit = 0.5 * atr
             close_limit_long = high_val - 0.1 * range_val
             close_limit_short = low_val + 0.1 * range_val
+            self._last_debug[sym] = {
+                'close_price': close_price,
+                'open_price': open_price,
+                'high_val': high_val,
+                'low_val': low_val,
+                'body': body,
+                'body_limit': body_limit,
+                'close_limit_long': close_limit_long,
+                'close_limit_short': close_limit_short,
+            }
 
         body_str = f"{body:.6f}" if body is not None else "None"
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
