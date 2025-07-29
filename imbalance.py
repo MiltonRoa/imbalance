@@ -429,7 +429,7 @@ class ImbalanceBot:
         trigger_short = dec and all(v < 0 for v in d_vals)
         return trigger_long, trigger_short
 
-    def _debug_state(self, sym):
+    def _debug_state(self, sym, close_price=None, open_price=None, high_val=None, low_val=None):
         """Imprime los valores actuales de los indicadores principales."""
         pae_hist = self.pae_history.get(sym)
         if pae_hist:
@@ -481,13 +481,42 @@ class ImbalanceBot:
             f"{expansion_val:.6f}" if expansion_val is not None else "None"
         )
 
+        body = None
+        body_limit = None
+        close_limit_long = None
+        close_limit_short = None
+        if (
+            close_price is not None
+            and open_price is not None
+            and high_val is not None
+            and low_val is not None
+        ):
+            atr = self.atr_values.get(sym, 0)
+            body = abs(close_price - open_price)
+            range_val = high_val - low_val
+            body_limit = 0.5 * atr
+            close_limit_long = high_val - 0.1 * range_val
+            close_limit_short = low_val + 0.1 * range_val
+
+        body_str = f"{body:.6f}" if body is not None else "None"
+        body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
+        close_llong = (
+            f"{close_limit_long:.6f}" if close_limit_long is not None else "None"
+        )
+        close_lshort = (
+            f"{close_limit_short:.6f}" if close_limit_short is not None else "None"
+        )
+
         print(
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
             f"[DEBUG_reader] FD1m: {fd_str} PAE1m: {pae_str} "
             f"PAE5m: {pae5_str} Asym: {asym:.6f} "
             f"T_Asym: {asym_th:.6f} Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
-            f"Exp: {exp_val_str} T_Exp: {exp_limit:.6f}"
+            f"Exp: {exp_val_str} T_Exp: {exp_limit:.6f} "
+            f"Body: {body_str} T_Body: {body_lim_str} "
+            f"Close: {close_price if close_price is not None else 'None'} "
+            f"LLong: {close_llong} LShort: {close_lshort}"
         )
 
     def _calc_asymmetry(self, closes, highs, lows):
@@ -978,15 +1007,22 @@ class ImbalanceBot:
                 "[DEBUG_reader] Stream recibido:",
                 stream,
             )
-            self._debug_state(sym)
-            self._log_counters(sym)
 
             if f"@kline_1m" in stream:
                 k = data.get('k', {})
                 close_price = float(k.get('c', 0))
+                open_val    = float(k.get('o', 0))
                 high_val    = float(k.get('h', 0))
                 low_val     = float(k.get('l', 0))
                 is_closed   = k.get('x', False)
+
+                self._debug_state(
+                    sym,
+                    close_price=close_price,
+                    open_price=open_val,
+                    high_val=high_val,
+                    low_val=low_val,
+                )
 
                 required = EMA_PERIOD + PAE_COUNT_1M + 2
                 if len(self.closes_history[sym]) >= required:
@@ -1294,6 +1330,7 @@ class ImbalanceBot:
 
             elif f"@kline_5m" in stream:
                 k5 = data.get('k', {})
+                self._debug_state(sym)
                 close_5m = float(k5.get('c', 0))
                 high_5m = float(k5.get('h', 0))
                 low_5m = float(k5.get('l', 0))
@@ -1339,7 +1376,10 @@ class ImbalanceBot:
                         f"Diff5: {diff5:.6f} ATR5: {atr:.6f} "
                         f"ATRxF: {atr_factor:.6f} PAE5m: {pae5_str}"
                     )
-
+            else:
+                self._debug_state(sym)
+            
+            self._log_counters(sym)
 
 if __name__ == '__main__':
     enable_dash = os.getenv('DASHBOARD') == '1' or '--dashboard' in sys.argv
