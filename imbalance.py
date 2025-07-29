@@ -496,8 +496,6 @@ class ImbalanceBot:
 
         body = last.get('body')
         body_limit = last.get('body_limit')
-        close_limit_long = last.get('close_limit_long')
-        close_limit_short = last.get('close_limit_short')
         if (
             close_price is not None
             and open_price is not None
@@ -506,10 +504,7 @@ class ImbalanceBot:
         ):
             atr = self.atr_values.get(sym, 0)
             body = abs(close_price - open_price)
-            range_val = high_val - low_val
-            body_limit = 0.5 * atr
-            close_limit_long = high_val - 0.1 * range_val
-            close_limit_short = low_val + 0.1 * range_val
+            body_limit = 0.3 * atr
             self._last_debug[sym] = {
                 'close_price': close_price,
                 'open_price': open_price,
@@ -517,18 +512,10 @@ class ImbalanceBot:
                 'low_val': low_val,
                 'body': body,
                 'body_limit': body_limit,
-                'close_limit_long': close_limit_long,
-                'close_limit_short': close_limit_short,
             }
 
         body_str = f"{body:.6f}" if body is not None else "None"
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
-        close_llong = (
-            f"{close_limit_long:.6f}" if close_limit_long is not None else "None"
-        )
-        close_lshort = (
-            f"{close_limit_short:.6f}" if close_limit_short is not None else "None"
-        )
 
         print(
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -538,8 +525,7 @@ class ImbalanceBot:
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"Exp: {exp_val_str} T_Exp: {exp_limit:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} "
-            f"Close: {close_price if close_price is not None else 'None'} "
-            f"LLong: {close_llong} LShort: {close_lshort}"
+            f"Close: {close_price if close_price is not None else 'None'}"
         )
 
     def _calc_asymmetry(self, closes, highs, lows):
@@ -1133,16 +1119,11 @@ class ImbalanceBot:
                         atr = self.atr_values.get(sym, 0)
                         open_val = float(k.get('o', 0))
                         body = abs(close_price - open_val)
-                        range_val = high_val - low_val
-                        body_limit = 0.5 * atr
-                        close_limit_long = high_val - 0.1 * range_val
-                        close_limit_short = low_val + 0.1 * range_val
+                        body_limit = 0.3 * atr
 
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                            f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f} "
-                            f"Close: {close_price:.6f} LLong: {close_limit_long:.6f} "
-                            f"LShort: {close_limit_short:.6f}"
+                            f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}"
                         )
 
                         fd_long, fd_short = self._should_trigger_first_deriv(fd_hist)
@@ -1250,17 +1231,7 @@ class ImbalanceBot:
                                             passed_micro = close_price < min(prev_lows)
 
                                     # ---- Vela fuerte ----
-                                    passed_strong = False
-                                    if trigger_long:
-                                        passed_strong = (
-                                            body > body_limit and
-                                            close_price >= close_limit_long
-                                        )
-                                    elif trigger_short:
-                                        passed_strong = (
-                                            body > body_limit and
-                                            close_price <= close_limit_short
-                                        )
+                                    passed_strong = body > body_limit
 
                                     if passed_strong:
                                         self.contadores['strong'] += 1
