@@ -38,11 +38,13 @@ The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ t
 exceed a configurable minimum. This threshold is controlled by
 `DIFF_FACTOR` (default `0.6`).
 
-Al abrir una operación se programa un `STOP_MARKET` y un
-`TAKE_PROFIT_MARKET` calculados a `entry_price ± 1.5 × ATR` dependiendo de
-la dirección de la operación. No se utilizan trailing stops; el SL y el TP
-se fijan al entrar. Cuando la posición se cierra por cualquier motivo se
-cancelan las órdenes restantes para liberar margen.
+Al abrir una operación se programa un `STOP_MARKET` por debajo (o por
+encima) del mínimo o máximo de la vela de entrada ajustado con un 5 % del
+ATR. El riesgo se define como la distancia entre el precio de entrada y el
+SL, y el `TAKE_PROFIT_MARKET` se coloca automáticamente usando una relación
+riesgo/recompensa fija (por defecto `1.5`). No se utilizan trailing stops;
+el SL y el TP se fijan al entrar. Cuando la posición se cierra por
+cualquier motivo se cancelan las órdenes restantes para liberar margen.
 
 ## Debug Dashboard
 

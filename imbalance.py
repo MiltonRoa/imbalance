@@ -80,6 +80,12 @@ EXPANSION_FACTOR = Decimal('2')
 # Número de velas a mirar atrás para confirmar ruptura
 MICRO_BREAK_N = 2
 
+# Porcentaje del ATR utilizado como buffer para el SL
+SL_BUFFER_ATR = Decimal('0.05')
+
+# Relación riesgo/recompensa por defecto para calcular el TP
+RR_FACTOR = Decimal('1.5')
+
 # Intervalo de chequeo para monitorear las órdenes de cierre
 ORDER_CHECK_INTERVAL = 1  # Segundos
 
@@ -87,9 +93,11 @@ ORDER_CHECK_INTERVAL = 1  # Segundos
 async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y el
-    `TAKE_PROFIT_MARKET` de inmediato a `entry ± 1.5 × ATR`. No se
-    utiliza trailing stop. Cuando la posición se cierra, las órdenes
-    pendientes se cancelan. Cumple además con:
+    `TAKE_PROFIT_MARKET` utilizando el SL calculado a partir de la vela
+    de señal con un buffer del ATR y el TP definido por la relación
+    riesgo/recompensa configurada. No se utiliza trailing stop. Cuando la
+    posición se cierra, las órdenes pendientes se cancelan. Cumple además
+    con:
       • stepSize y minQty  (LOT_SIZE)
       • tickSize           (PRICE_FILTER)
       • minNotional (si existe; en caso contrario se omite)
@@ -1206,8 +1214,10 @@ class ImbalanceBot:
                                         )
                                     ):
                                         if trigger_long and ema9_5 > ema26_5:
-                                            sl = close_price - 1.5 * atr
-                                            tp = close_price + 1.5 * atr
+                                            buffer = atr * float(SL_BUFFER_ATR)
+                                            sl = low_val - buffer
+                                            risk = close_price - sl
+                                            tp = close_price + risk * float(RR_FACTOR)
                                             asyncio.create_task(
                                                 place_futures_order_async(
                                                     self.client,
@@ -1221,8 +1231,10 @@ class ImbalanceBot:
                                             )
                                             self.last_signal_time[sym] = now_ts
                                         elif trigger_short and ema9_5 < ema26_5:
-                                            sl = close_price + 1.5 * atr
-                                            tp = close_price - 1.5 * atr
+                                            buffer = atr * float(SL_BUFFER_ATR)
+                                            sl = high_val + buffer
+                                            risk = sl - close_price
+                                            tp = close_price - risk * float(RR_FACTOR)
                                             asyncio.create_task(
                                                 place_futures_order_async(
                                                     self.client,
