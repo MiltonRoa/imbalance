@@ -65,6 +65,9 @@ ASYMMETRY_FACTOR = Decimal('0.3')
 PAE_COUNT_1M     = 3
 PAE_COUNT_5M     = 2
 
+# Cantidad de valores de la primera derivada a considerar
+FIRST_DERIV_COUNT_1M = 3
+
 # Número de velas consecutivas para el filtro direccional
 # (se usaba para el filtro direccional, pero se eliminó)
 
@@ -326,6 +329,7 @@ class ImbalanceBot:
         # Historial de EMA9 para el cálculo del PAE de 1m
         self.ema_history       = {}
         self.pae_history       = {}
+        self.first_deriv_history = {}
         # Historial de diferencia y PAE para velas de 5 minutos
         self.diff_history_5m   = {}
         self.pae_5m            = {}
@@ -350,6 +354,7 @@ class ImbalanceBot:
         self.contadores = {
             'diff': 0,
             'asymmetry': 0,
+            'pae1': 0,
             'pae': 0,
             'pae5m': 0,
             'expansion': 0,
@@ -365,7 +370,7 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores | Diff: {c['diff']} | "
-            f"Asym: {c['asymmetry']} | PAE: {c['pae']} | "
+            f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | PAE2: {c['pae']} | "
             f"PAE5m: {c['pae5m']} | Exp: {c['expansion']} | "
             f"Micro: {c['micro']}"
         )
@@ -402,6 +407,19 @@ class ImbalanceBot:
         trigger_short = decreasing and all(v < 0 for v in pae_vals)
         return trigger_long, trigger_short
 
+    def _should_trigger_first_deriv(self, d1_hist):
+        """Devuelve True para long o short si la primera derivada cumple el patrón."""
+        d_vals = list(d1_hist)[-FIRST_DERIV_COUNT_1M:]
+        if len(d_vals) < FIRST_DERIV_COUNT_1M:
+            return False, False
+
+        inc = all(d_vals[i] < d_vals[i + 1] for i in range(len(d_vals) - 1))
+        dec = all(d_vals[i] > d_vals[i + 1] for i in range(len(d_vals) - 1))
+
+        trigger_long = inc and all(v > 0 for v in d_vals)
+        trigger_short = dec and all(v < 0 for v in d_vals)
+        return trigger_long, trigger_short
+
     def _debug_state(self, sym):
         """Imprime los valores actuales de los indicadores principales."""
         pae_hist = self.pae_history.get(sym)
@@ -409,6 +427,11 @@ class ImbalanceBot:
             pae_str = ", ".join(f"{v:.6f}" for v in list(pae_hist)[-PAE_COUNT_1M:])
         else:
             pae_str = "None"
+        fd_hist = self.first_deriv_history.get(sym)
+        if fd_hist:
+            fd_str = ", ".join(f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:])
+        else:
+            fd_str = "None"
         pae5_hist = self.pae_history_5m.get(sym)
         if pae5_hist:
             pae5_str = ", ".join(f"{v:.6f}" for v in list(pae5_hist)[-PAE_COUNT_5M:])
@@ -451,7 +474,7 @@ class ImbalanceBot:
 
         print(
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-            f"[DEBUG_reader] PAE1m: {pae_str} "
+            f"[DEBUG_reader] FD1m: {fd_str} PAE1m: {pae_str} "
             f"PAE5m: {pae5_str} Asym: {asym:.6f} "
             f"T_Asym: {asym_th:.6f} Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
@@ -666,6 +689,7 @@ class ImbalanceBot:
         self.contadores = {
             'diff': 0,
             'asymmetry': 0,
+            'pae1': 0,
             'pae': 0,
             'pae5m': 0,
             'expansion': 0,
@@ -785,6 +809,7 @@ class ImbalanceBot:
         self.diff_history_5m = {s: self.diff_history_5m.get(s, deque(maxlen=PAE_COUNT_5M + 2)) for s in self.symbols}
         self.pae_5m = {s: self.pae_5m.get(s) for s in self.symbols}
         self.pae_history_5m = {s: self.pae_history_5m.get(s, deque(maxlen=PAE_COUNT_5M)) for s in self.symbols}
+        self.first_deriv_history = {s: self.first_deriv_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M)) for s in self.symbols}
 
         # 4) Inicializar estructuras por símbolo
         for s in self.symbols:
@@ -861,10 +886,16 @@ class ImbalanceBot:
                         pae_val = ema_hist[i] - 2 * ema_hist[i-1] + ema_hist[i-2]
                         pae_hist.append(pae_val)
 
+                # Calcular primera derivada a partir del historial de EMA9
+                fd_hist = deque(maxlen=FIRST_DERIV_COUNT_1M)
+                for i in range(1, len(ema_hist)):
+                    fd_hist.append(ema_hist[i] - ema_hist[i-1])
+
                 self.ema9[s] = ema9_tmp
                 self.ema26[s] = ema26_tmp
                 self.ema_history[s] = ema_hist
                 self.pae_history[s]  = pae_hist
+                self.first_deriv_history[s] = fd_hist
 
 
 
@@ -976,11 +1007,19 @@ class ImbalanceBot:
 
                         ema_hist = self.ema_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M + 2))
                         pae_hist = self.pae_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M))
+                        fd_hist = self.first_deriv_history.setdefault(sym, deque(maxlen=FIRST_DERIV_COUNT_1M))
                         ema_hist.append(ema9_tmp)
+                        if len(ema_hist) >= 2:
+                            fd_val = ema_hist[-1] - ema_hist[-2]
+                            fd_hist.append(fd_val)
                         pae_val = None
                         if len(ema_hist) >= PAE_COUNT_1M + 2:
                             pae_val = ema_hist[-1] - 2 * ema_hist[-2] + ema_hist[-3]
                             pae_hist.append(pae_val)
+                        print(
+                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                            f"[DEBUG_PAE] {sym} FD: " + ", ".join(f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:])
+                        )
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                             f"[DEBUG_PAE] {sym} PAEs: " + ", ".join(f"{v:.6f}" for v in list(pae_hist)[-PAE_COUNT_1M:])
@@ -1024,8 +1063,11 @@ class ImbalanceBot:
                         )
 
                         trigger_long, trigger_short = self._should_trigger_signal(pae_hist)
+                        fd_long, fd_short = self._should_trigger_first_deriv(fd_hist)
                         pae_vals = list(pae_hist)[-PAE_COUNT_1M:]
 
+                        if fd_long or fd_short:
+                            self.contadores['pae1'] += 1
                         if trigger_long or trigger_short:
                             self.contadores['pae'] += 1
 
@@ -1072,9 +1114,12 @@ class ImbalanceBot:
                                     f"[DEBUG_micro] Closes ({MICRO_BREAK_N + 1}): {closes_str}"
                                 )
 
+                                fd_str = ", ".join(
+                                    f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
+                                )
                                 print(
                                     datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                    f"[DEBUG_reader] PAE1m: {pae_str} "
+                                    f"[DEBUG_reader] FD1m: {fd_str} PAE1m: {pae_str} "
                                     f"PAE5m: {pae5_str} "
                                     f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
                                     f"Closes: {closes_str} Diff5: {diff5:.6f} "
@@ -1155,6 +1200,9 @@ class ImbalanceBot:
                                     and passed_pae5m
                                     and passed_expansion
                                     and passed_micro
+                                    and (
+                                        (trigger_long and fd_long) or (trigger_short and fd_short)
+                                    )
                                 ):
                                     if trigger_long and ema9_5 > ema26_5:
                                         sl = close_price - 1.5 * atr
