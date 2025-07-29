@@ -330,8 +330,8 @@ class ImbalanceBot:
         self.ema_history       = {}
         self.pae_history       = {}
         self.first_deriv_history = {}
-        # Historial de diferencia y PAE para velas de 5 minutos
-        self.diff_history_5m   = {}
+        # Historial de EMA9 y PAE para velas de 5 minutos
+        self.ema_history_5m    = {}
         self.pae_5m            = {}
         self.pae_history_5m    = {}
 
@@ -757,39 +757,38 @@ class ImbalanceBot:
             tr_history_tmp[sym] = deque(trs[-ATR_PERIOD:], maxlen=ATR_PERIOD)
             prev_close_tmp[sym] = close_price
 
-            # Calcular EMAs de 5 minutos
+            # Calcular EMAs de 5 minutos y PAE basado en EMA9
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
-            diff_hist5 = deque(maxlen=PAE_COUNT_5M + 2)
+            ema26_tmp = None
+            ema_hist5 = deque(maxlen=PAE_COUNT_5M + 2)
             pae_hist5 = deque(maxlen=PAE_COUNT_5M)
             pae5_val = None
             if len(closes5) >= 9:
                 ema9_tmp = sum(closes5[:9]) / 9
+                ema_hist5.append(ema9_tmp)
+                start_idx = 9
                 if len(closes5) >= 26:
                     for price in closes5[9:26]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                        ema_hist5.append(ema9_tmp)
                     ema26_tmp = sum(closes5[:26]) / 26
-                    for price in closes5[26:]:
-                        ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                    start_idx = 26
+                for price in closes5[start_idx:]:
+                    ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                    ema_hist5.append(ema9_tmp)
+                    if ema26_tmp is not None:
                         ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
-                    ema9_5m = ema9_tmp
-                    ema26_5m = ema26_tmp
-                else:
-                    for price in closes5[9:]:
-                        ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
-                    ema9_5m = ema9_tmp
+                ema9_5m = ema9_tmp
+                ema26_5m = ema26_tmp
+                for i in range(2, len(ema_hist5)):
+                    pae_val = ema_hist5[i] - 2 * ema_hist5[i-1] + ema_hist5[i-2]
+                    pae_hist5.append(pae_val)
+                pae5_val = pae_hist5[-1] if pae_hist5 else None
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
-
-            ranges5 = [float(c[2]) - float(c[3]) for c in klines]
-            for r in ranges5[-(PAE_COUNT_5M + 2):]:
-                diff_hist5.append(r)
-            for i in range(PAE_COUNT_5M + 1, len(ranges5)):
-                pae_val = ranges5[i] - 2 * ranges5[i-1] + ranges5[i-2]
-                pae_hist5.append(pae_val)
-            pae5_val = pae_hist5[-1] if pae_hist5 else None
-            self.diff_history_5m[sym] = diff_hist5
+            self.ema_history_5m[sym] = ema_hist5
             self.pae_5m[sym] = pae5_val
             self.pae_history_5m[sym] = pae_hist5
 
@@ -806,7 +805,7 @@ class ImbalanceBot:
         # Guardar historial de TR y último cierre de 5m solo para los símbolos seleccionados
         self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
-        self.diff_history_5m = {s: self.diff_history_5m.get(s, deque(maxlen=PAE_COUNT_5M + 2)) for s in self.symbols}
+        self.ema_history_5m = {s: self.ema_history_5m.get(s, deque(maxlen=PAE_COUNT_5M + 2)) for s in self.symbols}
         self.pae_5m = {s: self.pae_5m.get(s) for s in self.symbols}
         self.pae_history_5m = {s: self.pae_history_5m.get(s, deque(maxlen=PAE_COUNT_5M)) for s in self.symbols}
         self.first_deriv_history = {s: self.first_deriv_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M)) for s in self.symbols}
@@ -1250,11 +1249,11 @@ class ImbalanceBot:
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
 
-                    diff_hist5 = self.diff_history_5m.setdefault(sym, deque(maxlen=PAE_COUNT_5M + 2))
-                    diff_hist5.append(high_5m - low_5m)
+                    ema_hist5 = self.ema_history_5m.setdefault(sym, deque(maxlen=PAE_COUNT_5M + 2))
+                    ema_hist5.append(ema9_new)
                     pae_hist5 = self.pae_history_5m.setdefault(sym, deque(maxlen=PAE_COUNT_5M))
-                    if len(diff_hist5) >= PAE_COUNT_5M + 2:
-                        pae_val = diff_hist5[-1] - 2 * diff_hist5[-2] + diff_hist5[-3]
+                    if len(ema_hist5) >= PAE_COUNT_5M + 2:
+                        pae_val = ema_hist5[-1] - 2 * ema_hist5[-2] + ema_hist5[-3]
                         self.pae_5m[sym] = pae_val
                         pae_hist5.append(pae_val)
                     else:
