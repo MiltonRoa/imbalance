@@ -63,6 +63,8 @@ class GatedConditionTests(unittest.TestCase):
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
         bot.asymmetry[sym] = 1.0
+        bot.volume_history[sym] = deque([1.0]*20, maxlen=20)
+        bot.last_volume[sym] = 1.2
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -74,7 +76,7 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_counters_skip_when_fd_fails(self):
         bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'x': True}}})
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(False, False)))
@@ -94,10 +96,11 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 0)
         self.assertEqual(c['expansion'], 0)
         self.assertEqual(c['strong'], 0)
+        self.assertEqual(c['volume'], 0)
 
     def test_counters_increment_when_fd_passes(self):
         bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'x': True}}})
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
@@ -117,10 +120,11 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 1)
         self.assertEqual(c['expansion'], 1)
         self.assertEqual(c['strong'], 1)
+        self.assertEqual(c['volume'], 1)
 
     def test_long_fails_when_body_below_threshold(self):
         bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.3', 'h': '1.3', 'l': '0.5', 'x': True}}})
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.3', 'h': '1.3', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
@@ -137,7 +141,7 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_long_fails_when_body_negative(self):
         bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '0.5', 'h': '1.1', 'l': '0.4', 'x': True}}})
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '0.5', 'h': '1.1', 'l': '0.4', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
