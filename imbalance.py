@@ -77,6 +77,9 @@ EXPANSION_N      = 3
 # Factor multiplicador del ATR(1m) para validar la expansión
 EXPANSION_FACTOR = Decimal('2')
 
+# Factor multiplicador para validar el volumen respecto al promedio
+VOLUME_FACTOR = Decimal('1.2')
+
 
 # Porcentaje del ATR utilizado como buffer para el SL
 SL_BUFFER_ATR = Decimal('0.05')
@@ -316,6 +319,8 @@ class ImbalanceBot:
         self.high_history       = {}
         self.low_history        = {}
         self.asymmetry          = {}
+        self.volume_history     = {}
+        self.last_volume        = {}
 
         # EMAs para las señales por cruce
         self.ema9               = {}
@@ -365,6 +370,7 @@ class ImbalanceBot:
             'pae5m': 0,
             'expansion': 0,
             'strong': 0,
+            'volume': 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -381,7 +387,7 @@ class ImbalanceBot:
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | PAE2: {c['pae']} | "
             f"PAE5m: {c['pae5m']} | Exp: {c['expansion']} | "
-            f"Strong: {c['strong']}"
+            f"Strong: {c['strong']} | Vol: {c['volume']}"
         )
         print("-" * 40)
 
@@ -486,6 +492,13 @@ class ImbalanceBot:
         diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
         atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
 
+        vol_hist = self.volume_history.get(sym, [])
+        avg_vol = sum(vol_hist) / len(vol_hist) if vol_hist else 0
+        vol_limit = avg_vol * float(VOLUME_FACTOR)
+        last_vol = self.last_volume.get(sym)
+        vol_str = f"{last_vol:.6f}" if last_vol is not None else "None"
+        vol_lim_str = f"{vol_limit:.6f}"
+
         # ---- Expansión actual ----
         if pae_hist:
             trigger_long, trigger_short = self._should_trigger_signal(pae_hist)
@@ -537,7 +550,8 @@ class ImbalanceBot:
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"Exp: {exp_val_str} T_Exp: {exp_limit:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} "
-            f"Close: {close_price if close_price is not None else 'None'}"
+            f"Close: {close_price if close_price is not None else 'None'} "
+            f"Vol: {vol_str} T_Vol: {vol_lim_str}"
         )
 
     def _calc_asymmetry(self, closes, highs, lows):
@@ -753,6 +767,7 @@ class ImbalanceBot:
             'pae5m': 0,
             'expansion': 0,
             'strong': 0,
+            'volume': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -792,6 +807,8 @@ class ImbalanceBot:
         tr_history_1m_tmp = {}
         prev_close_1m_tmp = {}
         atr_1m_tmp = {}
+        volume_history_tmp = {}
+        last_volume_tmp = {}
         for sym in usdt_tickers:
             klines = await self.client.futures_klines(
                 symbol=sym, interval='5m', limit=30
@@ -875,6 +892,8 @@ class ImbalanceBot:
             self.closes_history[s]   = deque(maxlen=INIT_CANDLES)
             self.high_history[s]     = deque(maxlen=INIT_CANDLES)
             self.low_history[s]      = deque(maxlen=INIT_CANDLES)
+            self.volume_history[s]   = deque(maxlen=20)
+            self.last_volume[s]      = None
             self.ema9[s]            = None
             self.ema26[s]           = None
             self.last_candle_high[s]= None
@@ -888,13 +907,16 @@ class ImbalanceBot:
                 )
                 trs_1m = []
                 prev_close1m = None
+                vols_1m = []
                 for candle in klines:
                     high_v  = float(candle[2])
                     low_v   = float(candle[3])
                     close_v = float(candle[4])
+                    vol_v   = float(candle[5])
                     self.closes_history[s].append(close_v)
                     self.high_history[s].append(high_v)
                     self.low_history[s].append(low_v)
+                    vols_1m.append(vol_v)
                     if prev_close1m is not None:
                         tr = max(high_v - low_v,
                                  abs(high_v - prev_close1m),
@@ -908,6 +930,7 @@ class ImbalanceBot:
                     last = klines[-1]
                     self.last_candle_high[s] = float(last[2])
                     self.last_candle_low[s]  = float(last[3])
+                    last_volume_tmp[s] = float(last[5])
 
                 hist1m = deque(trs_1m[-ATR_PERIOD:], maxlen=ATR_PERIOD)
                 tr_history_1m_tmp[s] = hist1m
@@ -954,6 +977,7 @@ class ImbalanceBot:
                 self.ema_history[s] = ema_hist
                 self.pae_history[s]  = pae_hist
                 self.first_deriv_history[s] = fd_hist
+                volume_history_tmp[s] = deque(vols_1m[-20:], maxlen=20)
 
 
 
@@ -967,6 +991,8 @@ class ImbalanceBot:
         self.tr_history_1m = {s: tr_history_1m_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_1m = {s: prev_close_1m_tmp.get(s) for s in self.symbols}
         self.atr_values_1m = {s: atr_1m_tmp.get(s, 0.0) for s in self.symbols}
+        self.volume_history = {s: volume_history_tmp.get(s, deque(maxlen=20)) for s in self.symbols}
+        self.last_volume = {s: last_volume_tmp.get(s) for s in self.symbols}
 
         # Calcular asimetría inicial para cada símbolo
         self.asymmetry = {}
@@ -1034,6 +1060,7 @@ class ImbalanceBot:
                 open_val    = float(k.get('o', 0))
                 high_val    = float(k.get('h', 0))
                 low_val     = float(k.get('l', 0))
+                volume      = float(k.get('v', 0))
                 is_closed   = k.get('x', False)
 
                 self._debug_state(
@@ -1243,6 +1270,20 @@ class ImbalanceBot:
                                     if passed_expansion:
                                         self.contadores['expansion'] += 1
 
+                                    # ---- Filtro de volumen ----
+                                    avg_vol_prev = sum(self.volume_history.get(sym, [])) / len(self.volume_history.get(sym, [])) if self.volume_history.get(sym) else 0
+                                    passed_volume = volume >= avg_vol_prev * float(VOLUME_FACTOR)
+                                    if passed_volume:
+                                        self.contadores['volume'] += 1
+
+                                    print(
+                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                        f"[DEBUG_volume] {sym} Vol: {volume:.6f} Lim: {(avg_vol_prev * float(VOLUME_FACTOR)):.6f}"
+                                    )
+
+                                    self.volume_history[sym].append(volume)
+                                    self.last_volume[sym] = volume
+
                                     exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
                                     print(
                                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -1264,6 +1305,9 @@ class ImbalanceBot:
                                     print(
                                         f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
                                     )
+                                    print(
+                                        f"{sym} – volume ok? {passed_volume} (total vol: {self.contadores['volume']})"
+                                    )
                                     self._log_counters(sym)
 
                                     if (
@@ -1272,6 +1316,7 @@ class ImbalanceBot:
                                         and passed_pae5m
                                         and passed_expansion
                                         and passed_strong
+                                        and passed_volume
                                         and (fd_long or fd_short)
                                         and (
                                             (trigger_long and fd_long) or (trigger_short and fd_short)
@@ -1321,7 +1366,6 @@ class ImbalanceBot:
                                                 )
                                             )
                                             self.last_signal_time[sym] = now_ts
-
 
             elif f"@kline_5m" in stream:
                 k5 = data.get('k', {})
