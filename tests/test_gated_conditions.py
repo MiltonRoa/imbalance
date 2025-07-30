@@ -26,7 +26,6 @@ from imbalance import (
     PAE_COUNT_5M,
     FIRST_DERIV_COUNT_1M,
     ATR_PERIOD,
-    MICRO_BREAK_N,
 )
 
 class DummyWS:
@@ -50,8 +49,8 @@ class GatedConditionTests(unittest.TestCase):
         req = EMA_PERIOD + PAE_COUNT_1M + 2
         bot.symbols = [sym]
         bot.closes_history[sym] = deque([1.0]*req, maxlen=INIT_CANDLES)
-        bot.high_history[sym] = deque([1.0]*(MICRO_BREAK_N+2), maxlen=INIT_CANDLES)
-        bot.low_history[sym] = deque([0.5]*(MICRO_BREAK_N+2), maxlen=INIT_CANDLES)
+        bot.high_history[sym] = deque([1.0]*3, maxlen=INIT_CANDLES)
+        bot.low_history[sym] = deque([0.5]*3, maxlen=INIT_CANDLES)
         bot.pae_history[sym] = deque([0.1]*PAE_COUNT_1M, maxlen=PAE_COUNT_1M)
         bot.pae_history_5m[sym] = deque([0.1]*PAE_COUNT_5M, maxlen=PAE_COUNT_5M)
         bot.first_deriv_history[sym] = deque([0.1]*FIRST_DERIV_COUNT_1M, maxlen=FIRST_DERIV_COUNT_1M)
@@ -94,7 +93,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['diff'], 0)
         self.assertEqual(c['pae5m'], 0)
         self.assertEqual(c['expansion'], 0)
-        self.assertEqual(c['micro'], 0)
         self.assertEqual(c['strong'], 0)
 
     def test_counters_increment_when_fd_passes(self):
@@ -118,7 +116,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['diff'], 1)
         self.assertEqual(c['pae5m'], 1)
         self.assertEqual(c['expansion'], 1)
-        self.assertEqual(c['micro'], 1)
         self.assertEqual(c['strong'], 1)
 
 if __name__ == '__main__':
