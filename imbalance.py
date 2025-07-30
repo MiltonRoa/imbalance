@@ -514,9 +514,9 @@ class ImbalanceBot:
             and high_val is not None
             and low_val is not None
         ):
-            atr = self.atr_values.get(sym, 0)
-            body = abs(close_price - open_price)
-            body_limit = 0.3 * atr
+            atr = self.atr_values_1m.get(sym, 0)
+            body = close_price - open_price
+            body_limit = 0.4 * atr
             self._last_debug[sym] = {
                 'close_price': close_price,
                 'open_price': open_price,
@@ -1127,10 +1127,10 @@ class ImbalanceBot:
                           f"{exp_val:.6f}" if exp_val is not None else "None",
                           )
 
-                        atr = self.atr_values.get(sym, 0)
+                        atr = self.atr_values_1m.get(sym, 0)
                         open_val = float(k.get('o', 0))
-                        body = abs(close_price - open_val)
-                        body_limit = 0.3 * atr
+                        body = close_price - open_val
+                        body_limit = 0.4 * atr
 
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -1224,7 +1224,12 @@ class ImbalanceBot:
                                     )
 
                                 # ---- Vela fuerte ----
-                                    passed_strong = body > body_limit
+                                    if trigger_long:
+                                        passed_strong = body > 0 and abs(body) > body_limit
+                                    elif trigger_short:
+                                        passed_strong = body < 0 and abs(body) > body_limit
+                                    else:
+                                        passed_strong = abs(body) > body_limit
 
                                     if passed_strong:
                                         self.contadores['strong'] += 1
