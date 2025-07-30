@@ -336,7 +336,7 @@ class ImbalanceBot:
         self.ema_history       = {}
         self.pae_history       = {}
         self.first_deriv_history = {}
-        # Historial de EMA9 y PAE para velas de 5 minutos
+        # Historial de EMA9 y PAE (1ᵐ derivada) para velas de 5 minutos
         self.ema_history_5m    = {}
         self.pae_5m            = {}
         self.pae_history_5m    = {}
@@ -428,6 +428,21 @@ class ImbalanceBot:
         trigger_long = inc and all(v > 0 for v in d_vals)
         trigger_short = dec and all(v < 0 for v in d_vals)
         return trigger_long, trigger_short
+
+    def _passes_pae5m_filter(self, pae_hist, trigger_long, trigger_short):
+        """Valida el filtro de PAE en 5m usando la primera derivada."""
+        vals = list(pae_hist)[-PAE_COUNT_5M:]
+        if len(vals) < PAE_COUNT_5M:
+            return False
+
+        inc = all(vals[i] < vals[i + 1] for i in range(len(vals) - 1))
+        dec = all(vals[i] > vals[i + 1] for i in range(len(vals) - 1))
+
+        if trigger_long:
+            return inc and all(v > 0 for v in vals)
+        elif trigger_short:
+            return dec and all(v < 0 for v in vals)
+        return False
 
     def _debug_state(self, sym, close_price=None, open_price=None, high_val=None, low_val=None):
         """Imprime los valores actuales de los indicadores principales."""
@@ -801,12 +816,12 @@ class ImbalanceBot:
             tr_history_tmp[sym] = deque(trs[-ATR_PERIOD:], maxlen=ATR_PERIOD)
             prev_close_tmp[sym] = close_price
 
-            # Calcular EMAs de 5 minutos y PAE basado en EMA9
+            # Calcular EMAs de 5 minutos y PAE (1ᵐ derivada) basado en EMA9
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
             ema26_tmp = None
-            ema_hist5 = deque(maxlen=PAE_COUNT_5M + 2)
+            ema_hist5 = deque(maxlen=PAE_COUNT_5M + 1)
             pae_hist5 = deque(maxlen=PAE_COUNT_5M)
             pae5_val = None
             if len(closes5) >= 9:
@@ -826,8 +841,8 @@ class ImbalanceBot:
                         ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
                 ema9_5m = ema9_tmp
                 ema26_5m = ema26_tmp
-                for i in range(2, len(ema_hist5)):
-                    pae_val = ema_hist5[i] - 2 * ema_hist5[i-1] + ema_hist5[i-2]
+                for i in range(1, len(ema_hist5)):
+                    pae_val = ema_hist5[i] - ema_hist5[i-1]
                     pae_hist5.append(pae_val)
                 pae5_val = pae_hist5[-1] if pae_hist5 else None
             self.ema9_5m[sym] = ema9_5m
@@ -849,7 +864,7 @@ class ImbalanceBot:
         # Guardar historial de TR y último cierre de 5m solo para los símbolos seleccionados
         self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
-        self.ema_history_5m = {s: self.ema_history_5m.get(s, deque(maxlen=PAE_COUNT_5M + 2)) for s in self.symbols}
+        self.ema_history_5m = {s: self.ema_history_5m.get(s, deque(maxlen=PAE_COUNT_5M + 1)) for s in self.symbols}
         self.pae_5m = {s: self.pae_5m.get(s) for s in self.symbols}
         self.pae_history_5m = {s: self.pae_history_5m.get(s, deque(maxlen=PAE_COUNT_5M)) for s in self.symbols}
         self.first_deriv_history = {s: self.first_deriv_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M)) for s in self.symbols}
@@ -1198,12 +1213,10 @@ class ImbalanceBot:
                                         or (asymmetry < -asym_threshold and trigger_short)
                                     )
                                     passed_pae5m = False
-                                    if len(pae5_hist) >= PAE_COUNT_5M:
-                                        slice_5m = list(pae5_hist)[-PAE_COUNT_5M:]
-                                        if trigger_long:
-                                            passed_pae5m = all(v > 0 for v in slice_5m)
-                                        elif trigger_short:
-                                            passed_pae5m = all(v < 0 for v in slice_5m)
+                                    if pae5_hist:
+                                        passed_pae5m = self._passes_pae5m_filter(
+                                            pae5_hist, trigger_long, trigger_short
+                                        )
 
                                 # ---- Filtro de expansión ----
                                     passed_expansion = (
@@ -1320,11 +1333,11 @@ class ImbalanceBot:
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
 
-                    ema_hist5 = self.ema_history_5m.setdefault(sym, deque(maxlen=PAE_COUNT_5M + 2))
+                    ema_hist5 = self.ema_history_5m.setdefault(sym, deque(maxlen=PAE_COUNT_5M + 1))
                     ema_hist5.append(ema9_new)
                     pae_hist5 = self.pae_history_5m.setdefault(sym, deque(maxlen=PAE_COUNT_5M))
-                    if len(ema_hist5) >= PAE_COUNT_5M + 2:
-                        pae_val = ema_hist5[-1] - 2 * ema_hist5[-2] + ema_hist5[-3]
+                    if len(ema_hist5) >= 2:
+                        pae_val = ema_hist5[-1] - ema_hist5[-2]
                         self.pae_5m[sym] = pae_val
                         pae_hist5.append(pae_val)
                     else:

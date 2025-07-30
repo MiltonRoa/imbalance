@@ -52,7 +52,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.high_history[sym] = deque([1.0]*3, maxlen=INIT_CANDLES)
         bot.low_history[sym] = deque([0.5]*3, maxlen=INIT_CANDLES)
         bot.pae_history[sym] = deque([0.1]*PAE_COUNT_1M, maxlen=PAE_COUNT_1M)
-        bot.pae_history_5m[sym] = deque([0.1]*PAE_COUNT_5M, maxlen=PAE_COUNT_5M)
+        bot.pae_history_5m[sym] = deque([0.1, 0.2], maxlen=PAE_COUNT_5M)
         bot.first_deriv_history[sym] = deque([0.1]*FIRST_DERIV_COUNT_1M, maxlen=FIRST_DERIV_COUNT_1M)
         bot.ema9_5m[sym] = 2.0
         bot.ema26_5m[sym] = 1.0
