@@ -1261,7 +1261,12 @@ class ImbalanceBot:
                                     ):
                                         if trigger_long and ema9_5 > ema26_5:
                                             buffer = atr * float(SL_BUFFER_ATR)
-                                            sl = low_val - buffer
+                                            lows = self.low_history.get(sym, [])
+                                            if len(lows) >= 2:
+                                                low_level = min(lows[-1], lows[-2])
+                                            else:
+                                                low_level = low_val
+                                            sl = low_level - buffer
                                             risk = close_price - sl
                                             tp = close_price + risk * float(RR_FACTOR)
                                             asyncio.create_task(
@@ -1278,7 +1283,12 @@ class ImbalanceBot:
                                             self.last_signal_time[sym] = now_ts
                                         elif trigger_short and ema9_5 < ema26_5:
                                             buffer = atr * float(SL_BUFFER_ATR)
-                                            sl = high_val + buffer
+                                            highs = self.high_history.get(sym, [])
+                                            if len(highs) >= 2:
+                                                high_level = max(highs[-1], highs[-2])
+                                            else:
+                                                high_level = high_val
+                                            sl = high_level + buffer
                                             risk = sl - close_price
                                             tp = close_price - risk * float(RR_FACTOR)
                                             asyncio.create_task(
