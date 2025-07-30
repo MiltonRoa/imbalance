@@ -58,7 +58,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema26_5m[sym] = 1.0
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
-        bot.tr_history_1m[sym] = deque([0.5]*ATR_PERIOD, maxlen=ATR_PERIOD)
+        bot.tr_history_1m[sym] = deque([1.0]*ATR_PERIOD, maxlen=ATR_PERIOD)
         bot.tr_history_5m[sym] = deque([0.5]*ATR_PERIOD, maxlen=ATR_PERIOD)
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
@@ -117,6 +117,40 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 1)
         self.assertEqual(c['expansion'], 1)
         self.assertEqual(c['strong'], 1)
+
+    def test_long_fails_when_body_below_threshold(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.3', 'h': '1.3', 'l': '0.5', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
+        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_signal', return_value=(True, False)))
+        patches.enter_context(unittest.mock.patch.object(bot, '_compute_expansion', return_value=(0.1, 0.1)))
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
+        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
+        def noop(*a, **k):
+            pass
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
+        self._run_reader(bot, ws, patches)
+        self.assertEqual(bot.contadores['strong'], 0)
+
+    def test_long_fails_when_body_negative(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '0.5', 'h': '1.1', 'l': '0.4', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
+        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_signal', return_value=(True, False)))
+        patches.enter_context(unittest.mock.patch.object(bot, '_compute_expansion', return_value=(0.1, 0.1)))
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
+        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
+        def noop(*a, **k):
+            pass
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
+        self._run_reader(bot, ws, patches)
+        self.assertEqual(bot.contadores['strong'], 0)
 
 if __name__ == '__main__':
     unittest.main()
