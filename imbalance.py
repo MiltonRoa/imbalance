@@ -77,8 +77,6 @@ EXPANSION_N      = 3
 # Factor multiplicador del ATR(1m) para validar la expansión
 EXPANSION_FACTOR = Decimal('2')
 
-# Número de velas a mirar atrás para confirmar ruptura
-MICRO_BREAK_N = 2
 
 # Porcentaje del ATR utilizado como buffer para el SL
 SL_BUFFER_ATR = Decimal('0.05')
@@ -366,7 +364,6 @@ class ImbalanceBot:
             'pae': 0,
             'pae5m': 0,
             'expansion': 0,
-            'micro': 0,
             'strong': 0,
         }
 
@@ -384,7 +381,7 @@ class ImbalanceBot:
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | PAE2: {c['pae']} | "
             f"PAE5m: {c['pae5m']} | Exp: {c['expansion']} | "
-            f"Micro: {c['micro']} | Strong: {c['strong']}"
+            f"Strong: {c['strong']}"
         )
         print("-" * 40)
 
@@ -740,7 +737,6 @@ class ImbalanceBot:
             'pae': 0,
             'pae5m': 0,
             'expansion': 0,
-            'micro': 0,
             'strong': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
@@ -1179,10 +1175,7 @@ class ImbalanceBot:
                                     self.last_expansion[sym] = expansion_val
 
                                     exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
-                                    print(
-                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                        f"[DEBUG_micro] Closes ({MICRO_BREAK_N + 1}): {closes_str}"
-                                    )
+
 
                                     fd_str = ", ".join(
                                         f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
@@ -1217,27 +1210,11 @@ class ImbalanceBot:
                                         expansion_val is not None and expansion_val < exp_limit
                                     )
 
-                                # ---- Ruptura de microestructura ----
-                                    passed_micro = False
-                                    if (
-                                        len(self.high_history.get(sym, [])) >= MICRO_BREAK_N + 1
-                                        and len(self.low_history.get(sym, [])) >= MICRO_BREAK_N + 1
-                                    ):
-                                        prev_highs = list(self.high_history[sym])[-(MICRO_BREAK_N + 1):-1]
-                                        prev_lows = list(self.low_history[sym])[-(MICRO_BREAK_N + 1):-1]
-                                        if trigger_long:
-                                            passed_micro = close_price > max(prev_highs)
-                                        elif trigger_short:
-                                            passed_micro = close_price < min(prev_lows)
-
-                                    # ---- Vela fuerte ----
+                                # ---- Vela fuerte ----
                                     passed_strong = body > body_limit
 
                                     if passed_strong:
                                         self.contadores['strong'] += 1
-
-                                    if passed_micro:
-                                        self.contadores['micro'] += 1
 
                                     if passed_diff:
                                         self.contadores['diff'] += 1
@@ -1267,9 +1244,6 @@ class ImbalanceBot:
                                         f"{sym} – expansion ok? {passed_expansion} (total exp: {self.contadores['expansion']})"
                                     )
                                     print(
-                                        f"{sym} – micro ok? {passed_micro} (total micro: {self.contadores['micro']})"
-                                    )
-                                    print(
                                         f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
                                     )
                                     self._log_counters(sym)
@@ -1279,7 +1253,6 @@ class ImbalanceBot:
                                         and passed_asym
                                         and passed_pae5m
                                         and passed_expansion
-                                        and passed_micro
                                         and passed_strong
                                         and (fd_long or fd_short)
                                         and (
