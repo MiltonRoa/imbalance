@@ -77,6 +77,9 @@ DIST_EMA_FACTOR = Decimal('2')
 # Factor multiplicador para validar el volumen respecto al promedio
 VOLUME_FACTOR = Decimal('1.2')
 
+# Cantidad de velas previas a considerar para la ruptura
+MICROBREAK_LOOKBACK = 2
+
 
 # Porcentaje del ATR utilizado como buffer para el SL
 SL_BUFFER_ATR = Decimal('0.05')
@@ -365,6 +368,7 @@ class ImbalanceBot:
             'strong': 0,
             'volume': 0,
             'distance': 0,
+            'microbreak': 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -381,7 +385,8 @@ class ImbalanceBot:
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | PAE2: {c['pae']} | "
             f"PAE5m: {c['pae5m']} | "
-            f"Strong: {c['strong']} | Vol: {c['volume']} | Dist: {c['distance']}"
+            f"Strong: {c['strong']} | Vol: {c['volume']} | Dist: {c['distance']} | "
+            f"MB: {c['microbreak']}"
         )
         print("-" * 40)
 
@@ -427,6 +432,26 @@ class ImbalanceBot:
         elif trigger_short:
             return dec and all(v < 0 for v in vals)
         return False
+
+    def _passes_microbreak(self, sym, close_price, trigger_long, trigger_short):
+        """Verifica si el cierre supera máximos o mínimos recientes."""
+        highs = self.high_history.get(sym, [])
+        lows = self.low_history.get(sym, [])
+        lb = MICROBREAK_LOOKBACK
+        ref_high = None
+        ref_low = None
+        if len(highs) >= lb + 1:
+            ref_high = max(list(highs)[-(lb + 1):-1])
+        if len(lows) >= lb + 1:
+            ref_low = min(list(lows)[-(lb + 1):-1])
+
+        passed = False
+        if trigger_long and ref_high is not None:
+            passed = close_price > ref_high
+        elif trigger_short and ref_low is not None:
+            passed = close_price < ref_low
+
+        return passed, ref_high, ref_low
 
     def _debug_state(self, sym, close_price=None, open_price=None, high_val=None, low_val=None):
         """Imprime los valores actuales de los indicadores principales."""
@@ -486,6 +511,18 @@ class ImbalanceBot:
         dist_val_str = f"{dist_val:.6f}" if dist_val is not None else "None"
         dist_lim_str = f"{dist_limit:.6f}"
 
+        highs = self.high_history.get(sym, [])
+        lows = self.low_history.get(sym, [])
+        lb = MICROBREAK_LOOKBACK
+        br_high = None
+        br_low = None
+        if len(highs) >= lb + 1:
+            br_high = max(list(highs)[-(lb + 1):-1])
+        if len(lows) >= lb + 1:
+            br_low = min(list(lows)[-(lb + 1):-1])
+        br_high_str = f"{br_high:.6f}" if br_high is not None else "None"
+        br_low_str = f"{br_low:.6f}" if br_low is not None else "None"
+
         # ---- Expansión eliminada ----
 
         body = last.get('body')
@@ -520,7 +557,8 @@ class ImbalanceBot:
             f"Body: {body_str} T_Body: {body_lim_str} "
             f"Dist50: {dist_val_str} T_Dist: {dist_lim_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
-            f"Vol: {vol_str} T_Vol: {vol_lim_str}"
+            f"Vol: {vol_str} T_Vol: {vol_lim_str} "
+            f"BHi: {br_high_str} BLo: {br_low_str}"
         )
 
     def _calc_asymmetry(self, closes, highs, lows):
@@ -737,6 +775,7 @@ class ImbalanceBot:
             'strong': 0,
             'volume': 0,
             'distance': 0,
+            'microbreak': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -1276,6 +1315,22 @@ class ImbalanceBot:
                                         f"[DEBUG_distance] {sym} Close: {close_price:.6f} Lim: {limit_price_str}"
                                     )
 
+                                    passed_micro, br_high, br_low = self._passes_microbreak(
+                                        sym,
+                                        close_price,
+                                        trigger_long,
+                                        trigger_short,
+                                    )
+                                    if passed_micro:
+                                        self.contadores['microbreak'] += 1
+
+                                    br_high_str = f"{br_high:.6f}" if br_high is not None else "None"
+                                    br_low_str = f"{br_low:.6f}" if br_low is not None else "None"
+                                    print(
+                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                        f"[DEBUG_microbreak] {sym} Close: {close_price:.6f} Hi: {br_high_str} Lo: {br_low_str}"
+                                    )
+
                                     print(
                                         f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
                                     )
@@ -1294,6 +1349,9 @@ class ImbalanceBot:
                                     print(
                                         f"{sym} – distance ok? {passed_distance} (total dist: {self.contadores['distance']})"
                                     )
+                                    print(
+                                        f"{sym} – micro ok? {passed_micro} (total micro: {self.contadores['microbreak']})"
+                                    )
                                     self._log_counters(sym)
 
                                     if (
@@ -1303,6 +1361,7 @@ class ImbalanceBot:
                                         and passed_strong
                                         and passed_volume
                                         and passed_distance
+                                        and passed_micro
                                         and (fd_long or fd_short)
                                         and (
                                             (trigger_long and fd_long) or (trigger_short and fd_short)
