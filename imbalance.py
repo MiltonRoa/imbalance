@@ -77,6 +77,9 @@ EXPANSION_N      = 3
 # Factor multiplicador del ATR(1m) para validar la expansión
 EXPANSION_FACTOR = Decimal('2')
 
+# Factor multiplicador para la distancia permitida respecto a la EMA50
+DIST_EMA_FACTOR = Decimal('2')
+
 # Factor multiplicador para validar el volumen respecto al promedio
 VOLUME_FACTOR = Decimal('1.2')
 
@@ -325,9 +328,11 @@ class ImbalanceBot:
         # EMAs para las señales por cruce
         self.ema9               = {}
         self.ema26              = {}
+        self.ema50              = {}
         # EMAs en marco temporal de 5 minutos
         self.ema9_5m           = {}
         self.ema26_5m          = {}
+        self.ema50_5m          = {}
 
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m     = {}
@@ -371,6 +376,7 @@ class ImbalanceBot:
             'expansion': 0,
             'strong': 0,
             'volume': 0,
+            'distance': 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -387,7 +393,7 @@ class ImbalanceBot:
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | PAE2: {c['pae']} | "
             f"PAE5m: {c['pae5m']} | Exp: {c['expansion']} | "
-            f"Strong: {c['strong']} | Vol: {c['volume']}"
+            f"Strong: {c['strong']} | Vol: {c['volume']} | Dist: {c['distance']}"
         )
         print("-" * 40)
 
@@ -499,6 +505,15 @@ class ImbalanceBot:
         vol_str = f"{last_vol:.6f}" if last_vol is not None else "None"
         vol_lim_str = f"{vol_limit:.6f}"
 
+        ema50 = self.ema50.get(sym)
+        atr1 = self.atr_values_1m.get(sym, 0)
+        dist_limit = atr1 * float(DIST_EMA_FACTOR)
+        dist_val = None
+        if ema50 is not None and close_price is not None:
+            dist_val = abs(close_price - ema50)
+        dist_val_str = f"{dist_val:.6f}" if dist_val is not None else "None"
+        dist_lim_str = f"{dist_limit:.6f}"
+
         # ---- Expansión actual ----
         if pae_hist:
             trigger_long, trigger_short = self._should_trigger_signal(pae_hist)
@@ -550,6 +565,7 @@ class ImbalanceBot:
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"Exp: {exp_val_str} T_Exp: {exp_limit:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} "
+            f"Dist50: {dist_val_str} T_Dist: {dist_lim_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str}"
         )
@@ -768,6 +784,7 @@ class ImbalanceBot:
             'expansion': 0,
             'strong': 0,
             'volume': 0,
+            'distance': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -811,7 +828,7 @@ class ImbalanceBot:
         last_volume_tmp = {}
         for sym in usdt_tickers:
             klines = await self.client.futures_klines(
-                symbol=sym, interval='5m', limit=30
+                symbol=sym, interval='5m', limit=60
             )
             trs = []
             for candle, prev in zip(klines[1:], klines[:-1]):
@@ -838,6 +855,8 @@ class ImbalanceBot:
             ema9_5m = None
             ema26_5m = None
             ema26_tmp = None
+            ema50_5m = None
+            ema50_tmp = None
             ema_hist5 = deque(maxlen=PAE_COUNT_5M + 1)
             pae_hist5 = deque(maxlen=PAE_COUNT_5M)
             pae5_val = None
@@ -851,19 +870,30 @@ class ImbalanceBot:
                         ema_hist5.append(ema9_tmp)
                     ema26_tmp = sum(closes5[:26]) / 26
                     start_idx = 26
+                    if len(closes5) >= 50:
+                        for price in closes5[26:50]:
+                            ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                            ema_hist5.append(ema9_tmp)
+                            ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
+                        ema50_tmp = sum(closes5[:50]) / 50
+                        start_idx = 50
                 for price in closes5[start_idx:]:
                     ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                     ema_hist5.append(ema9_tmp)
                     if ema26_tmp is not None:
                         ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
+                    if ema50_tmp is not None:
+                        ema50_tmp = price * (2/51) + ema50_tmp * (1 - 2/51)
                 ema9_5m = ema9_tmp
                 ema26_5m = ema26_tmp
+                ema50_5m = ema50_tmp
                 for i in range(1, len(ema_hist5)):
                     pae_val = ema_hist5[i] - ema_hist5[i-1]
                     pae_hist5.append(pae_val)
                 pae5_val = pae_hist5[-1] if pae_hist5 else None
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
+            self.ema50_5m[sym] = ema50_5m
             self.ema_history_5m[sym] = ema_hist5
             self.pae_5m[sym] = pae5_val
             self.pae_history_5m[sym] = pae_hist5
@@ -882,9 +912,11 @@ class ImbalanceBot:
         self.tr_history_5m = {s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
         self.ema_history_5m = {s: self.ema_history_5m.get(s, deque(maxlen=PAE_COUNT_5M + 1)) for s in self.symbols}
+        self.ema50_5m = {s: self.ema50_5m.get(s) for s in self.symbols}
         self.pae_5m = {s: self.pae_5m.get(s) for s in self.symbols}
         self.pae_history_5m = {s: self.pae_history_5m.get(s, deque(maxlen=PAE_COUNT_5M)) for s in self.symbols}
         self.first_deriv_history = {s: self.first_deriv_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M)) for s in self.symbols}
+        self.ema50 = {s: self.ema50.get(s) for s in self.symbols}
 
         # 4) Inicializar estructuras por símbolo
         for s in self.symbols:
@@ -896,6 +928,7 @@ class ImbalanceBot:
             self.last_volume[s]      = None
             self.ema9[s]            = None
             self.ema26[s]           = None
+            self.ema50[s]           = None
             self.last_candle_high[s]= None
             self.last_candle_low[s] = None
 
@@ -945,6 +978,7 @@ class ImbalanceBot:
 
                 ema9_tmp = None
                 ema26_tmp = None
+                ema50_tmp = None
                 if len(closes) >= EMA_PERIOD:
                     ema9_tmp = sum(closes[:EMA_PERIOD]) / EMA_PERIOD
                     ema_hist.append(ema9_tmp)
@@ -956,11 +990,20 @@ class ImbalanceBot:
                             ema_hist.append(ema9_tmp)
                         ema26_tmp = sum(closes[:26]) / 26
                         start_idx = 26
+                        if len(closes) >= 50:
+                            for price in closes[26:50]:
+                                ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
+                                ema_hist.append(ema9_tmp)
+                                ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
+                            ema50_tmp = sum(closes[:50]) / 50
+                            start_idx = 50
                     for price in closes[start_idx:]:
                         ema9_tmp = price * (2/10) + ema9_tmp * (1 - 2/10)
                         ema_hist.append(ema9_tmp)
                         if ema26_tmp is not None:
                             ema26_tmp = price * (2/27) + ema26_tmp * (1 - 2/27)
+                        if ema50_tmp is not None:
+                            ema50_tmp = price * (2/51) + ema50_tmp * (1 - 2/51)
 
                     # Calcular PAE2 a partir del historial de EMA9
                     for i in range(2, len(ema_hist)):
@@ -974,6 +1017,7 @@ class ImbalanceBot:
 
                 self.ema9[s] = ema9_tmp
                 self.ema26[s] = ema26_tmp
+                self.ema50[s] = ema50_tmp
                 self.ema_history[s] = ema_hist
                 self.pae_history[s]  = pae_hist
                 self.first_deriv_history[s] = fd_hist
@@ -1082,8 +1126,10 @@ class ImbalanceBot:
 
                     ema9_tmp  = close_price * (2/10) + prev_ema9 * (1 - 2/10)
                     ema26_tmp = None
+                    prev_ema50 = self.ema50.get(sym)
                     if prev_ema26 is not None:
                         ema26_tmp = close_price * (2/27) + prev_ema26 * (1 - 2/27)
+                    ema50_tmp = close_price if prev_ema50 is None else close_price * (2/51) + prev_ema50 * (1 - 2/51)
 
                     now_ts = time.time()
 
@@ -1096,6 +1142,7 @@ class ImbalanceBot:
 
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
+                        self.ema50[sym] = ema50_tmp
 
                         ema_hist = self.ema_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M + 2))
                         pae_hist = self.pae_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M))
@@ -1284,6 +1331,29 @@ class ImbalanceBot:
                                     self.volume_history[sym].append(volume)
                                     self.last_volume[sym] = volume
 
+                                    ema50_val = self.ema50.get(sym)
+                                    atr1 = self.atr_values_1m.get(sym, 0)
+                                    dist_limit_price = atr1 * float(DIST_EMA_FACTOR)
+                                    passed_distance = True
+                                    limit_price = None
+                                    if ema50_val is not None:
+                                        if trigger_long:
+                                            limit_price = ema50_val + dist_limit_price
+                                            if close_price > limit_price:
+                                                passed_distance = False
+                                        elif trigger_short:
+                                            limit_price = ema50_val - dist_limit_price
+                                            if close_price < limit_price:
+                                                passed_distance = False
+                                    if passed_distance:
+                                        self.contadores['distance'] += 1
+
+                                    limit_price_str = f"{limit_price:.6f}" if limit_price is not None else "None"
+                                    print(
+                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                        f"[DEBUG_distance] {sym} Close: {close_price:.6f} Lim: {limit_price_str}"
+                                    )
+
                                     exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
                                     print(
                                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
@@ -1308,6 +1378,9 @@ class ImbalanceBot:
                                     print(
                                         f"{sym} – volume ok? {passed_volume} (total vol: {self.contadores['volume']})"
                                     )
+                                    print(
+                                        f"{sym} – distance ok? {passed_distance} (total dist: {self.contadores['distance']})"
+                                    )
                                     self._log_counters(sym)
 
                                     if (
@@ -1317,6 +1390,7 @@ class ImbalanceBot:
                                         and passed_expansion
                                         and passed_strong
                                         and passed_volume
+                                        and passed_distance
                                         and (fd_long or fd_short)
                                         and (
                                             (trigger_long and fd_long) or (trigger_short and fd_short)
@@ -1377,10 +1451,13 @@ class ImbalanceBot:
                 if is_closed_5m:
                     prev9_5 = self.ema9_5m.get(sym)
                     prev26_5 = self.ema26_5m.get(sym)
+                    prev50_5 = self.ema50_5m.get(sym)
                     ema9_new = close_5m if prev9_5 is None else close_5m * (2/10) + prev9_5 * (1 - 2/10)
                     ema26_new = close_5m if prev26_5 is None else close_5m * (2/27) + prev26_5 * (1 - 2/27)
+                    ema50_new = close_5m if prev50_5 is None else close_5m * (2/51) + prev50_5 * (1 - 2/51)
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
+                    self.ema50_5m[sym] = ema50_new
 
                     ema_hist5 = self.ema_history_5m.setdefault(sym, deque(maxlen=PAE_COUNT_5M + 1))
                     ema_hist5.append(ema9_new)
@@ -1412,7 +1489,7 @@ class ImbalanceBot:
                     print(
                         datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
-                        f"Diff5: {diff5:.6f} ATR5: {atr:.6f} "
+                        f"EMA50_5m: {ema50_new:.6f} Diff5: {diff5:.6f} ATR5: {atr:.6f} "
                         f"ATRxF: {atr_factor:.6f} PAE5m: {pae5_str}"
                     )
             else:
