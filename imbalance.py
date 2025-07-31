@@ -71,12 +71,6 @@ FIRST_DERIV_COUNT_1M = 3
 # Número de velas consecutivas para el filtro direccional
 # (se usaba para el filtro direccional, pero se eliminó)
 
-# ---- Filtro de expansión ----
-# Número de velas hacia atrás para medir la expansión
-EXPANSION_N      = 3
-# Factor multiplicador del ATR(1m) para validar la expansión
-EXPANSION_FACTOR = Decimal('2')
-
 # Factor multiplicador para la distancia permitida respecto a la EMA50
 DIST_EMA_FACTOR = Decimal('2')
 
@@ -351,11 +345,6 @@ class ImbalanceBot:
         self.pae_5m            = {}
         self.pae_history_5m    = {}
 
-        # Valores de expansión calculados por símbolo
-        self.expansion_long    = {}
-        self.expansion_short   = {}
-        self.last_expansion    = {}
-
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high   = {}
         self.last_candle_low    = {}
@@ -373,7 +362,6 @@ class ImbalanceBot:
             'pae1': 0,
             'pae': 0,
             'pae5m': 0,
-            'expansion': 0,
             'strong': 0,
             'volume': 0,
             'distance': 0,
@@ -392,28 +380,12 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | PAE2: {c['pae']} | "
-            f"PAE5m: {c['pae5m']} | Exp: {c['expansion']} | "
+            f"PAE5m: {c['pae5m']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | Dist: {c['distance']}"
         )
         print("-" * 40)
 
-    def _compute_expansion(self, sym):
-        """Calcula y almacena la expansión para el símbolo."""
-        highs = self.high_history.get(sym, [])
-        lows = self.low_history.get(sym, [])
-        if len(highs) > EXPANSION_N and len(lows) > EXPANSION_N:
-            high0 = highs[-1]
-            low0 = lows[-1]
-            high_n = highs[-(EXPANSION_N + 1)]
-            low_n = lows[-(EXPANSION_N + 1)]
-            exp_long = high0 - low_n
-            exp_short = high_n - low0
-            self.expansion_long[sym] = exp_long
-            self.expansion_short[sym] = exp_short
-            return exp_long, exp_short
-        self.expansion_long[sym] = None
-        self.expansion_short[sym] = None
-        return None, None
+
 
     def _should_trigger_signal(self, pae_hist):
         """Devuelve True para long o short si el PAE cumple el patrón."""
@@ -514,25 +486,7 @@ class ImbalanceBot:
         dist_val_str = f"{dist_val:.6f}" if dist_val is not None else "None"
         dist_lim_str = f"{dist_limit:.6f}"
 
-        # ---- Expansión actual ----
-        if pae_hist:
-            trigger_long, trigger_short = self._should_trigger_signal(pae_hist)
-        else:
-            trigger_long = trigger_short = False
-
-        exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
-        exp_long, exp_short = self._compute_expansion(sym)
-        expansion_val = None
-        if trigger_long:
-            expansion_val = exp_long
-        elif trigger_short:
-            expansion_val = exp_short
-        elif exp_long is not None and exp_short is not None:
-            expansion_val = min(exp_long, exp_short)
-        self.last_expansion[sym] = expansion_val
-        exp_val_str = (
-            f"{expansion_val:.6f}" if expansion_val is not None else "None"
-        )
+        # ---- Expansión eliminada ----
 
         body = last.get('body')
         body_limit = last.get('body_limit')
@@ -563,7 +517,6 @@ class ImbalanceBot:
             f"PAE5m: {pae5_str} Asym: {asym:.6f} "
             f"T_Asym: {asym_th:.6f} Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
-            f"Exp: {exp_val_str} T_Exp: {exp_limit:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} "
             f"Dist50: {dist_val_str} T_Dist: {dist_lim_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
@@ -781,7 +734,6 @@ class ImbalanceBot:
             'pae1': 0,
             'pae': 0,
             'pae5m': 0,
-            'expansion': 0,
             'strong': 0,
             'volume': 0,
             'distance': 0,
@@ -1184,12 +1136,6 @@ class ImbalanceBot:
                             self.low_history[sym],
                         )
 
-                        exp_long, exp_short = self._compute_expansion(sym)
-                        exp_val = None
-                        if exp_long is not None and exp_short is not None:
-                            exp_val = min(exp_long, exp_short)
-                        self.last_expansion[sym] = exp_val
-
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                             "[DEBUG_reader]   → Vela 1m cerrada para", sym,
@@ -1197,8 +1143,6 @@ class ImbalanceBot:
                             ", high:", high_val,
                             ", low:", low_val,
                             ", asym:", f"{self.asymmetry[sym]:.6f}",
-                            ", exp:",
-                          f"{exp_val:.6f}" if exp_val is not None else "None",
                           )
 
                         atr = self.atr_values_1m.get(sym, 0)
@@ -1251,21 +1195,7 @@ class ImbalanceBot:
                                     pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
                                     closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
 
-                                # ---- Filtro de expansión ----
-                                    exp_limit = self.atr_values_1m.get(sym, 0) * float(EXPANSION_FACTOR)
-                                    exp_long, exp_short = self._compute_expansion(sym)
-                                    expansion_val = None
-                                    if trigger_long:
-                                        expansion_val = exp_long
-                                    elif trigger_short:
-                                        expansion_val = exp_short
-                                    elif exp_long is not None and exp_short is not None:
-                                        expansion_val = min(exp_long, exp_short)
-                                    self.last_expansion[sym] = expansion_val
-
-                                    exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
-
-
+                                # ---- Expansión eliminada ----
                                     fd_str = ", ".join(
                                         f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
                                     )
@@ -1275,8 +1205,7 @@ class ImbalanceBot:
                                         f"PAE5m: {pae5_str} "
                                         f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
                                         f"Closes: {closes_str} Diff5: {diff5:.6f} "
-                                        f"T_Diff: {atr_factor:.6f} Exp: {exp_val_str} "
-                                        f"T_Exp: {exp_limit:.6f}"
+                                        f"T_Diff: {atr_factor:.6f}"
                                     )
                                     self._log_counters(sym)
 
@@ -1291,11 +1220,6 @@ class ImbalanceBot:
                                         passed_pae5m = self._passes_pae5m_filter(
                                             pae5_hist, trigger_long, trigger_short
                                         )
-
-                                # ---- Filtro de expansión ----
-                                    passed_expansion = (
-                                        expansion_val is not None and expansion_val < exp_limit
-                                    )
 
                                 # ---- Vela fuerte ----
                                     if trigger_long:
@@ -1314,8 +1238,6 @@ class ImbalanceBot:
                                         self.contadores['asymmetry'] += 1
                                     if passed_pae5m:
                                         self.contadores['pae5m'] += 1
-                                    if passed_expansion:
-                                        self.contadores['expansion'] += 1
 
                                     # ---- Filtro de volumen ----
                                     avg_vol_prev = sum(self.volume_history.get(sym, [])) / len(self.volume_history.get(sym, [])) if self.volume_history.get(sym) else 0
@@ -1354,12 +1276,6 @@ class ImbalanceBot:
                                         f"[DEBUG_distance] {sym} Close: {close_price:.6f} Lim: {limit_price_str}"
                                     )
 
-                                    exp_val_str = f"{expansion_val:.6f}" if expansion_val is not None else "None"
-                                    print(
-                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                        f"[DEBUG_expansion] {sym} Exp: {exp_val_str} Lim: {exp_limit:.6f}"
-                                    )
-
                                     print(
                                         f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
                                     )
@@ -1368,9 +1284,6 @@ class ImbalanceBot:
                                     )
                                     print(
                                         f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
-                                    )
-                                    print(
-                                        f"{sym} – expansion ok? {passed_expansion} (total exp: {self.contadores['expansion']})"
                                     )
                                     print(
                                         f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
@@ -1387,7 +1300,6 @@ class ImbalanceBot:
                                         passed_diff
                                         and passed_asym
                                         and passed_pae5m
-                                        and passed_expansion
                                         and passed_strong
                                         and passed_volume
                                         and passed_distance

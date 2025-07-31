@@ -142,24 +142,6 @@ class MonitorTradeTest(unittest.TestCase):
         output = asyncio.run(run_dashboard_once())
         self.assertTrue(any('TPID: 20' in line for line in output))
 
-    def test_expansion_computed_after_start(self):
-        bot = ImbalanceBot("k", "s")
-        sym = 'TESTUSDT'
-        bot.high_history[sym] = deque([1, 2, 3, 4], maxlen=INIT_CANDLES)
-        bot.low_history[sym] = deque([0.5, 1, 1.5, 2], maxlen=INIT_CANDLES)
-        bot.closes_history[sym] = deque([1, 1, 1, 1], maxlen=INIT_CANDLES)
-        bot.pae_history[sym] = deque([0.1, 0.2, 0.3], maxlen=PAE_COUNT_1M)
-        bot.pae_history_5m[sym] = deque(maxlen=PAE_COUNT_5M)
-        bot.ema9_5m[sym] = bot.ema26_5m[sym] = 1
-        bot.atr_values[sym] = 1
-        bot.atr_values_1m[sym] = 1
-
-        with unittest.mock.patch('builtins.print'):
-            bot._debug_state(sym)
-
-        self.assertIsNotNone(bot.expansion_long[sym])
-        self.assertIsNotNone(bot.expansion_short[sym])
-        self.assertIsNotNone(bot.last_expansion[sym])
 
 if __name__ == '__main__':
     unittest.main()
