@@ -54,12 +54,6 @@ EMA_PERIOD        = 9
 # Número de períodos para el cálculo del ATR en 5 minutos
 ATR_PERIOD       = 14
 
-# Número de velas para el cálculo de la asimetría
-ASYMMETRY_N     = 5
-
-# Factor aplicado al ATR(1m) para definir el umbral de asimetría
-ASYMMETRY_FACTOR = Decimal('0.3')
-
 # Número de valores del PAE en 5 minutos
 # (cantidad de resultados consecutivos requeridos)
 PAE_COUNT_5M     = 2
@@ -320,7 +314,6 @@ class ImbalanceBot:
         self.closes_history     = {}
         self.high_history       = {}
         self.low_history        = {}
-        self.asymmetry          = {}
         self.volume_history     = {}
         self.last_volume        = {}
 
@@ -362,7 +355,6 @@ class ImbalanceBot:
         # Contadores de condiciones para depurar señales
         self.contadores = {
             'diff': 0,
-            'asymmetry': 0,
             'pae1': 0,
             'pae5m': 0,
             'strong': 0,
@@ -384,7 +376,7 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores | Diff: {c['diff']} | "
-            f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | "
+            f"PAE1: {c['pae1']} | "
             f"PAE5m: {c['pae5m']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | Dist: {c['distance']} | "
             f"MB: {c['microbreak']} | Struct: {c['structure']}"
@@ -527,8 +519,6 @@ class ImbalanceBot:
         closes = self.closes_history.get(sym, [])
         # Mostrar los últimos 3 cierres (incluyendo el actual)
         closes_str = ", ".join(f"{c:.6f}" for c in list(closes)[-3:])
-        asym = self.asymmetry.get(sym, 0)
-        asym_th = self.atr_values_1m.get(sym, 0) * float(ASYMMETRY_FACTOR)
         ema9_5 = self.ema9_5m.get(sym)
         ema26_5 = self.ema26_5m.get(sym)
         diff5 = (
@@ -600,8 +590,8 @@ class ImbalanceBot:
         print(
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
             f"[DEBUG_reader] FD1m: {fd_str} "
-            f"PAE5m: {pae5_str} Asym: {asym:.6f} "
-            f"T_Asym: {asym_th:.6f} Closes: {closes_str} "
+            f"PAE5m: {pae5_str} "
+            f"Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} "
             f"Dist50: {dist_val_str} T_Dist: {dist_lim_str} "
@@ -610,19 +600,6 @@ class ImbalanceBot:
             f"Vol: {vol_str} T_Vol: {vol_lim_str} "
             f"BHi: {br_high_str} BLo: {br_low_str}"
         )
-
-    def _calc_asymmetry(self, closes, highs, lows):
-        """Calcula la asimetría de las últimas ASYMMETRY_N velas."""
-        if (
-            len(closes) >= ASYMMETRY_N
-            and len(highs) >= ASYMMETRY_N
-            and len(lows) >= ASYMMETRY_N
-        ):
-            window_c = list(closes)[-ASYMMETRY_N:]
-            window_h = list(highs)[-ASYMMETRY_N:]
-            window_l = list(lows)[-ASYMMETRY_N:]
-            return sum((c - l) - (h - c) for c, l, h in zip(window_c, window_l, window_h))
-        return 0
 
     async def _monitor_trade(self, sym):
         """Monitorea la posición y cancela las órdenes de cierre cuando se cierra."""
@@ -818,7 +795,6 @@ class ImbalanceBot:
         # Reiniciar contadores cada vez que se filtran símbolos
         self.contadores = {
             'diff': 0,
-            'asymmetry': 0,
             'pae1': 0,
             'pae5m': 0,
             'strong': 0,
@@ -1110,15 +1086,6 @@ class ImbalanceBot:
         self.volume_history = {s: volume_history_tmp.get(s, deque(maxlen=20)) for s in self.symbols}
         self.last_volume = {s: last_volume_tmp.get(s) for s in self.symbols}
 
-        # Calcular asimetría inicial para cada símbolo
-        self.asymmetry = {}
-        for s in self.symbols:
-            self.asymmetry[s] = self._calc_asymmetry(
-                self.closes_history.get(s, []),
-                self.high_history.get(s, []),
-                self.low_history.get(s, []),
-            )
-
         print(datetime.now(LOCAL_TZ).strftime('%H:%M:%S'), "– Pares seleccionados:", self.symbols)
 
     async def _periodic_refilter(self):
@@ -1241,19 +1208,12 @@ class ImbalanceBot:
                         self.atr_values_1m[sym] = sum(hist1m) / len(hist1m)
                         self.prev_close_1m[sym] = close_price
 
-                        self.asymmetry[sym] = self._calc_asymmetry(
-                            self.closes_history[sym],
-                            self.high_history[sym],
-                            self.low_history[sym],
-                        )
-
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                             "[DEBUG_reader]   → Vela 1m cerrada para", sym,
                             ", close:", close_price,
                             ", high:", high_val,
                             ", low:", low_val,
-                            ", asym:", f"{self.asymmetry[sym]:.6f}",
                           )
 
                         atr = self.atr_values_1m.get(sym, 0)
@@ -1288,16 +1248,10 @@ class ImbalanceBot:
                                 and ema9_5 is not None and ema26_5 is not None
                             ):
 
-                                asymmetry = self.asymmetry.get(sym, 0)
-
                                 pae5_hist = self.pae_history_5m.get(sym, [])
                                 pae5_str = ", ".join(
                                     f"{v:.6f}" for v in list(pae5_hist)[-PAE_COUNT_5M:]
                                 ) or "None"
-                                asym_threshold = (
-                                    self.atr_values_1m.get(sym, 0)
-                                    * float(ASYMMETRY_FACTOR)
-                                )
                                 last_closes = list(self.closes_history[sym])[-3:]
                                 closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
 
@@ -1308,17 +1262,12 @@ class ImbalanceBot:
                                 print(
                                     datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                                     f"[DEBUG_reader] FD1m: {fd_str} PAE5m: {pae5_str} "
-                                    f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
                                     f"Closes: {closes_str} Diff5: {diff5:.6f} "
                                     f"T_Diff: {atr_factor:.6f}"
                                 )
                                 self._log_counters(sym)
 
                                 passed_diff = diff5 > atr_factor
-                                passed_asym = (
-                                    (asymmetry > asym_threshold and trigger_long)
-                                    or (asymmetry < -asym_threshold and trigger_short)
-                                )
                                 passed_pae5m = False
                                 if pae5_hist:
                                     passed_pae5m = self._passes_pae5m_filter(
@@ -1338,8 +1287,6 @@ class ImbalanceBot:
 
                                 if passed_diff:
                                     self.contadores['diff'] += 1
-                                if passed_asym:
-                                    self.contadores['asymmetry'] += 1
                                 if passed_pae5m:
                                     self.contadores['pae5m'] += 1
 
@@ -1421,9 +1368,6 @@ class ImbalanceBot:
                                         f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
                                     )
                                     print(
-                                        f"{sym} – asym ok? {passed_asym} (total asym: {self.contadores['asymmetry']})"
-                                    )
-                                    print(
                                         f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
                                     )
                                     print(
@@ -1445,7 +1389,6 @@ class ImbalanceBot:
 
                                     if (
                                         passed_diff
-                                        and passed_asym
                                         and passed_pae5m
                                         and passed_strong
                                         and passed_volume
