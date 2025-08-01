@@ -438,7 +438,10 @@ class ImbalanceBot:
         return False
 
     def _last_swings(self, highs, lows, lookback):
-        """Obtiene el último swing high y swing low con dos velas a cada lado."""
+        """Obtiene el último swing high y swing low con dos velas a cada lado.
+
+        Cuando no se detecta un swing claro se usan los extremos del periodo.
+        """
         swing_high = None
         swing_low = None
         if len(highs) < 5 or len(lows) < 5:
@@ -464,6 +467,10 @@ class ImbalanceBot:
                 ):
                     swing_low = l_list[i]
                     break
+            if swing_high is None:
+                swing_high = max(h_list)
+            if swing_low is None:
+                swing_low = min(l_list)
         return swing_high, swing_low
 
     def _find_last_swings(self, sym):
