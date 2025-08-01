@@ -64,9 +64,6 @@ FIRST_DERIV_COUNT_1M = 3
 # Número de velas consecutivas para el filtro direccional
 # (se usaba para el filtro direccional, pero se eliminó)
 
-# Factor multiplicador para la distancia permitida respecto a la EMA50
-DIST_EMA_FACTOR = Decimal("2")
-
 # Factor multiplicador para validar el volumen respecto al promedio
 VOLUME_FACTOR = Decimal("1.2")
 
@@ -422,7 +419,6 @@ class ImbalanceBot:
             "pae5m": 0,
             "strong": 0,
             "volume": 0,
-            "distance": 0,
             "structure": 0,
         }
 
@@ -440,7 +436,7 @@ class ImbalanceBot:
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"PAE1: {c['pae1']} | "
             f"PAE5m: {c['pae5m']} | "
-            f"Strong: {c['strong']} | Vol: {c['volume']} | Dist: {c['distance']} | "
+            f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Struct: {c['structure']}"
         )
         print("-" * 40)
@@ -582,15 +578,6 @@ class ImbalanceBot:
         vol_str = f"{last_vol:.6f}" if last_vol is not None else "None"
         vol_lim_str = f"{vol_limit:.6f}"
 
-        ema50 = self.ema50.get(sym)
-        atr1 = self.atr_values_1m.get(sym, 0)
-        dist_limit = atr1 * float(DIST_EMA_FACTOR)
-        dist_val = None
-        if ema50 is not None and close_price is not None:
-            dist_val = abs(close_price - ema50)
-        dist_val_str = f"{dist_val:.6f}" if dist_val is not None else "None"
-        dist_lim_str = f"{dist_limit:.6f}"
-
         # Swings estructurales recientes
         swing_high, swing_low = self._find_last_swings(sym)
         swing_high_str = f"{swing_high:.6f}" if swing_high is not None else "None"
@@ -628,7 +615,6 @@ class ImbalanceBot:
             f"Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} "
-            f"Dist50: {dist_val_str} T_Dist: {dist_lim_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"SH: {swing_high_str} SL: {swing_low_str} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str}",
@@ -860,7 +846,6 @@ class ImbalanceBot:
             "pae5m": 0,
             "strong": 0,
             "volume": 0,
-            "distance": 0,
             "structure": 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
@@ -1429,108 +1414,77 @@ class ImbalanceBot:
                                 self.volume_history[sym].append(volume)
                                 self.last_volume[sym] = volume
 
-                                ema50_val = self.ema50.get(sym)
-                                atr1 = self.atr_values_1m.get(sym, 0)
-                                dist_limit_price = atr1 * float(DIST_EMA_FACTOR)
-                                passed_distance = True
-                                limit_price = None
-                                if ema50_val is not None:
-                                    if trigger_long:
-                                        limit_price = ema50_val + dist_limit_price
-                                        if close_price > limit_price:
-                                            passed_distance = False
-                                    elif trigger_short:
-                                        limit_price = ema50_val - dist_limit_price
-                                        if close_price < limit_price:
-                                            passed_distance = False
-                                if passed_distance:
-                                    self.contadores["distance"] += 1
+                                (
+                                    passed_structure,
+                                    swing_high,
+                                    swing_low,
+                                    recorrido,
+                                ) = self._passes_structure_filter(
+                                    sym,
+                                    close_price,
+                                    trigger_long,
+                                    trigger_short,
+                                )
+                                if passed_structure:
+                                    self.contadores["structure"] += 1
 
-                                    limit_price_str = (
-                                        f"{limit_price:.6f}"
-                                        if limit_price is not None
-                                        else "None"
-                                    )
-                                    print(
-                                        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                        f"[DEBUG_distance] {sym} Close: {close_price:.6f} Lim: {limit_price_str}",
-                                    )
+                                rango70 = None
+                                if swing_high is not None and swing_low is not None:
+                                    rango70 = 0.7 * (swing_high - swing_low)
+                                sh_str = (
+                                    f"{swing_high:.6f}"
+                                    if swing_high is not None
+                                    else "None"
+                                )
+                                sl_str = (
+                                    f"{swing_low:.6f}"
+                                    if swing_low is not None
+                                    else "None"
+                                )
+                                rec_str = (
+                                    f"{recorrido:.6f}"
+                                    if recorrido is not None
+                                    else "None"
+                                )
+                                r70_str = (
+                                    f"{rango70:.6f}"
+                                    if rango70 is not None
+                                    else "None"
+                                )
+                                print(
+                                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                                    f"[DEBUG_structure] {sym} SH: {sh_str} SL: {sl_str} Rec: {rec_str} 70%: {r70_str}",
+                                )
 
-                                    (
-                                        passed_structure,
-                                        swing_high,
-                                        swing_low,
-                                        recorrido,
-                                    ) = self._passes_structure_filter(
-                                        sym,
-                                        close_price,
-                                        trigger_long,
-                                        trigger_short,
-                                    )
-                                    if passed_structure:
-                                        self.contadores["structure"] += 1
+                                print(
+                                    f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
+                                )
+                                print(
+                                    f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
+                                )
+                                print(
+                                    f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
+                                )
+                                print(
+                                    f"{sym} – volume ok? {passed_volume} (total vol: {self.contadores['volume']})"
+                                )
+                                print(
+                                    f"{sym} – structure ok? {passed_structure} (total structure: {self.contadores['structure']})"
+                                )
+                                self._log_counters(sym)
 
-                                    rango70 = None
-                                    if swing_high is not None and swing_low is not None:
-                                        rango70 = 0.7 * (swing_high - swing_low)
-                                    sh_str = (
-                                        f"{swing_high:.6f}"
-                                        if swing_high is not None
-                                        else "None"
+                                if (
+                                    passed_diff
+                                    and passed_pae5m
+                                    and passed_strong
+                                    and passed_volume
+                                    and passed_structure
+                                    and (fd_long or fd_short)
+                                    and (
+                                        (trigger_long and fd_long)
+                                        or (trigger_short and fd_short)
                                     )
-                                    sl_str = (
-                                        f"{swing_low:.6f}"
-                                        if swing_low is not None
-                                        else "None"
-                                    )
-                                    rec_str = (
-                                        f"{recorrido:.6f}"
-                                        if recorrido is not None
-                                        else "None"
-                                    )
-                                    r70_str = (
-                                        f"{rango70:.6f}"
-                                        if rango70 is not None
-                                        else "None"
-                                    )
-                                    print(
-                                        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                        f"[DEBUG_structure] {sym} SH: {sh_str} SL: {sl_str} Rec: {rec_str} 70%: {r70_str}",
-                                    )
-
-                                    print(
-                                        f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
-                                    )
-                                    print(
-                                        f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
-                                    )
-                                    print(
-                                        f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
-                                    )
-                                    print(
-                                        f"{sym} – volume ok? {passed_volume} (total vol: {self.contadores['volume']})"
-                                    )
-                                    print(
-                                        f"{sym} – distance ok? {passed_distance} (total dist: {self.contadores['distance']})"
-                                    )
-                                    print(
-                                        f"{sym} – structure ok? {passed_structure} (total structure: {self.contadores['structure']})"
-                                    )
-                                    self._log_counters(sym)
-
-                                    if (
-                                        passed_diff
-                                        and passed_pae5m
-                                        and passed_strong
-                                        and passed_volume
-                                        and passed_distance
-                                        and passed_structure
-                                        and (fd_long or fd_short)
-                                        and (
-                                            (trigger_long and fd_long)
-                                            or (trigger_short and fd_short)
-                                        )
-                                    ):
+                                ):
                                         if trigger_long and ema9_5 > ema26_5:
                                             buffer = atr * float(SL_BUFFER_ATR)
                                             lows = self.low_history.get(sym, [])
