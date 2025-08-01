@@ -53,6 +53,8 @@ class GatedConditionTests(unittest.TestCase):
         bot.low_history[sym] = deque([0.5]*3, maxlen=INIT_CANDLES)
         bot.pae_history_5m[sym] = deque([0.1, 0.2], maxlen=PAE_COUNT_5M)
         bot.first_deriv_history[sym] = deque([0.1]*FIRST_DERIV_COUNT_1M, maxlen=FIRST_DERIV_COUNT_1M)
+        bot.ema9[sym] = 1.0
+        bot.ema26[sym] = 1.0
         bot.ema9_5m[sym] = 2.0
         bot.ema26_5m[sym] = 1.0
         bot.atr_values[sym] = 0.5
@@ -91,6 +93,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
+        self.assertEqual(c['ema1m'], 0)
 
     def test_counters_increment_when_fd_passes(self):
         bot, sym = self._setup_bot()
@@ -111,6 +114,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
+        self.assertEqual(c['ema1m'], 1)
 
     def test_long_fails_when_body_below_threshold(self):
         bot, sym = self._setup_bot()
