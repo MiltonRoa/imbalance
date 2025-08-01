@@ -81,7 +81,13 @@ class GatedConditionTests(unittest.TestCase):
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(False, False)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
         patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
         def noop(*a, **k):
             pass
@@ -102,7 +108,13 @@ class GatedConditionTests(unittest.TestCase):
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
         patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
         def noop(*a, **k):
             pass
@@ -123,7 +135,13 @@ class GatedConditionTests(unittest.TestCase):
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
         patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
         def noop(*a, **k):
             pass
@@ -138,7 +156,13 @@ class GatedConditionTests(unittest.TestCase):
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
         patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
         def noop(*a, **k):
             pass
