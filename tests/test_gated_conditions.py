@@ -1,4 +1,5 @@
 import unittest
+import unittest.mock
 import asyncio
 import json
 from types import ModuleType, SimpleNamespace
@@ -81,6 +82,7 @@ class GatedConditionTests(unittest.TestCase):
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(False, False)))
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_signal', return_value=(True, False)))
+        patches.enter_context(unittest.mock.patch.object(bot, '_passes_structure_filter', return_value=(True, None, None, 0)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
         patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
@@ -95,6 +97,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
+        self.assertEqual(c['structure'], 0)
 
     def test_counters_increment_when_fd_passes(self):
         bot, sym = self._setup_bot()
@@ -103,6 +106,7 @@ class GatedConditionTests(unittest.TestCase):
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_signal', return_value=(True, False)))
+        patches.enter_context(unittest.mock.patch.object(bot, '_passes_structure_filter', return_value=(True, None, None, 0)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
         patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
@@ -117,6 +121,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
+        self.assertEqual(c['structure'], 1)
 
     def test_long_fails_when_body_below_threshold(self):
         bot, sym = self._setup_bot()
