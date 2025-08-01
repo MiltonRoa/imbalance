@@ -415,6 +415,7 @@ class ImbalanceBot:
             "pae5m": 0,
             "strong": 0,
             "volume": 0,
+            "ema1m": 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -431,7 +432,8 @@ class ImbalanceBot:
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"PAE1: {c['pae1']} | "
             f"PAE5m: {c['pae5m']} | "
-            f"Strong: {c['strong']} | Vol: {c['volume']}"
+            f"Strong: {c['strong']} | Vol: {c['volume']} | "
+            f"EMA1m: {c['ema1m']}"
         )
         print("-" * 40)
 
@@ -1253,6 +1255,15 @@ class ImbalanceBot:
                             self.contadores["pae1"] += 1
                             trigger_long, trigger_short = fd_long, fd_short
 
+                            passed_ema1m = False
+                            if ema26_tmp is not None:
+                                if trigger_long and ema9_tmp > ema26_tmp:
+                                    passed_ema1m = True
+                                elif trigger_short and ema9_tmp < ema26_tmp:
+                                    passed_ema1m = True
+                            if passed_ema1m:
+                                self.contadores["ema1m"] += 1
+
                             atr = self.atr_values.get(sym, 0)
                             ema9_5 = self.ema9_5m.get(sym)
                             ema26_5 = self.ema26_5m.get(sym)
@@ -1357,6 +1368,7 @@ class ImbalanceBot:
                                     and passed_pae5m
                                     and passed_strong
                                     and passed_volume
+                                    and passed_ema1m
                                     and (fd_long or fd_short)
                                     and (
                                         (trigger_long and fd_long)
