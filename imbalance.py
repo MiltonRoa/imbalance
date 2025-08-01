@@ -67,10 +67,6 @@ FIRST_DERIV_COUNT_1M = 3
 # Factor multiplicador para validar el volumen respecto al promedio
 VOLUME_FACTOR = Decimal("1.2")
 
-# Cantidad de velas para buscar swings estructurales
-STRUCTURE_LOOKBACK = 30
-
-
 # Porcentaje del ATR utilizado como buffer para el SL
 SL_BUFFER_ATR = Decimal("0.05")
 
@@ -419,7 +415,6 @@ class ImbalanceBot:
             "pae5m": 0,
             "strong": 0,
             "volume": 0,
-            "structure": 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -436,8 +431,7 @@ class ImbalanceBot:
             f"{sym} – Contadores | Diff: {c['diff']} | "
             f"PAE1: {c['pae1']} | "
             f"PAE5m: {c['pae5m']} | "
-            f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"Struct: {c['structure']}"
+            f"Strong: {c['strong']} | Vol: {c['volume']}"
         )
         print("-" * 40)
 
@@ -468,69 +462,6 @@ class ImbalanceBot:
         elif trigger_short:
             return dec and all(v < 0 for v in vals)
         return False
-
-    def _last_swings(self, highs, lows, lookback):
-        """Obtiene el último swing high y swing low con dos velas a cada lado.
-
-        Cuando no se detecta un swing claro se usan los extremos del periodo.
-        """
-        swing_high = None
-        swing_low = None
-        if len(highs) < 5 or len(lows) < 5:
-            return None, None
-        if highs and lows:
-            h_list = list(highs)[-lookback:]
-            l_list = list(lows)[-lookback:]
-            for i in range(len(h_list) - 3, 1, -1):
-                if (
-                    h_list[i] > h_list[i - 1]
-                    and h_list[i] > h_list[i - 2]
-                    and h_list[i] > h_list[i + 1]
-                    and h_list[i] > h_list[i + 2]
-                ):
-                    swing_high = h_list[i]
-                    break
-            for i in range(len(l_list) - 3, 1, -1):
-                if (
-                    l_list[i] < l_list[i - 1]
-                    and l_list[i] < l_list[i - 2]
-                    and l_list[i] < l_list[i + 1]
-                    and l_list[i] < l_list[i + 2]
-                ):
-                    swing_low = l_list[i]
-                    break
-            if swing_high is None:
-                swing_high = max(h_list)
-            if swing_low is None:
-                swing_low = min(l_list)
-        return swing_high, swing_low
-
-    def _find_last_swings(self, sym):
-        """Wrapper para obtener los últimos swings desde el historial."""
-        highs = self.high_history.get(sym, [])
-        lows = self.low_history.get(sym, [])
-        return self._last_swings(highs, lows, STRUCTURE_LOOKBACK)
-
-    def _passes_structure_filter(self, sym, close_price, trigger_long, trigger_short):
-        """Aplica un filtro estructural basado en swings recientes."""
-        highs = self.high_history.get(sym, [])
-        lows = self.low_history.get(sym, [])
-        swing_high, swing_low = self._last_swings(highs, lows, STRUCTURE_LOOKBACK)
-        if swing_high is None or swing_low is None:
-            return True, swing_high, swing_low, None
-
-        rango_total = swing_high - swing_low
-        recorrido = None
-        passed = True
-        if trigger_long:
-            recorrido = close_price - swing_low
-            if recorrido > 0.7 * rango_total:
-                passed = False
-        elif trigger_short:
-            recorrido = swing_high - close_price
-            if recorrido > 0.7 * rango_total:
-                passed = False
-        return passed, swing_high, swing_low, recorrido
 
     def _debug_state(
         self, sym, close_price=None, open_price=None, high_val=None, low_val=None
@@ -578,11 +509,6 @@ class ImbalanceBot:
         vol_str = f"{last_vol:.6f}" if last_vol is not None else "None"
         vol_lim_str = f"{vol_limit:.6f}"
 
-        # Swings estructurales recientes
-        swing_high, swing_low = self._find_last_swings(sym)
-        swing_high_str = f"{swing_high:.6f}" if swing_high is not None else "None"
-        swing_low_str = f"{swing_low:.6f}" if swing_low is not None else "None"
-
         # ---- Expansión eliminada ----
 
         body = last.get("body")
@@ -616,7 +542,6 @@ class ImbalanceBot:
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
-            f"SH: {swing_high_str} SL: {swing_low_str} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str}",
         )
 
@@ -846,7 +771,6 @@ class ImbalanceBot:
             "pae5m": 0,
             "strong": 0,
             "volume": 0,
-            "structure": 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -1414,48 +1338,6 @@ class ImbalanceBot:
                                 self.volume_history[sym].append(volume)
                                 self.last_volume[sym] = volume
 
-                                (
-                                    passed_structure,
-                                    swing_high,
-                                    swing_low,
-                                    recorrido,
-                                ) = self._passes_structure_filter(
-                                    sym,
-                                    close_price,
-                                    trigger_long,
-                                    trigger_short,
-                                )
-                                if passed_structure:
-                                    self.contadores["structure"] += 1
-
-                                rango70 = None
-                                if swing_high is not None and swing_low is not None:
-                                    rango70 = 0.7 * (swing_high - swing_low)
-                                sh_str = (
-                                    f"{swing_high:.6f}"
-                                    if swing_high is not None
-                                    else "None"
-                                )
-                                sl_str = (
-                                    f"{swing_low:.6f}"
-                                    if swing_low is not None
-                                    else "None"
-                                )
-                                rec_str = (
-                                    f"{recorrido:.6f}"
-                                    if recorrido is not None
-                                    else "None"
-                                )
-                                r70_str = (
-                                    f"{rango70:.6f}"
-                                    if rango70 is not None
-                                    else "None"
-                                )
-                                print(
-                                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                    f"[DEBUG_structure] {sym} SH: {sh_str} SL: {sl_str} Rec: {rec_str} 70%: {r70_str}",
-                                )
-
                                 print(
                                     f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
                                 )
@@ -1468,9 +1350,6 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – volume ok? {passed_volume} (total vol: {self.contadores['volume']})"
                                 )
-                                print(
-                                    f"{sym} – structure ok? {passed_structure} (total structure: {self.contadores['structure']})"
-                                )
                                 self._log_counters(sym)
 
                                 if (
@@ -1478,7 +1357,6 @@ class ImbalanceBot:
                                     and passed_pae5m
                                     and passed_strong
                                     and passed_volume
-                                    and passed_structure
                                     and (fd_long or fd_short)
                                     and (
                                         (trigger_long and fd_long)
