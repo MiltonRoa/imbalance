@@ -464,6 +464,12 @@ class ImbalanceBot:
                     break
         return swing_high, swing_low
 
+    def _find_last_swings(self, sym):
+        """Wrapper para obtener los últimos swings desde el historial."""
+        highs = self.high_history.get(sym, [])
+        lows = self.low_history.get(sym, [])
+        return self._last_swings(highs, lows, STRUCTURE_LOOKBACK)
+
     def _passes_structure_filter(self, sym, close_price, trigger_long, trigger_short):
         """Aplica un filtro estructural basado en swings recientes."""
         highs = self.high_history.get(sym, [])
@@ -575,6 +581,11 @@ class ImbalanceBot:
         br_high_str = f"{br_high:.6f}" if br_high is not None else "None"
         br_low_str = f"{br_low:.6f}" if br_low is not None else "None"
 
+        # Swings estructurales recientes
+        swing_high, swing_low = self._find_last_swings(sym)
+        swing_high_str = f"{swing_high:.6f}" if swing_high is not None else "None"
+        swing_low_str = f"{swing_low:.6f}" if swing_low is not None else "None"
+
         # ---- Expansión eliminada ----
 
         body = last.get('body')
@@ -609,6 +620,7 @@ class ImbalanceBot:
             f"Body: {body_str} T_Body: {body_lim_str} "
             f"Dist50: {dist_val_str} T_Dist: {dist_lim_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
+            f"SH: {swing_high_str} SL: {swing_low_str} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str} "
             f"BHi: {br_high_str} BLo: {br_low_str}"
         )
