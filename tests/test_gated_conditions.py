@@ -61,7 +61,6 @@ class GatedConditionTests(unittest.TestCase):
         bot.tr_history_5m[sym] = deque([0.5]*ATR_PERIOD, maxlen=ATR_PERIOD)
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
-        bot.asymmetry[sym] = 1.0
         bot.volume_history[sym] = deque([1.0]*20, maxlen=20)
         bot.last_volume[sym] = 1.2
         bot.client = SimpleNamespace()
