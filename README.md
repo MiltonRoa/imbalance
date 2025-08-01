@@ -30,8 +30,8 @@ symbol.
 Signals are generated in real time when the 1‑minute first derivative
 shows a valid pattern – `FIRST_DERIV_COUNT_1M` consecutive values trending
 up above zero (long) or trending down below zero (short). Once this trigger
-fires, the bot checks that the 5‑minute EMAs confirm the direction (long
-when EMA₉ > EMA₂₆, short when EMA₉ < EMA₂₆).
+fires, the bot requires that on the 1‑minute chart EMA₉ sits above EMA₂₆ for
+longs (below for shorts) and that the 5‑minute EMAs confirm the direction.
 
 
 The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ to
@@ -47,6 +47,8 @@ el SL y el TP se fijan al entrar. Cuando la posición se cierra por
 cualquier motivo se cancelan las órdenes restantes para liberar margen.
 
 ## Debug Dashboard
+
+The debug log now prints the 1‑minute EMA₉ and EMA₂₆ values on every tick.
 
 You can display a live dashboard that lists all entries in `active_trades`.
 Enable it by setting `DASHBOARD=1` in the environment or by launching the
