@@ -789,6 +789,7 @@ class ImbalanceBot:
             "pae5m": 0,
             "strong": 0,
             "volume": 0,
+            "ema1m": 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
