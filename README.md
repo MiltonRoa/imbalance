@@ -27,11 +27,11 @@ The 24-hour futures volume used to rank pairs is obtained via
 `client.futures_ticker()`, which provides a `quoteVolume` field for each
 symbol.
 
-Signals are generated in real time when the 1‑minute PAE indicator shows
-a valid pattern – `PAE_COUNT_1M` consecutive values trending up above zero
-(long) or trending down below zero (short). Once this trigger fires, the
-bot checks that the 5‑minute EMAs confirm the direction (long when
-EMA₉ > EMA₂₆, short when EMA₉ < EMA₂₆).
+Signals are generated in real time when the 1‑minute first derivative
+shows a valid pattern – `FIRST_DERIV_COUNT_1M` consecutive values trending
+up above zero (long) or trending down below zero (short). Once this trigger
+fires, the bot checks that the 5‑minute EMAs confirm the direction (long
+when EMA₉ > EMA₂₆, short when EMA₉ < EMA₂₆).
 
 
 The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ to

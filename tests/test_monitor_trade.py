@@ -23,7 +23,7 @@ sys.modules.setdefault('binance', binance_stub)
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 import imbalance
-from imbalance import ImbalanceBot, INIT_CANDLES, PAE_COUNT_1M, PAE_COUNT_5M
+from imbalance import ImbalanceBot, INIT_CANDLES
 
 class MonitorTradeTest(unittest.TestCase):
     def test_orders_cancelled_when_trade_closes(self):

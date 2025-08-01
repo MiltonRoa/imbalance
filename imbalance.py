@@ -60,9 +60,8 @@ ASYMMETRY_N     = 5
 # Factor aplicado al ATR(1m) para definir el umbral de asimetría
 ASYMMETRY_FACTOR = Decimal('0.3')
 
-# Número de valores del PAE en 1 minuto y 5 minutos
+# Número de valores del PAE en 5 minutos
 # (cantidad de resultados consecutivos requeridos)
-PAE_COUNT_1M     = 3
 PAE_COUNT_5M     = 2
 
 # Cantidad de valores de la primera derivada a considerar
@@ -342,9 +341,8 @@ class ImbalanceBot:
         self.tr_history_1m     = {}
         self.prev_close_1m     = {}
 
-        # Historial de EMA9 para el cálculo del PAE de 1m
+        # Historial de EMA9 para el cálculo de la primera derivada de 1m
         self.ema_history       = {}
-        self.pae_history       = {}
         self.first_deriv_history = {}
         # Historial de EMA9 y PAE (1ᵐ derivada) para velas de 5 minutos
         self.ema_history_5m    = {}
@@ -366,7 +364,6 @@ class ImbalanceBot:
             'diff': 0,
             'asymmetry': 0,
             'pae1': 0,
-            'pae': 0,
             'pae5m': 0,
             'strong': 0,
             'volume': 0,
@@ -387,27 +384,12 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores | Diff: {c['diff']} | "
-            f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | PAE2: {c['pae']} | "
+            f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | "
             f"PAE5m: {c['pae5m']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | Dist: {c['distance']} | "
             f"MB: {c['microbreak']} | Struct: {c['structure']}"
         )
         print("-" * 40)
-
-
-
-    def _should_trigger_signal(self, pae_hist):
-        """Devuelve True para long o short si el PAE cumple el patrón."""
-        pae_vals = list(pae_hist)[-PAE_COUNT_1M:]
-        if len(pae_vals) < PAE_COUNT_1M:
-            return False, False
-
-        increasing = all(pae_vals[i] < pae_vals[i + 1] for i in range(len(pae_vals) - 1))
-        decreasing = all(pae_vals[i] > pae_vals[i + 1] for i in range(len(pae_vals) - 1))
-
-        trigger_long = increasing and all(v > 0 for v in pae_vals)
-        trigger_short = decreasing and all(v < 0 for v in pae_vals)
-        return trigger_long, trigger_short
 
     def _should_trigger_first_deriv(self, d1_hist):
         """Devuelve True para long o short si la primera derivada cumple el patrón."""
@@ -532,11 +514,6 @@ class ImbalanceBot:
         if low_val is None:
             low_val = last.get('low_val')
 
-        pae_hist = self.pae_history.get(sym)
-        if pae_hist:
-            pae_str = ", ".join(f"{v:.6f}" for v in list(pae_hist)[-PAE_COUNT_1M:])
-        else:
-            pae_str = "None"
         fd_hist = self.first_deriv_history.get(sym)
         if fd_hist:
             fd_str = ", ".join(f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:])
@@ -622,7 +599,7 @@ class ImbalanceBot:
 
         print(
             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-            f"[DEBUG_reader] FD1m: {fd_str} PAE1m: {pae_str} "
+            f"[DEBUG_reader] FD1m: {fd_str} "
             f"PAE5m: {pae5_str} Asym: {asym:.6f} "
             f"T_Asym: {asym_th:.6f} Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
@@ -843,7 +820,6 @@ class ImbalanceBot:
             'diff': 0,
             'asymmetry': 0,
             'pae1': 0,
-            'pae': 0,
             'pae5m': 0,
             'strong': 0,
             'volume': 0,
@@ -1060,9 +1036,8 @@ class ImbalanceBot:
 
                 closes = list(self.closes_history[s])
 
-                # Historial de EMA9 para el cálculo del PAE basado en cierres
-                ema_hist = deque(maxlen=PAE_COUNT_1M + 2)
-                pae_hist  = deque(maxlen=PAE_COUNT_1M)
+                # Historial de EMA9 para la primera derivada basada en cierres
+                ema_hist = deque(maxlen=FIRST_DERIV_COUNT_1M + 1)
 
                 ema9_tmp = None
                 ema26_tmp = None
@@ -1093,21 +1068,15 @@ class ImbalanceBot:
                         if ema50_tmp is not None:
                             ema50_tmp = price * (2/51) + ema50_tmp * (1 - 2/51)
 
-                    # Calcular PAE2 a partir del historial de EMA9
-                    for i in range(2, len(ema_hist)):
-                        pae_val = ema_hist[i] - 2 * ema_hist[i-1] + ema_hist[i-2]
-                        pae_hist.append(pae_val)
-
-                # Calcular primera derivada a partir del historial de EMA9
-                fd_hist = deque(maxlen=FIRST_DERIV_COUNT_1M)
-                for i in range(1, len(ema_hist)):
-                    fd_hist.append(ema_hist[i] - ema_hist[i-1])
+                    # Calcular primera derivada a partir del historial de EMA9
+                    fd_hist = deque(maxlen=FIRST_DERIV_COUNT_1M)
+                    for i in range(1, len(ema_hist)):
+                        fd_hist.append(ema_hist[i] - ema_hist[i-1])
 
                 self.ema9[s] = ema9_tmp
                 self.ema26[s] = ema26_tmp
                 self.ema50[s] = ema50_tmp
                 self.ema_history[s] = ema_hist
-                self.pae_history[s]  = pae_hist
                 self.first_deriv_history[s] = fd_hist
                 volume_history_tmp[s] = deque(vols_1m[-20:], maxlen=20)
                 valid_symbols.append(s)
@@ -1129,8 +1098,7 @@ class ImbalanceBot:
         self.ema50           = {s: self.ema50.get(s) for s in self.symbols}
         self.last_candle_high = {s: self.last_candle_high.get(s) for s in self.symbols}
         self.last_candle_low  = {s: self.last_candle_low.get(s) for s in self.symbols}
-        self.ema_history     = {s: self.ema_history.get(s, deque(maxlen=PAE_COUNT_1M + 2)) for s in self.symbols}
-        self.pae_history     = {s: self.pae_history.get(s, deque(maxlen=PAE_COUNT_1M)) for s in self.symbols}
+        self.ema_history     = {s: self.ema_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M + 1)) for s in self.symbols}
         self.first_deriv_history = {
             s: self.first_deriv_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M))
             for s in self.symbols
@@ -1219,7 +1187,7 @@ class ImbalanceBot:
                     low_val=low_val,
                 )
 
-                required = EMA_PERIOD + PAE_COUNT_1M + 2
+                required = EMA_PERIOD + FIRST_DERIV_COUNT_1M + 1
                 if len(self.closes_history[sym]) >= required:
                     prev_ema9  = self.ema9.get(sym)
                     prev_ema26 = self.ema26.get(sym)
@@ -1248,24 +1216,15 @@ class ImbalanceBot:
                         self.ema26[sym] = ema26_tmp
                         self.ema50[sym] = ema50_tmp
 
-                        ema_hist = self.ema_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M + 2))
-                        pae_hist = self.pae_history.setdefault(sym, deque(maxlen=PAE_COUNT_1M))
+                        ema_hist = self.ema_history.setdefault(sym, deque(maxlen=FIRST_DERIV_COUNT_1M + 1))
                         fd_hist = self.first_deriv_history.setdefault(sym, deque(maxlen=FIRST_DERIV_COUNT_1M))
                         ema_hist.append(ema9_tmp)
                         if len(ema_hist) >= 2:
                             fd_val = ema_hist[-1] - ema_hist[-2]
                             fd_hist.append(fd_val)
-                        pae_val = None
-                        if len(ema_hist) >= PAE_COUNT_1M + 2:
-                            pae_val = ema_hist[-1] - 2 * ema_hist[-2] + ema_hist[-3]
-                            pae_hist.append(pae_val)
                         print(
                             datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                             f"[DEBUG_PAE] {sym} FD: " + ", ".join(f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:])
-                        )
-                        print(
-                            datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                            f"[DEBUG_PAE] {sym} PAEs: " + ", ".join(f"{v:.6f}" for v in list(pae_hist)[-PAE_COUNT_1M:])
                         )
 
                         prev_close1m = self.prev_close_1m.get(sym)
@@ -1308,119 +1267,112 @@ class ImbalanceBot:
                         )
 
                         fd_long, fd_short = self._should_trigger_first_deriv(fd_hist)
-                        pae_vals = list(pae_hist)[-PAE_COUNT_1M:]
 
                         if fd_long or fd_short:
                             self.contadores['pae1'] += 1
+                            trigger_long, trigger_short = fd_long, fd_short
 
-                            trigger_long, trigger_short = self._should_trigger_signal(pae_hist)
-                            if trigger_long or trigger_short:
-                                self.contadores['pae'] += 1
+                            atr = self.atr_values.get(sym, 0)
+                            ema9_5 = self.ema9_5m.get(sym)
+                            ema26_5 = self.ema26_5m.get(sym)
+                            diff5 = (
+                                abs(ema9_5 - ema26_5)
+                                if ema9_5 is not None and ema26_5 is not None
+                                else 0
+                            )
+                            atr_factor = atr * float(DIFF_FACTOR)
 
-                                atr = self.atr_values.get(sym, 0)
-                                ema9_5 = self.ema9_5m.get(sym)
-                                ema26_5 = self.ema26_5m.get(sym)
-                                diff5 = (
-                                    abs(ema9_5 - ema26_5)
-                                    if ema9_5 is not None and ema26_5 is not None
-                                    else 0
+                            if (
+                                now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
+                                and atr > 0
+                                and ema9_5 is not None and ema26_5 is not None
+                            ):
+
+                                asymmetry = self.asymmetry.get(sym, 0)
+
+                                pae5_hist = self.pae_history_5m.get(sym, [])
+                                pae5_str = ", ".join(
+                                    f"{v:.6f}" for v in list(pae5_hist)[-PAE_COUNT_5M:]
+                                ) or "None"
+                                asym_threshold = (
+                                    self.atr_values_1m.get(sym, 0)
+                                    * float(ASYMMETRY_FACTOR)
                                 )
-                                atr_factor = atr * float(DIFF_FACTOR)
+                                last_closes = list(self.closes_history[sym])[-3:]
+                                closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
 
-                                if (
-                                    now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
-                                    and atr > 0
-                                    and ema9_5 is not None and ema26_5 is not None
-                                ):
+                            # ---- Expansión eliminada ----
+                                fd_str = ", ".join(
+                                    f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
+                                )
+                                print(
+                                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                    f"[DEBUG_reader] FD1m: {fd_str} PAE5m: {pae5_str} "
+                                    f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
+                                    f"Closes: {closes_str} Diff5: {diff5:.6f} "
+                                    f"T_Diff: {atr_factor:.6f}"
+                                )
+                                self._log_counters(sym)
 
-                                    asymmetry = self.asymmetry.get(sym, 0)
-
-                                    pae5_hist = self.pae_history_5m.get(sym, [])
-                                    pae5_str = ", ".join(
-                                        f"{v:.6f}" for v in list(pae5_hist)[-PAE_COUNT_5M:]
-                                    ) or "None"
-                                    asym_threshold = (
-                                        self.atr_values_1m.get(sym, 0)
-                                        * float(ASYMMETRY_FACTOR)
+                                passed_diff = diff5 > atr_factor
+                                passed_asym = (
+                                    (asymmetry > asym_threshold and trigger_long)
+                                    or (asymmetry < -asym_threshold and trigger_short)
+                                )
+                                passed_pae5m = False
+                                if pae5_hist:
+                                    passed_pae5m = self._passes_pae5m_filter(
+                                        pae5_hist, trigger_long, trigger_short
                                     )
-                                    last_closes = list(self.closes_history[sym])[-3:]
-                                    pae_str = ", ".join(f"{v:.6f}" for v in pae_vals)
-                                    closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
-
-                                # ---- Expansión eliminada ----
-                                    fd_str = ", ".join(
-                                        f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
-                                    )
-                                    print(
-                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                        f"[DEBUG_reader] FD1m: {fd_str} PAE1m: {pae_str} "
-                                        f"PAE5m: {pae5_str} "
-                                        f"Asym: {asymmetry:.6f} T_Asym: {asym_threshold:.6f} "
-                                        f"Closes: {closes_str} Diff5: {diff5:.6f} "
-                                        f"T_Diff: {atr_factor:.6f}"
-                                    )
-                                    self._log_counters(sym)
-
-
-                                    passed_diff = diff5 > atr_factor
-                                    passed_asym = (
-                                        (asymmetry > asym_threshold and trigger_long)
-                                        or (asymmetry < -asym_threshold and trigger_short)
-                                    )
-                                    passed_pae5m = False
-                                    if pae5_hist:
-                                        passed_pae5m = self._passes_pae5m_filter(
-                                            pae5_hist, trigger_long, trigger_short
-                                        )
 
                                 # ---- Vela fuerte ----
+                                if trigger_long:
+                                    passed_strong = body > 0 and abs(body) > body_limit
+                                elif trigger_short:
+                                    passed_strong = body < 0 and abs(body) > body_limit
+                                else:
+                                    passed_strong = abs(body) > body_limit
+
+                                if passed_strong:
+                                    self.contadores['strong'] += 1
+
+                                if passed_diff:
+                                    self.contadores['diff'] += 1
+                                if passed_asym:
+                                    self.contadores['asymmetry'] += 1
+                                if passed_pae5m:
+                                    self.contadores['pae5m'] += 1
+
+                                # ---- Filtro de volumen ----
+                                avg_vol_prev = sum(self.volume_history.get(sym, [])) / len(self.volume_history.get(sym, [])) if self.volume_history.get(sym) else 0
+                                passed_volume = volume >= avg_vol_prev * float(VOLUME_FACTOR)
+                                if passed_volume:
+                                    self.contadores['volume'] += 1
+
+                                print(
+                                    datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                    f"[DEBUG_volume] {sym} Vol: {volume:.6f} Lim: {(avg_vol_prev * float(VOLUME_FACTOR)):.6f}"
+                                )
+
+                                self.volume_history[sym].append(volume)
+                                self.last_volume[sym] = volume
+
+                                ema50_val = self.ema50.get(sym)
+                                atr1 = self.atr_values_1m.get(sym, 0)
+                                dist_limit_price = atr1 * float(DIST_EMA_FACTOR)
+                                passed_distance = True
+                                limit_price = None
+                                if ema50_val is not None:
                                     if trigger_long:
-                                        passed_strong = body > 0 and abs(body) > body_limit
+                                        limit_price = ema50_val + dist_limit_price
+                                        if close_price > limit_price:
+                                            passed_distance = False
                                     elif trigger_short:
-                                        passed_strong = body < 0 and abs(body) > body_limit
-                                    else:
-                                        passed_strong = abs(body) > body_limit
-
-                                    if passed_strong:
-                                        self.contadores['strong'] += 1
-
-                                    if passed_diff:
-                                        self.contadores['diff'] += 1
-                                    if passed_asym:
-                                        self.contadores['asymmetry'] += 1
-                                    if passed_pae5m:
-                                        self.contadores['pae5m'] += 1
-
-                                    # ---- Filtro de volumen ----
-                                    avg_vol_prev = sum(self.volume_history.get(sym, [])) / len(self.volume_history.get(sym, [])) if self.volume_history.get(sym) else 0
-                                    passed_volume = volume >= avg_vol_prev * float(VOLUME_FACTOR)
-                                    if passed_volume:
-                                        self.contadores['volume'] += 1
-
-                                    print(
-                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
-                                        f"[DEBUG_volume] {sym} Vol: {volume:.6f} Lim: {(avg_vol_prev * float(VOLUME_FACTOR)):.6f}"
-                                    )
-
-                                    self.volume_history[sym].append(volume)
-                                    self.last_volume[sym] = volume
-
-                                    ema50_val = self.ema50.get(sym)
-                                    atr1 = self.atr_values_1m.get(sym, 0)
-                                    dist_limit_price = atr1 * float(DIST_EMA_FACTOR)
-                                    passed_distance = True
-                                    limit_price = None
-                                    if ema50_val is not None:
-                                        if trigger_long:
-                                            limit_price = ema50_val + dist_limit_price
-                                            if close_price > limit_price:
-                                                passed_distance = False
-                                        elif trigger_short:
-                                            limit_price = ema50_val - dist_limit_price
-                                            if close_price < limit_price:
-                                                passed_distance = False
-                                    if passed_distance:
-                                        self.contadores['distance'] += 1
+                                        limit_price = ema50_val - dist_limit_price
+                                        if close_price < limit_price:
+                                            passed_distance = False
+                                if passed_distance:
+                                    self.contadores['distance'] += 1
 
                                     limit_price_str = f"{limit_price:.6f}" if limit_price is not None else "None"
                                     print(
