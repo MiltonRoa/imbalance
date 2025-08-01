@@ -80,6 +80,9 @@ VOLUME_FACTOR = Decimal('1.2')
 # Cantidad de velas previas a considerar para la ruptura
 MICROBREAK_LOOKBACK = 2
 
+# Cantidad de velas para buscar swings estructurales
+STRUCTURE_LOOKBACK = 30
+
 
 # Porcentaje del ATR utilizado como buffer para el SL
 SL_BUFFER_ATR = Decimal('0.05')
@@ -369,6 +372,7 @@ class ImbalanceBot:
             'volume': 0,
             'distance': 0,
             'microbreak': 0,
+            'structure': 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -386,7 +390,7 @@ class ImbalanceBot:
             f"Asym: {c['asymmetry']} | PAE1: {c['pae1']} | PAE2: {c['pae']} | "
             f"PAE5m: {c['pae5m']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | Dist: {c['distance']} | "
-            f"MB: {c['microbreak']}"
+            f"MB: {c['microbreak']} | Struct: {c['structure']}"
         )
         print("-" * 40)
 
@@ -432,6 +436,54 @@ class ImbalanceBot:
         elif trigger_short:
             return dec and all(v < 0 for v in vals)
         return False
+
+    def _last_swings(self, highs, lows, lookback):
+        """Obtiene el último swing high y swing low con dos velas a cada lado."""
+        swing_high = None
+        swing_low = None
+        if highs and lows:
+            h_list = list(highs)[-lookback:]
+            l_list = list(lows)[-lookback:]
+            for i in range(len(h_list) - 2, 1, -1):
+                if (
+                    h_list[i] > h_list[i - 1]
+                    and h_list[i] > h_list[i - 2]
+                    and h_list[i] > h_list[i + 1]
+                    and h_list[i] > h_list[i + 2]
+                ):
+                    swing_high = h_list[i]
+                    break
+            for i in range(len(l_list) - 2, 1, -1):
+                if (
+                    l_list[i] < l_list[i - 1]
+                    and l_list[i] < l_list[i - 2]
+                    and l_list[i] < l_list[i + 1]
+                    and l_list[i] < l_list[i + 2]
+                ):
+                    swing_low = l_list[i]
+                    break
+        return swing_high, swing_low
+
+    def _passes_structure_filter(self, sym, close_price, trigger_long, trigger_short):
+        """Aplica un filtro estructural basado en swings recientes."""
+        highs = self.high_history.get(sym, [])
+        lows = self.low_history.get(sym, [])
+        swing_high, swing_low = self._last_swings(highs, lows, STRUCTURE_LOOKBACK)
+        if swing_high is None or swing_low is None:
+            return True, swing_high, swing_low, None
+
+        rango_total = swing_high - swing_low
+        recorrido = None
+        passed = True
+        if trigger_long:
+            recorrido = close_price - swing_low
+            if recorrido > 0.7 * rango_total:
+                passed = False
+        elif trigger_short:
+            recorrido = swing_high - close_price
+            if recorrido > 0.7 * rango_total:
+                passed = False
+        return passed, swing_high, swing_low, recorrido
 
     def _passes_microbreak(self, sym, close_price, trigger_long, trigger_short):
         """Verifica si el cierre supera máximos o mínimos recientes."""
@@ -776,6 +828,7 @@ class ImbalanceBot:
             'volume': 0,
             'distance': 0,
             'microbreak': 0,
+            'structure': 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -1315,6 +1368,27 @@ class ImbalanceBot:
                                         f"[DEBUG_distance] {sym} Close: {close_price:.6f} Lim: {limit_price_str}"
                                     )
 
+                                    passed_structure, swing_high, swing_low, recorrido = self._passes_structure_filter(
+                                        sym,
+                                        close_price,
+                                        trigger_long,
+                                        trigger_short,
+                                    )
+                                    if passed_structure:
+                                        self.contadores['structure'] += 1
+
+                                    rango70 = None
+                                    if swing_high is not None and swing_low is not None:
+                                        rango70 = 0.7 * (swing_high - swing_low)
+                                    sh_str = f"{swing_high:.6f}" if swing_high is not None else "None"
+                                    sl_str = f"{swing_low:.6f}" if swing_low is not None else "None"
+                                    rec_str = f"{recorrido:.6f}" if recorrido is not None else "None"
+                                    r70_str = f"{rango70:.6f}" if rango70 is not None else "None"
+                                    print(
+                                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                                        f"[DEBUG_structure] {sym} SH: {sh_str} SL: {sl_str} Rec: {rec_str} 70%: {r70_str}"
+                                    )
+
                                     passed_micro, br_high, br_low = self._passes_microbreak(
                                         sym,
                                         close_price,
@@ -1350,6 +1424,9 @@ class ImbalanceBot:
                                         f"{sym} – distance ok? {passed_distance} (total dist: {self.contadores['distance']})"
                                     )
                                     print(
+                                        f"{sym} – structure ok? {passed_structure} (total structure: {self.contadores['structure']})"
+                                    )
+                                    print(
                                         f"{sym} – micro ok? {passed_micro} (total micro: {self.contadores['microbreak']})"
                                     )
                                     self._log_counters(sym)
@@ -1361,6 +1438,7 @@ class ImbalanceBot:
                                         and passed_strong
                                         and passed_volume
                                         and passed_distance
+                                        and passed_structure
                                         and passed_micro
                                         and (fd_long or fd_short)
                                         and (
