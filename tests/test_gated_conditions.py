@@ -78,7 +78,6 @@ class GatedConditionTests(unittest.TestCase):
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(False, False)))
-        patches.enter_context(unittest.mock.patch.object(bot, '_passes_structure_filter', return_value=(True, None, None, 0)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
         patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
@@ -92,7 +91,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
-        self.assertEqual(c['structure'], 0)
 
     def test_counters_increment_when_fd_passes(self):
         bot, sym = self._setup_bot()
@@ -100,7 +98,6 @@ class GatedConditionTests(unittest.TestCase):
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
-        patches.enter_context(unittest.mock.patch.object(bot, '_passes_structure_filter', return_value=(True, None, None, 0)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
         patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
@@ -114,7 +111,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
-        self.assertEqual(c['structure'], 1)
 
     def test_long_fails_when_body_below_threshold(self):
         bot, sym = self._setup_bot()
@@ -146,47 +142,6 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['strong'], 0)
 
-    def test_structure_counter_increment_when_passes(self):
-        bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
-        patches.enter_context(unittest.mock.patch.object(bot, '_passes_structure_filter', return_value=(True, None, None, 0)))
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
-        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
-        def noop(*a, **k):
-            pass
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
-        self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['structure'], 1)
-
-    def test_structure_counter_not_increment_when_fails(self):
-        bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
-        patches.enter_context(unittest.mock.patch.object(bot, '_passes_structure_filter', return_value=(False, None, None, 0)))
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
-        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
-        def noop(*a, **k):
-            pass
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
-        self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['structure'], 0)
-
-    def test_structure_filter_rejects_when_recorrido_exceeds_70pct(self):
-        bot = ImbalanceBot('k', 's')
-        sym = 'TESTUSDT'
-        bot.high_history[sym] = deque([], maxlen=INIT_CANDLES)
-        bot.low_history[sym] = deque([], maxlen=INIT_CANDLES)
-        with unittest.mock.patch.object(bot, '_last_swings', return_value=(100, 80)):
-            passed, sh, sl, rec = bot._passes_structure_filter(sym, 97, True, False)
-        self.assertFalse(passed)
-        self.assertEqual(rec, 17)
 
 if __name__ == '__main__':
     unittest.main()
