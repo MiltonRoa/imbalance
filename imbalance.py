@@ -466,7 +466,14 @@ class ImbalanceBot:
         return False
 
     def _debug_state(
-        self, sym, close_price=None, open_price=None, high_val=None, low_val=None
+        self,
+        sym,
+        close_price=None,
+        open_price=None,
+        high_val=None,
+        low_val=None,
+        ema9_1m=None,
+        ema26_1m=None,
     ):
         """Imprime los valores actuales de los indicadores principales."""
         last = self._last_debug.get(sym, {})
@@ -478,6 +485,10 @@ class ImbalanceBot:
             high_val = last.get("high_val")
         if low_val is None:
             low_val = last.get("low_val")
+        if ema9_1m is None:
+            ema9_1m = last.get("ema9_1m")
+        if ema26_1m is None:
+            ema26_1m = last.get("ema26_1m")
 
         fd_hist = self.first_deriv_history.get(sym)
         if fd_hist:
@@ -531,16 +542,21 @@ class ImbalanceBot:
                 "low_val": low_val,
                 "body": body,
                 "body_limit": body_limit,
+                "ema9_1m": ema9_1m,
+                "ema26_1m": ema26_1m,
             }
 
         body_str = f"{body:.6f}" if body is not None else "None"
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
+        ema9_1m_str = f"{ema9_1m:.6f}" if ema9_1m is not None else "None"
+        ema26_1m_str = f"{ema26_1m:.6f}" if ema26_1m is not None else "None"
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] FD1m: {fd_str} "
             f"PAE5m: {pae5_str} "
             f"Closes: {closes_str} "
+            f"EMA9_1m: {ema9_1m_str} EMA26_1m: {ema26_1m_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
@@ -1148,18 +1164,14 @@ class ImbalanceBot:
                 volume = float(k.get("v", 0))
                 is_closed = k.get("x", False)
 
-                self._debug_state(
-                    sym,
-                    close_price=close_price,
-                    open_price=open_val,
-                    high_val=high_val,
-                    low_val=low_val,
-                )
-
                 required = EMA_PERIOD + FIRST_DERIV_COUNT_1M + 1
+                ema9_tmp = None
+                ema26_tmp = None
+                ema50_tmp = None
                 if len(self.closes_history[sym]) >= required:
                     prev_ema9 = self.ema9.get(sym)
                     prev_ema26 = self.ema26.get(sym)
+                    prev_ema50 = self.ema50.get(sym)
                     if prev_ema9 is None:
                         prev_ema9 = (
                             sum(list(self.closes_history[sym])[-EMA_PERIOD:])
@@ -1167,10 +1179,7 @@ class ImbalanceBot:
                         )
                     if prev_ema26 is None and len(self.closes_history[sym]) >= 26:
                         prev_ema26 = sum(list(self.closes_history[sym])[-26:]) / 26
-
                     ema9_tmp = close_price * (2 / 10) + prev_ema9 * (1 - 2 / 10)
-                    ema26_tmp = None
-                    prev_ema50 = self.ema50.get(sym)
                     if prev_ema26 is not None:
                         ema26_tmp = close_price * (2 / 27) + prev_ema26 * (1 - 2 / 27)
                     ema50_tmp = (
@@ -1179,6 +1188,17 @@ class ImbalanceBot:
                         else close_price * (2 / 51) + prev_ema50 * (1 - 2 / 51)
                     )
 
+                self._debug_state(
+                    sym,
+                    close_price=close_price,
+                    open_price=open_val,
+                    high_val=high_val,
+                    low_val=low_val,
+                    ema9_1m=ema9_tmp,
+                    ema26_1m=ema26_tmp,
+                )
+
+                if len(self.closes_history[sym]) >= required:
                     now_ts = time.time()
 
                     if is_closed:
