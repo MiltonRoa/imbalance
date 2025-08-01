@@ -23,7 +23,6 @@ from imbalance import (
     ImbalanceBot,
     EMA_PERIOD,
     INIT_CANDLES,
-    PAE_COUNT_1M,
     PAE_COUNT_5M,
     FIRST_DERIV_COUNT_1M,
     ATR_PERIOD,
@@ -47,12 +46,11 @@ class GatedConditionTests(unittest.TestCase):
     def _setup_bot(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
-        req = EMA_PERIOD + PAE_COUNT_1M + 2
+        req = EMA_PERIOD + FIRST_DERIV_COUNT_1M + 1
         bot.symbols = [sym]
         bot.closes_history[sym] = deque([1.0]*req, maxlen=INIT_CANDLES)
         bot.high_history[sym] = deque([1.0]*3, maxlen=INIT_CANDLES)
         bot.low_history[sym] = deque([0.5]*3, maxlen=INIT_CANDLES)
-        bot.pae_history[sym] = deque([0.1]*PAE_COUNT_1M, maxlen=PAE_COUNT_1M)
         bot.pae_history_5m[sym] = deque([0.1, 0.2], maxlen=PAE_COUNT_5M)
         bot.first_deriv_history[sym] = deque([0.1]*FIRST_DERIV_COUNT_1M, maxlen=FIRST_DERIV_COUNT_1M)
         bot.ema9_5m[sym] = 2.0
@@ -81,7 +79,6 @@ class GatedConditionTests(unittest.TestCase):
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(False, False)))
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_signal', return_value=(True, False)))
         patches.enter_context(unittest.mock.patch.object(bot, '_passes_structure_filter', return_value=(True, None, None, 0)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
@@ -92,7 +89,6 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         c = bot.contadores
         self.assertEqual(c['pae1'], 0)
-        self.assertEqual(c['pae'], 0)
         self.assertEqual(c['diff'], 0)
         self.assertEqual(c['pae5m'], 0)
         self.assertEqual(c['strong'], 0)
@@ -105,7 +101,6 @@ class GatedConditionTests(unittest.TestCase):
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_signal', return_value=(True, False)))
         patches.enter_context(unittest.mock.patch.object(bot, '_passes_structure_filter', return_value=(True, None, None, 0)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
@@ -116,7 +111,6 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         c = bot.contadores
         self.assertEqual(c['pae1'], 1)
-        self.assertEqual(c['pae'], 1)
         self.assertEqual(c['diff'], 1)
         self.assertEqual(c['pae5m'], 1)
         self.assertEqual(c['strong'], 1)
@@ -129,7 +123,6 @@ class GatedConditionTests(unittest.TestCase):
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_signal', return_value=(True, False)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
         patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
@@ -145,7 +138,6 @@ class GatedConditionTests(unittest.TestCase):
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_signal', return_value=(True, False)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
         patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
@@ -161,7 +153,6 @@ class GatedConditionTests(unittest.TestCase):
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_signal', return_value=(True, False)))
         patches.enter_context(unittest.mock.patch.object(bot, '_passes_structure_filter', return_value=(True, None, None, 0)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
@@ -178,7 +169,6 @@ class GatedConditionTests(unittest.TestCase):
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_signal', return_value=(True, False)))
         patches.enter_context(unittest.mock.patch.object(bot, '_passes_structure_filter', return_value=(False, None, None, 0)))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state'))
