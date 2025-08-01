@@ -441,10 +441,12 @@ class ImbalanceBot:
         """Obtiene el último swing high y swing low con dos velas a cada lado."""
         swing_high = None
         swing_low = None
+        if len(highs) < 5 or len(lows) < 5:
+            return None, None
         if highs and lows:
             h_list = list(highs)[-lookback:]
             l_list = list(lows)[-lookback:]
-            for i in range(len(h_list) - 2, 1, -1):
+            for i in range(len(h_list) - 3, 1, -1):
                 if (
                     h_list[i] > h_list[i - 1]
                     and h_list[i] > h_list[i - 2]
@@ -453,7 +455,7 @@ class ImbalanceBot:
                 ):
                     swing_high = h_list[i]
                     break
-            for i in range(len(l_list) - 2, 1, -1):
+            for i in range(len(l_list) - 3, 1, -1):
                 if (
                     l_list[i] < l_list[i - 1]
                     and l_list[i] < l_list[i - 2]
