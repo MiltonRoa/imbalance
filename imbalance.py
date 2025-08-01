@@ -991,31 +991,54 @@ class ImbalanceBot:
             self.last_candle_low[s] = None
 
         # 5) Precargar historiales, EMAs y ATR(1m)
+        valid_symbols = []
         for s in self.symbols:
             try:
-                klines = await self.client.futures_klines(
-                    symbol=s, interval='1m', limit=INIT_CANDLES
-                )
+                success = False
                 trs_1m = []
                 prev_close1m = None
                 vols_1m = []
-                for candle in klines:
-                    high_v  = float(candle[2])
-                    low_v   = float(candle[3])
-                    close_v = float(candle[4])
-                    vol_v   = float(candle[5])
-                    self.closes_history[s].append(close_v)
-                    self.high_history[s].append(high_v)
-                    self.low_history[s].append(low_v)
-                    vols_1m.append(vol_v)
-                    if prev_close1m is not None:
-                        tr = max(high_v - low_v,
-                                 abs(high_v - prev_close1m),
-                                 abs(low_v - prev_close1m))
-                    else:
-                        tr = high_v - low_v
-                    trs_1m.append(tr)
-                    prev_close1m = close_v
+                for attempt in range(2):
+                    klines = await self.client.futures_klines(
+                        symbol=s, interval='1m', limit=INIT_CANDLES
+                    )
+                    # Reiniciar listas para cada intento
+                    self.closes_history[s].clear()
+                    self.high_history[s].clear()
+                    self.low_history[s].clear()
+                    trs_1m = []
+                    prev_close1m = None
+                    vols_1m = []
+                    for candle in klines:
+                        high_v  = float(candle[2])
+                        low_v   = float(candle[3])
+                        close_v = float(candle[4])
+                        vol_v   = float(candle[5])
+                        self.closes_history[s].append(close_v)
+                        self.high_history[s].append(high_v)
+                        self.low_history[s].append(low_v)
+                        vols_1m.append(vol_v)
+                        if prev_close1m is not None:
+                            tr = max(
+                                high_v - low_v,
+                                abs(high_v - prev_close1m),
+                                abs(low_v - prev_close1m),
+                            )
+                        else:
+                            tr = high_v - low_v
+                        trs_1m.append(tr)
+                        prev_close1m = close_v
+
+                    if len(self.high_history[s]) >= 5 and len(self.low_history[s]) >= 5:
+                        success = True
+                        break
+
+                if not success:
+                    print(
+                        datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
+                        f"[INIT] Datos insuficientes para {s}, descartando",
+                    )
+                    continue
 
                 if klines:
                     last = klines[-1]
@@ -1080,15 +1103,31 @@ class ImbalanceBot:
                 self.pae_history[s]  = pae_hist
                 self.first_deriv_history[s] = fd_hist
                 volume_history_tmp[s] = deque(vols_1m[-20:], maxlen=20)
-
-
-
+                valid_symbols.append(s)
 
             except Exception as e:
                 print(
                     datetime.now(LOCAL_TZ).strftime('%H:%M:%S'),
                     f"[ERROR] Al precargar datos de {s}:", e,
                 )
+
+        # Actualizar la lista de símbolos válidos y limpiar estructuras
+        self.symbols = valid_symbols
+        self.last_signal_time = {s: self.last_signal_time.get(s, 0) for s in self.symbols}
+        self.closes_history  = {s: self.closes_history.get(s, deque(maxlen=INIT_CANDLES)) for s in self.symbols}
+        self.high_history    = {s: self.high_history.get(s, deque(maxlen=INIT_CANDLES)) for s in self.symbols}
+        self.low_history     = {s: self.low_history.get(s, deque(maxlen=INIT_CANDLES)) for s in self.symbols}
+        self.ema9            = {s: self.ema9.get(s) for s in self.symbols}
+        self.ema26           = {s: self.ema26.get(s) for s in self.symbols}
+        self.ema50           = {s: self.ema50.get(s) for s in self.symbols}
+        self.last_candle_high = {s: self.last_candle_high.get(s) for s in self.symbols}
+        self.last_candle_low  = {s: self.last_candle_low.get(s) for s in self.symbols}
+        self.ema_history     = {s: self.ema_history.get(s, deque(maxlen=PAE_COUNT_1M + 2)) for s in self.symbols}
+        self.pae_history     = {s: self.pae_history.get(s, deque(maxlen=PAE_COUNT_1M)) for s in self.symbols}
+        self.first_deriv_history = {
+            s: self.first_deriv_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M))
+            for s in self.symbols
+        }
 
         self.tr_history_1m = {s: tr_history_1m_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols}
         self.prev_close_1m = {s: prev_close_1m_tmp.get(s) for s in self.symbols}
