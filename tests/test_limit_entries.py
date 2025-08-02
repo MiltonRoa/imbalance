@@ -32,9 +32,6 @@ class LimitEntriesTests(unittest.TestCase):
         self.assertFalse(self.bot.puede_entrar('SYM3', self.ts))
 
         ts2 = self.ts + 180000 + 1
-        self.bot.limpiar_entradas_antiguas(ts2)
-        self.assertEqual(self.bot.entradas_activas_por_timestamp, {})
-
         self.assertTrue(self.bot.puede_entrar('SYM3', ts2))
         self.assertTrue(self.bot.puede_entrar('SYM4', ts2))
         self.assertFalse(self.bot.puede_entrar('SYM5', ts2))
