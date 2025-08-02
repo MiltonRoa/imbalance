@@ -434,8 +434,13 @@ class ImbalanceBot:
         # Últimos valores mostrados en _debug_state por símbolo
         self._last_debug = {}
 
+    def reset_counters(self):
+        """Pone en cero todos los contadores de condiciones."""
+        for k in self.contadores.keys():
+            self.contadores[k] = 0
+
     def _log_counters(self, sym):
-        """Imprime los contadores actuales separados por una línea."""
+        """Imprime y reinicia los contadores actuales."""
         c = self.contadores
         print("-" * 40)
         print(
@@ -446,6 +451,7 @@ class ImbalanceBot:
             f"EMA1m: {c['ema1m']} | BRatio: {c['bodyratio']}"
         )
         print("-" * 40)
+        self.reset_counters()
 
     def limpiar_entradas_antiguas(self, timestamp_actual, ventana=180000):
         limite = timestamp_actual - ventana
