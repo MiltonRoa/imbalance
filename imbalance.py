@@ -426,6 +426,7 @@ class ImbalanceBot:
             "volume": 0,
             "ema1m": 0,
             "bodyratio": 0,
+            "timestamp": 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -434,24 +435,33 @@ class ImbalanceBot:
         # Últimos valores mostrados en _debug_state por símbolo
         self._last_debug = {}
 
-    def reset_counters(self):
-        """Pone en cero todos los contadores de condiciones."""
-        for k in self.contadores.keys():
-            self.contadores[k] = 0
+    def reset_counters(self, keys=None):
+        """Pone en cero los contadores indicados.
+
+        Si no se especifican claves, solo se reinicia el contador de
+        "timestamp" para mantener el total acumulado de los demás
+        contadores.
+        """
+        if keys is None:
+            keys = ["timestamp"]
+
+        for k in keys:
+            if k in self.contadores:
+                self.contadores[k] = 0
 
     def _log_counters(self, sym):
         """Imprime y reinicia los contadores actuales."""
         c = self.contadores
         print("-" * 40)
         print(
-            f"{sym} – Contadores | Diff: {c['diff']} | "
+            f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"PAE1: {c['pae1']} | "
             f"PAE5m: {c['pae5m']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"EMA1m: {c['ema1m']} | BRatio: {c['bodyratio']}"
         )
         print("-" * 40)
-        self.reset_counters()
+        self.reset_counters(["timestamp"])
 
     def limpiar_entradas_antiguas(self, timestamp_actual, ventana=180000):
         limite = timestamp_actual - ventana
@@ -825,6 +835,7 @@ class ImbalanceBot:
             "volume": 0,
             "ema1m": 0,
             "bodyratio": 0,
+            "timestamp": 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
