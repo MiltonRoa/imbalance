@@ -61,6 +61,11 @@ PAE_COUNT_5M = 2
 # Cantidad de valores de la primera derivada a considerar
 FIRST_DERIV_COUNT_1M = 3
 
+# Umbral de relación del cuerpo respecto al promedio reciente
+BODY_RATIO_THRESHOLD = Decimal("0.7")
+# Periodo para calcular el promedio del cuerpo
+BODY_AVG_PERIOD = 5
+
 # Número de velas consecutivas para el filtro direccional
 # (se usaba para el filtro direccional, pero se eliminó)
 
@@ -372,6 +377,7 @@ class ImbalanceBot:
         self.low_history = {}
         self.volume_history = {}
         self.last_volume = {}
+        self.body_history = {}
 
         # EMAs para las señales por cruce
         self.ema9 = {}
@@ -416,6 +422,7 @@ class ImbalanceBot:
             "strong": 0,
             "volume": 0,
             "ema1m": 0,
+            "bodyratio": 0,
         }
 
         # Modo depuración para imprimir detalles de órdenes
@@ -433,7 +440,7 @@ class ImbalanceBot:
             f"PAE1: {c['pae1']} | "
             f"PAE5m: {c['pae5m']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"EMA1m: {c['ema1m']}"
+            f"EMA1m: {c['ema1m']} | BRatio: {c['bodyratio']}"
         )
         print("-" * 40)
 
@@ -550,6 +557,8 @@ class ImbalanceBot:
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
         ema9_1m_str = f"{ema9_1m:.6f}" if ema9_1m is not None else "None"
         ema26_1m_str = f"{ema26_1m:.6f}" if ema26_1m is not None else "None"
+        body_hist = self.body_history.get(sym, [])
+        avg_body = sum(body_hist) / len(body_hist) if body_hist else 0
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -558,7 +567,7 @@ class ImbalanceBot:
             f"Closes: {closes_str} "
             f"EMA9_1m: {ema9_1m_str} EMA26_1m: {ema26_1m_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
-            f"Body: {body_str} T_Body: {body_lim_str} "
+            f"Body: {body_str} T_Body: {body_lim_str} AvgBody: {avg_body:.6f} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str}",
         )
@@ -790,6 +799,7 @@ class ImbalanceBot:
             "strong": 0,
             "volume": 0,
             "ema1m": 0,
+            "bodyratio": 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
         #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
@@ -832,6 +842,7 @@ class ImbalanceBot:
         atr_1m_tmp = {}
         volume_history_tmp = {}
         last_volume_tmp = {}
+        body_history_tmp = {}
         for sym in usdt_tickers:
             klines = await self.client.futures_klines(
                 symbol=sym, interval="5m", limit=60
@@ -970,10 +981,14 @@ class ImbalanceBot:
                         low_v = float(candle[3])
                         close_v = float(candle[4])
                         vol_v = float(candle[5])
+                        body_v = abs(float(candle[4]) - float(candle[1]))
                         self.closes_history[s].append(close_v)
                         self.high_history[s].append(high_v)
                         self.low_history[s].append(low_v)
                         vols_1m.append(vol_v)
+                        body_history_tmp.setdefault(
+                            s, deque(maxlen=INIT_CANDLES)
+                        ).append(body_v)
                         if prev_close1m is not None:
                             tr = max(
                                 high_v - low_v,
@@ -1100,6 +1115,10 @@ class ImbalanceBot:
             s: volume_history_tmp.get(s, deque(maxlen=20)) for s in self.symbols
         }
         self.last_volume = {s: last_volume_tmp.get(s) for s in self.symbols}
+        self.body_history = {
+            s: body_history_tmp.get(s, deque(maxlen=INIT_CANDLES))
+            for s in self.symbols
+        }
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -1264,11 +1283,25 @@ class ImbalanceBot:
                         open_val = float(k.get("o", 0))
                         body = close_price - open_val
                         body_limit = 0.4 * atr
+                        hist = self.body_history.setdefault(
+                            sym, deque(maxlen=INIT_CANDLES)
+                        )
+                        recent = list(hist)[-BODY_AVG_PERIOD:]
+                        avg_body_prev = (
+                            sum(recent) / len(recent) if recent else 0
+                        )
+                        body_ratio = (
+                            abs(body) / avg_body_prev if avg_body_prev else 0
+                        )
+                        passed_body_ratio = len(hist) >= BODY_AVG_PERIOD and body_ratio >= float(
+                            BODY_RATIO_THRESHOLD
+                        )
 
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                            f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}",
+                            f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f} Avg5: {avg_body_prev:.6f}",
                         )
+                        hist.append(abs(body))
 
                         fd_long, fd_short = self._should_trigger_first_deriv(fd_hist)
 
@@ -1362,6 +1395,9 @@ class ImbalanceBot:
                                 if passed_volume:
                                     self.contadores["volume"] += 1
 
+                                if passed_body_ratio:
+                                    self.contadores["bodyratio"] += 1
+
                                 print(
                                     datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                                     f"[DEBUG_volume] {sym} Vol: {volume:.6f} Lim: {(avg_vol_prev * float(VOLUME_FACTOR)):.6f}",
@@ -1382,6 +1418,9 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – volume ok? {passed_volume} (total vol: {self.contadores['volume']})"
                                 )
+                                print(
+                                    f"{sym} – body ratio ok? {passed_body_ratio} (total bratio: {self.contadores['bodyratio']})"
+                                )
                                 self._log_counters(sym)
 
                                 if (
@@ -1389,6 +1428,7 @@ class ImbalanceBot:
                                     and passed_pae5m
                                     and passed_strong
                                     and passed_volume
+                                    and passed_body_ratio
                                     and passed_ema1m
                                     and (fd_long or fd_short)
                                     and (
