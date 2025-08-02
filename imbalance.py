@@ -1383,7 +1383,6 @@ class ImbalanceBot:
                                     f"Closes: {closes_str} Diff5: {diff5:.6f} "
                                     f"T_Diff: {atr_factor:.6f}",
                                 )
-                                self._log_counters(sym)
 
                                 passed_diff = diff5 > atr_factor
                                 passed_pae5m = False
