@@ -456,6 +456,7 @@ class ImbalanceBot:
         }
 
     def puede_entrar(self, sym, timestamp_actual, max_entradas=2):
+        self.limpiar_entradas_antiguas(timestamp_actual)
         lista = self.entradas_activas_por_timestamp.setdefault(timestamp_actual, [])
         if len(lista) < max_entradas:
             lista.append(sym)
