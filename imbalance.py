@@ -362,6 +362,9 @@ class ImbalanceBot:
         # Timestamp de última señal por símbolo
         self.last_signal_time = {}
 
+        # Entradas activas por timestamp
+        self.entradas_activas_por_timestamp = {}
+
         # Valores de ATR por símbolo
         self.atr_values = {}
 
@@ -443,6 +446,21 @@ class ImbalanceBot:
             f"EMA1m: {c['ema1m']} | BRatio: {c['bodyratio']}"
         )
         print("-" * 40)
+
+    def limpiar_entradas_antiguas(self, timestamp_actual, ventana=180000):
+        limite = timestamp_actual - ventana
+        self.entradas_activas_por_timestamp = {
+            ts: syms
+            for ts, syms in self.entradas_activas_por_timestamp.items()
+            if ts >= limite
+        }
+
+    def puede_entrar(self, sym, timestamp_actual, max_entradas=2):
+        lista = self.entradas_activas_por_timestamp.setdefault(timestamp_actual, [])
+        if len(lista) < max_entradas:
+            lista.append(sym)
+            return True
+        return False
 
     def _should_trigger_first_deriv(self, d1_hist):
         """Devuelve True para long o short si la primera derivada cumple el patrón."""
@@ -1182,6 +1200,7 @@ class ImbalanceBot:
                 high_val = float(k.get("h", 0))
                 low_val = float(k.get("l", 0))
                 volume = float(k.get("v", 0))
+                close_time = int(k.get("T", 0))
                 is_closed = k.get("x", False)
 
                 required = EMA_PERIOD + FIRST_DERIV_COUNT_1M + 1
@@ -1423,6 +1442,8 @@ class ImbalanceBot:
                                 )
                                 self._log_counters(sym)
 
+                                self.limpiar_entradas_antiguas(close_time)
+
                                 if (
                                     passed_diff
                                     and passed_pae5m
@@ -1436,7 +1457,11 @@ class ImbalanceBot:
                                         or (trigger_short and fd_short)
                                     )
                                 ):
-                                        if trigger_long and ema9_5 > ema26_5:
+                                        if (
+                                            trigger_long
+                                            and ema9_5 > ema26_5
+                                            and self.puede_entrar(sym, close_time)
+                                        ):
                                             buffer = atr * float(SL_BUFFER_ATR)
                                             lows = self.low_history.get(sym, [])
                                             if len(lows) >= 2:
@@ -1458,7 +1483,11 @@ class ImbalanceBot:
                                                 )
                                             )
                                             self.last_signal_time[sym] = now_ts
-                                        elif trigger_short and ema9_5 < ema26_5:
+                                        elif (
+                                            trigger_short
+                                            and ema9_5 < ema26_5
+                                            and self.puede_entrar(sym, close_time)
+                                        ):
                                             buffer = atr * float(SL_BUFFER_ATR)
                                             highs = self.high_history.get(sym, [])
                                             if len(highs) >= 2:
