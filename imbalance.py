@@ -429,7 +429,6 @@ class ImbalanceBot:
             "pae5m": 0,
             "strong": 0,
             "volume": 0,
-            "ema1m": 0,
             "bodyratio": 0,
             "bodyavg": 0,
             "cross": 0,
@@ -465,7 +464,7 @@ class ImbalanceBot:
             f"PAE1: {c['pae1']} | "
             f"PAE5m: {c['pae5m']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"EMA1m: {c['ema1m']} | BRatio: {c['bodyratio']} | BodyAvg: {c['bodyavg']} | "
+            f"BRatio: {c['bodyratio']} | BodyAvg: {c['bodyavg']} | "
             f"Cross: {c['cross']}"
         )
         print("-" * 40)
@@ -598,8 +597,6 @@ class ImbalanceBot:
 
         body_str = f"{body:.6f}" if body is not None else "None"
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
-        ema9_1m_str = f"{ema9_1m:.6f}" if ema9_1m is not None else "None"
-        ema26_1m_str = f"{ema26_1m:.6f}" if ema26_1m is not None else "None"
         body_hist = self.body_history.get(sym, [])
         avg_body = sum(body_hist) / len(body_hist) if body_hist else 0
         last5 = list(body_hist)[-BODY_AVG_PERIOD:]
@@ -618,7 +615,6 @@ class ImbalanceBot:
             f"[DEBUG_reader] FD1m: {fd_str} "
             f"PAE5m: {pae5_str} "
             f"Closes: {closes_str} "
-            f"EMA9_1m: {ema9_1m_str} EMA26_1m: {ema26_1m_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} AvgBody: {avg_body:.6f} "
             f"AvgBody5: {avg_body_last5:.6f} Prev1: {body_prev1_str} Prev2: {body_prev2_str} "
@@ -852,7 +848,6 @@ class ImbalanceBot:
             "pae5m": 0,
             "strong": 0,
             "volume": 0,
-            "ema1m": 0,
             "bodyratio": 0,
             "bodyavg": 0,
             "timestamp": 0,
@@ -1396,15 +1391,6 @@ class ImbalanceBot:
                             if passed_pae1:
                                 self.contadores["pae1"] += 1
 
-                            passed_ema1m = False
-                            if ema26_tmp is not None:
-                                if cross_long and ema9_tmp > ema26_tmp:
-                                    passed_ema1m = True
-                                elif cross_short and ema9_tmp < ema26_tmp:
-                                    passed_ema1m = True
-                            if passed_ema1m:
-                                self.contadores["ema1m"] += 1
-
                             atr = self.atr_values.get(sym, 0)
                             ema9_5 = self.ema9_5m.get(sym)
                             ema26_5 = self.ema26_5m.get(sym)
@@ -1496,7 +1482,6 @@ class ImbalanceBot:
                                     and passed_volume
                                     and passed_body_ratio
                                     and passed_body_avg
-                                    and passed_ema1m
                                 ):
                                     if (
                                         cross_long
