@@ -54,8 +54,8 @@ class GatedConditionTests(unittest.TestCase):
         bot.low_history[sym] = deque([0.5]*3, maxlen=INIT_CANDLES)
         bot.pae_history_5m[sym] = deque([0.1, 0.2], maxlen=PAE_COUNT_5M)
         bot.first_deriv_history[sym] = deque([0.1]*FIRST_DERIV_COUNT_1M, maxlen=FIRST_DERIV_COUNT_1M)
-        bot.ema9[sym] = 1.0
-        bot.ema26[sym] = 1.0
+        bot.ema9[sym] = 1.19
+        bot.ema26[sym] = 1.2
         bot.ema9_5m[sym] = 2.0
         bot.ema26_5m[sym] = 1.0
         bot.atr_values[sym] = 0.5
@@ -76,38 +76,9 @@ class GatedConditionTests(unittest.TestCase):
                 await bot._reader(ws)
         asyncio.run(runner())
 
-    def test_counters_skip_when_fd_fails(self):
+    def test_counters_skip_without_cross(self):
         bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(False, False)))
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot,
-                '_debug_state',
-                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-            )
-        )
-        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
-        def noop(*a, **k):
-            pass
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
-        self._run_reader(bot, ws, patches)
-        c = bot.contadores
-        self.assertEqual(c['pae1'], 0)
-        self.assertEqual(c['diff'], 0)
-        self.assertEqual(c['pae5m'], 0)
-        self.assertEqual(c['strong'], 0)
-        self.assertEqual(c['volume'], 0)
-        self.assertEqual(c['ema1m'], 0)
-        self.assertEqual(c['bodyratio'], 0)
-        self.assertEqual(c['bodyavg'], 0)
-
-    def test_counters_increment_when_fd_passes(self):
-        bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.2', 'h': '1.2', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
@@ -125,6 +96,36 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
         self._run_reader(bot, ws, patches)
         c = bot.contadores
+        self.assertEqual(c['cross'], 0)
+        self.assertEqual(c['pae1'], 0)
+        self.assertEqual(c['diff'], 0)
+        self.assertEqual(c['pae5m'], 0)
+        self.assertEqual(c['strong'], 0)
+        self.assertEqual(c['volume'], 0)
+        self.assertEqual(c['ema1m'], 0)
+        self.assertEqual(c['bodyratio'], 0)
+        self.assertEqual(c['bodyavg'], 0)
+
+    def test_counters_increment_with_cross(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        c = bot.contadores
+        self.assertEqual(c['cross'], 1)
         self.assertEqual(c['pae1'], 1)
         self.assertEqual(c['diff'], 1)
         self.assertEqual(c['pae5m'], 1)
@@ -133,10 +134,11 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['ema1m'], 1)
         self.assertEqual(c['bodyratio'], 1)
         self.assertEqual(c['bodyavg'], 1)
+        mock_place.assert_called_once()
 
     def test_long_fails_when_body_below_threshold(self):
         bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.3', 'h': '1.3', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.27', 'c': '1.3', 'h': '1.3', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
@@ -202,7 +204,7 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_long_fails_when_body_negative(self):
         bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '0.5', 'h': '1.1', 'l': '0.4', 'v': '1.2', 'x': True}}})
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.5', 'c': '1.3', 'h': '1.5', 'l': '0.4', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
