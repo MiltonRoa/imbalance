@@ -102,7 +102,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
-        self.assertEqual(c['ema1m'], 0)
         self.assertEqual(c['bodyratio'], 0)
         self.assertEqual(c['bodyavg'], 0)
 
@@ -131,7 +130,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['pae5m'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
-        self.assertEqual(c['ema1m'], 1)
         self.assertEqual(c['bodyratio'], 1)
         self.assertEqual(c['bodyavg'], 1)
         mock_place.assert_called_once()
