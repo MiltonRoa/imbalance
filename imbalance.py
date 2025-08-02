@@ -393,6 +393,9 @@ class ImbalanceBot:
         self.ema26_5m = {}
         self.ema50_5m = {}
 
+        # Estado previo de la relación EMA9-EMA26
+        self.prev_cross_dir = {}
+
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m = {}
         self.prev_close_5m = {}
@@ -429,6 +432,7 @@ class ImbalanceBot:
             "ema1m": 0,
             "bodyratio": 0,
             "bodyavg": 0,
+            "cross": 0,
             "timestamp": 0,
         }
 
@@ -446,7 +450,7 @@ class ImbalanceBot:
         contadores.
         """
         if keys is None:
-            keys = ["timestamp"]
+            keys = ["timestamp", "cross"]
 
         for k in keys:
             if k in self.contadores:
@@ -461,10 +465,11 @@ class ImbalanceBot:
             f"PAE1: {c['pae1']} | "
             f"PAE5m: {c['pae5m']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"EMA1m: {c['ema1m']} | BRatio: {c['bodyratio']} | BodyAvg: {c['bodyavg']}"
+            f"EMA1m: {c['ema1m']} | BRatio: {c['bodyratio']} | BodyAvg: {c['bodyavg']} | "
+            f"Cross: {c['cross']}"
         )
         print("-" * 40)
-        self.reset_counters(["timestamp"])
+        self.reset_counters(["timestamp", "cross"])
 
     def limpiar_entradas_antiguas(self, timestamp_actual, ventana=180000):
         limite = timestamp_actual - ventana
@@ -1280,6 +1285,25 @@ class ImbalanceBot:
                         self.last_candle_high[sym] = high_val
                         self.last_candle_low[sym] = low_val
 
+                        cross_long = cross_short = False
+                        if (
+                            prev_ema9 is not None
+                            and prev_ema26 is not None
+                            and ema9_tmp is not None
+                            and ema26_tmp is not None
+                        ):
+                            prev_dir = self.prev_cross_dir.get(sym)
+                            if prev_dir is None:
+                                prev_dir = "above" if prev_ema9 > prev_ema26 else "below"
+                            curr_dir = "above" if ema9_tmp > ema26_tmp else "below"
+                            if prev_dir == "below" and curr_dir == "above":
+                                cross_long = True
+                            elif prev_dir == "above" and curr_dir == "below":
+                                cross_short = True
+                            self.prev_cross_dir[sym] = curr_dir
+                            if cross_long or cross_short:
+                                self.contadores["cross"] += 1
+
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
                         self.ema50[sym] = ema50_tmp
@@ -1365,15 +1389,18 @@ class ImbalanceBot:
 
                         fd_long, fd_short = self._should_trigger_first_deriv(fd_hist)
 
-                        if fd_long or fd_short:
-                            self.contadores["pae1"] += 1
-                            trigger_long, trigger_short = fd_long, fd_short
+                        if cross_long or cross_short:
+                            passed_pae1 = (cross_long and fd_long) or (
+                                cross_short and fd_short
+                            )
+                            if passed_pae1:
+                                self.contadores["pae1"] += 1
 
                             passed_ema1m = False
                             if ema26_tmp is not None:
-                                if trigger_long and ema9_tmp > ema26_tmp:
+                                if cross_long and ema9_tmp > ema26_tmp:
                                     passed_ema1m = True
-                                elif trigger_short and ema9_tmp < ema26_tmp:
+                                elif cross_short and ema9_tmp < ema26_tmp:
                                     passed_ema1m = True
                             if passed_ema1m:
                                 self.contadores["ema1m"] += 1
@@ -1394,54 +1421,20 @@ class ImbalanceBot:
                                 and ema9_5 is not None
                                 and ema26_5 is not None
                             ):
-
                                 pae5_hist = self.pae_history_5m.get(sym, [])
-                                pae5_str = (
-                                    ", ".join(
-                                        f"{v:.6f}"
-                                        for v in list(pae5_hist)[-PAE_COUNT_5M:]
-                                    )
-                                    or "None"
-                                )
-                                last_closes = list(self.closes_history[sym])[-3:]
-                                closes_str = ", ".join(f"{c:.6f}" for c in last_closes)
-
-                                # ---- Expansión eliminada ----
-                                fd_str = ", ".join(
-                                    f"{v:.6f}"
-                                    for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
-                                )
-                                print(
-                                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                    f"[DEBUG_reader] FD1m: {fd_str} PAE5m: {pae5_str} "
-                                    f"Closes: {closes_str} Diff5: {diff5:.6f} "
-                                    f"T_Diff: {atr_factor:.6f}",
-                                )
-
-                                passed_diff = diff5 > atr_factor
                                 passed_pae5m = False
                                 if pae5_hist:
                                     passed_pae5m = self._passes_pae5m_filter(
-                                        pae5_hist, trigger_long, trigger_short
+                                        pae5_hist, cross_long, cross_short
                                     )
 
-                                # ---- Vela fuerte ----
-                                if trigger_long:
+                                passed_diff = diff5 > atr_factor
+
+                                if cross_long:
                                     passed_strong = body > 0 and abs(body) > body_limit
-                                elif trigger_short:
-                                    passed_strong = body < 0 and abs(body) > body_limit
                                 else:
-                                    passed_strong = abs(body) > body_limit
+                                    passed_strong = body < 0 and abs(body) > body_limit
 
-                                if passed_strong:
-                                    self.contadores["strong"] += 1
-
-                                if passed_diff:
-                                    self.contadores["diff"] += 1
-                                if passed_pae5m:
-                                    self.contadores["pae5m"] += 1
-
-                                # ---- Filtro de volumen ----
                                 avg_vol_prev = (
                                     sum(self.volume_history.get(sym, []))
                                     / len(self.volume_history.get(sym, []))
@@ -1451,12 +1444,17 @@ class ImbalanceBot:
                                 passed_volume = volume >= avg_vol_prev * float(
                                     VOLUME_FACTOR
                                 )
+
+                                if passed_strong:
+                                    self.contadores["strong"] += 1
+                                if passed_diff:
+                                    self.contadores["diff"] += 1
+                                if passed_pae5m:
+                                    self.contadores["pae5m"] += 1
                                 if passed_volume:
                                     self.contadores["volume"] += 1
-
                                 if passed_body_ratio:
                                     self.contadores["bodyratio"] += 1
-
                                 if passed_body_avg:
                                     self.contadores["bodyavg"] += 1
 
@@ -1491,71 +1489,67 @@ class ImbalanceBot:
                                 self.limpiar_entradas_antiguas(close_time)
 
                                 if (
-                                    passed_diff
+                                    passed_pae1
+                                    and passed_diff
                                     and passed_pae5m
                                     and passed_strong
                                     and passed_volume
                                     and passed_body_ratio
                                     and passed_body_avg
                                     and passed_ema1m
-                                    and (fd_long or fd_short)
-                                    and (
-                                        (trigger_long and fd_long)
-                                        or (trigger_short and fd_short)
-                                    )
                                 ):
-                                        if (
-                                            trigger_long
-                                            and ema9_5 > ema26_5
-                                            and self.puede_entrar(sym, close_time)
-                                        ):
-                                            buffer = atr * float(SL_BUFFER_ATR)
-                                            lows = self.low_history.get(sym, [])
-                                            if len(lows) >= 2:
-                                                low_level = min(lows[-1], lows[-2])
-                                            else:
-                                                low_level = low_val
-                                            sl = low_level - buffer
-                                            risk = close_price - sl
-                                            tp = close_price + risk * float(RR_FACTOR)
-                                            asyncio.create_task(
-                                                place_futures_order_async(
-                                                    self.client,
-                                                    self,
-                                                    sym,
-                                                    "long",
-                                                    close_price,
-                                                    sl,
-                                                    tp,
-                                                )
+                                    if (
+                                        cross_long
+                                        and ema9_5 > ema26_5
+                                        and self.puede_entrar(sym, close_time)
+                                    ):
+                                        buffer = atr * float(SL_BUFFER_ATR)
+                                        lows = self.low_history.get(sym, [])
+                                        if len(lows) >= 2:
+                                            low_level = min(lows[-1], lows[-2])
+                                        else:
+                                            low_level = low_val
+                                        sl = low_level - buffer
+                                        risk = close_price - sl
+                                        tp = close_price + risk * float(RR_FACTOR)
+                                        asyncio.create_task(
+                                            place_futures_order_async(
+                                                self.client,
+                                                self,
+                                                sym,
+                                                "long",
+                                                close_price,
+                                                sl,
+                                                tp,
                                             )
-                                            self.last_signal_time[sym] = now_ts
-                                        elif (
-                                            trigger_short
-                                            and ema9_5 < ema26_5
-                                            and self.puede_entrar(sym, close_time)
-                                        ):
-                                            buffer = atr * float(SL_BUFFER_ATR)
-                                            highs = self.high_history.get(sym, [])
-                                            if len(highs) >= 2:
-                                                high_level = max(highs[-1], highs[-2])
-                                            else:
-                                                high_level = high_val
-                                            sl = high_level + buffer
-                                            risk = sl - close_price
-                                            tp = close_price - risk * float(RR_FACTOR)
-                                            asyncio.create_task(
-                                                place_futures_order_async(
-                                                    self.client,
-                                                    self,
-                                                    sym,
-                                                    "short",
-                                                    close_price,
-                                                    sl,
-                                                    tp,
-                                                )
+                                        )
+                                        self.last_signal_time[sym] = now_ts
+                                    elif (
+                                        cross_short
+                                        and ema9_5 < ema26_5
+                                        and self.puede_entrar(sym, close_time)
+                                    ):
+                                        buffer = atr * float(SL_BUFFER_ATR)
+                                        highs = self.high_history.get(sym, [])
+                                        if len(highs) >= 2:
+                                            high_level = max(highs[-1], highs[-2])
+                                        else:
+                                            high_level = high_val
+                                        sl = high_level + buffer
+                                        risk = sl - close_price
+                                        tp = close_price - risk * float(RR_FACTOR)
+                                        asyncio.create_task(
+                                            place_futures_order_async(
+                                                self.client,
+                                                self,
+                                                sym,
+                                                "short",
+                                                close_price,
+                                                sl,
+                                                tp,
                                             )
-                                            self.last_signal_time[sym] = now_ts
+                                        )
+                                        self.last_signal_time[sym] = now_ts
 
             elif f"@kline_5m" in stream:
                 k5 = data.get("k", {})
