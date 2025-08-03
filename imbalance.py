@@ -539,8 +539,15 @@ class ImbalanceBot:
         atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
 
         ema9_hist = self.ema9_5m_hist.get(sym)
+        ema9_prev_5m = None
+        ema9_curr_5m = None
         if ema9_hist:
-            ema9_hist_str = ", ".join(f"{v:.6f}" for v in ema9_hist)
+            hist_list = list(ema9_hist)
+            ema9_hist_str = ", ".join(f"{v:.6f}" for v in hist_list)
+            if len(hist_list) >= 2:
+                ema9_prev_5m, ema9_curr_5m = hist_list[-2], hist_list[-1]
+            else:
+                ema9_curr_5m = hist_list[-1]
         else:
             ema9_hist_str = "None"
 
@@ -581,12 +588,19 @@ class ImbalanceBot:
         avg_body = sum(body_hist) / len(body_hist) if body_hist else 0
         last5 = list(body_hist)[-BODY_AVG_PERIOD:]
         avg_body_last5 = sum(last5) / len(last5) if last5 else 0
+        ema9_prev_str = (
+            f"{ema9_prev_5m:.6f}" if ema9_prev_5m is not None else "None"
+        )
+        ema9_curr_str = (
+            f"{ema9_curr_5m:.6f}" if ema9_curr_5m is not None else "None"
+        )
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] FD1m: {fd_str} "
             f"Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"EMA9Hist5: {ema9_hist_str} "
+            f"EMA9Prev5: {ema9_prev_str} EMA9Curr5: {ema9_curr_str} "
             f"Body: {body_str} T_Body: {body_lim_str} AvgBody: {avg_body:.6f} "
             f"AvgBody5: {avg_body_last5:.6f} "
             f"Close: {close_price if close_price is not None else 'None'} "
