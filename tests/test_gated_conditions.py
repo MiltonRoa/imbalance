@@ -26,6 +26,7 @@ from imbalance import (
     FIRST_DERIV_COUNT_1M,
     ATR_PERIOD,
     BODY_AVG_PERIOD,
+    EMA_TREND_COUNT_5M,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -58,6 +59,9 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema26[sym] = 1.2
         bot.ema9_5m[sym] = 2.0
         bot.ema26_5m[sym] = 1.0
+        bot.ema9_5m_hist[sym] = deque(
+            [1.0, 2.0], maxlen=EMA_TREND_COUNT_5M
+        )
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
         bot.tr_history_1m[sym] = deque([1.0]*ATR_PERIOD, maxlen=ATR_PERIOD)
@@ -101,6 +105,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
         self.assertEqual(c['bodyratio'], 0)
+        self.assertEqual(c['trend5'], 0)
 
     def test_counters_increment_with_cross(self):
         bot, sym = self._setup_bot()
@@ -126,6 +131,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['bodyratio'], 1)
+        self.assertEqual(c['trend5'], 1)
         mock_place.assert_called_once()
 
     def test_long_fails_when_body_below_threshold(self):
