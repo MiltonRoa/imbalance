@@ -443,10 +443,11 @@ class ImbalanceBot:
 
         Si no se especifican claves, solo se reinicia el contador de
         "timestamp" para mantener el total acumulado de los demás
-        contadores.
+        contadores. Si se necesita reiniciar "cross", debe pasarse
+        explícitamente en ``keys``.
         """
         if keys is None:
-            keys = ["timestamp", "cross"]
+            keys = ["timestamp"]
 
         for k in keys:
             if k in self.contadores:
@@ -465,7 +466,7 @@ class ImbalanceBot:
             f"Cross: {c['cross']}"
         )
         print("-" * 40)
-        self.reset_counters(["timestamp", "cross"])
+        self.reset_counters(["timestamp"])
 
     def limpiar_entradas_antiguas(self, timestamp_actual, ventana=180000):
         limite = timestamp_actual - ventana
