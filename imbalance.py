@@ -414,7 +414,6 @@ class ImbalanceBot:
         self.ws = None
 
         # Contadores de condiciones para depurar señales
-        # Nota: se eliminó el contador de PAE en 5m, quedando solo PAE1.
         self.contadores = {
             "diff": 0,
             "pae1": 0,
