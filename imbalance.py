@@ -820,6 +820,7 @@ class ImbalanceBot:
             "volume": 0,
             "bodyratio": 0,
             "cross": 0,
+            "trend5": 0,
             "timestamp": 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
