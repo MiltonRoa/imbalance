@@ -929,22 +929,27 @@ class ImbalanceBot:
             ema50_5m = None
             ema26_tmp = None
             ema50_tmp = None
+            ema9_seq = []
             if len(closes5) >= 9:
                 ema9_tmp = sum(closes5[:9]) / 9
+                ema9_seq.append(ema9_tmp)
                 start_idx = 9
                 if len(closes5) >= 26:
                     for price in closes5[9:26]:
                         ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
+                        ema9_seq.append(ema9_tmp)
                     ema26_tmp = sum(closes5[:26]) / 26
                     start_idx = 26
                     if len(closes5) >= 50:
                         for price in closes5[26:50]:
                             ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
+                            ema9_seq.append(ema9_tmp)
                             ema26_tmp = price * (2 / 27) + ema26_tmp * (1 - 2 / 27)
                         ema50_tmp = sum(closes5[:50]) / 50
                         start_idx = 50
                 for price in closes5[start_idx:]:
                     ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
+                    ema9_seq.append(ema9_tmp)
                     if ema26_tmp is not None:
                         ema26_tmp = price * (2 / 27) + ema26_tmp * (1 - 2 / 27)
                     if ema50_tmp is not None:
@@ -955,6 +960,14 @@ class ImbalanceBot:
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
             self.ema50_5m[sym] = ema50_5m
+            if ema9_seq:
+                hist_values = ema9_seq[-EMA_TREND_COUNT_5M:]
+                if len(hist_values) < EMA_TREND_COUNT_5M:
+                    last_val = hist_values[-1]
+                    hist_values = [last_val] * (EMA_TREND_COUNT_5M - len(hist_values)) + hist_values
+                self.ema9_5m_hist[sym] = deque(hist_values, maxlen=EMA_TREND_COUNT_5M)
+            else:
+                self.ema9_5m_hist[sym] = deque(maxlen=EMA_TREND_COUNT_5M)
 
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
         sorted_by_atr = sorted(atr_dict.keys(), key=lambda s: atr_dict[s], reverse=True)
