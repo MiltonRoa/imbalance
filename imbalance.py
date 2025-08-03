@@ -414,6 +414,7 @@ class ImbalanceBot:
         self.ws = None
 
         # Contadores de condiciones para depurar señales
+        # Nota: se eliminó el contador de PAE en 5m, quedando solo PAE1.
         self.contadores = {
             "diff": 0,
             "pae1": 0,
@@ -446,7 +447,7 @@ class ImbalanceBot:
                 self.contadores[k] = 0
 
     def _log_counters(self, sym):
-        """Imprime y reinicia los contadores actuales."""
+        """Imprime y reinicia los contadores actuales (sin PAE de 5m)."""
         c = self.contadores
         print("-" * 40)
         print(
@@ -801,6 +802,7 @@ class ImbalanceBot:
         3) Inicializar estructuras para cada símbolo final.
         """
         # Reiniciar contadores cada vez que se filtran símbolos
+        # El contador de PAE en 5m fue eliminado; solo se registra PAE1.
         self.contadores = {
             "diff": 0,
             "pae1": 0,
