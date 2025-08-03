@@ -593,6 +593,27 @@ class ImbalanceBot:
             f"Vol: {vol_str} T_Vol: {vol_lim_str}",
         )
 
+    @staticmethod
+    def _detect_cross(prev_dir, prev_ema9, prev_ema26, ema9_tmp, ema26_tmp):
+        if prev_dir is None:
+            if prev_ema9 > prev_ema26:
+                prev_dir = "above"
+            elif prev_ema9 < prev_ema26:
+                prev_dir = "below"
+            else:
+                prev_dir = "equal"
+
+        if ema9_tmp > ema26_tmp:
+            curr_dir = "above"
+        elif ema9_tmp < ema26_tmp:
+            curr_dir = "below"
+        else:
+            curr_dir = "equal"
+
+        cross_long = prev_dir == "below" and curr_dir == "above"
+        cross_short = prev_dir == "above" and curr_dir == "below"
+        return curr_dir, cross_long, cross_short
+
     async def _monitor_trade(self, sym):
         """Monitorea la posición y cancela las órdenes de cierre cuando se cierra."""
         while sym in self.active_trades:
@@ -1235,14 +1256,13 @@ class ImbalanceBot:
                             and ema9_tmp is not None
                             and ema26_tmp is not None
                         ):
-                            prev_dir = self.prev_cross_dir.get(sym)
-                            if prev_dir is None:
-                                prev_dir = "above" if prev_ema9 > prev_ema26 else "below"
-                            curr_dir = "above" if ema9_tmp > ema26_tmp else "below"
-                            if prev_dir == "below" and curr_dir == "above":
-                                cross_long = True
-                            elif prev_dir == "above" and curr_dir == "below":
-                                cross_short = True
+                            curr_dir, cross_long, cross_short = self._detect_cross(
+                                self.prev_cross_dir.get(sym),
+                                prev_ema9,
+                                prev_ema26,
+                                ema9_tmp,
+                                ema26_tmp,
+                            )
                             self.prev_cross_dir[sym] = curr_dir
                             if cross_long or cross_short:
                                 self.contadores["cross"] += 1
