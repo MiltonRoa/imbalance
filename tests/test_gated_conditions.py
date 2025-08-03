@@ -28,6 +28,8 @@ from imbalance import (
     BODY_AVG_PERIOD,
 )
 
+# The PAE 5m filter has been removed; these tests verify gating without it.
+
 class DummyWS:
     def __init__(self, msg):
         self.msg = msg
