@@ -58,6 +58,9 @@ ATR_PERIOD = 14
 # Cantidad de valores de la primera derivada a considerar
 FIRST_DERIV_COUNT_1M = 3
 
+# Cantidad de valores de EMA9 (5m) para evaluar la tendencia
+EMA_TREND_COUNT_5M = 2
+
 # Umbral de relación del cuerpo respecto al promedio reciente
 BODY_RATIO_THRESHOLD = Decimal("0.7")
 # Periodo para calcular el promedio del cuerpo
@@ -387,6 +390,7 @@ class ImbalanceBot:
         self.ema9_5m = {}
         self.ema26_5m = {}
         self.ema50_5m = {}
+        self.ema9_5m_hist = {}
 
         # Estado previo de la relación EMA9-EMA26
         self.prev_cross_dir = {}
@@ -421,6 +425,7 @@ class ImbalanceBot:
             "volume": 0,
             "bodyratio": 0,
             "cross": 0,
+            "trend5": 0,
             "timestamp": 0,
         }
 
@@ -533,6 +538,12 @@ class ImbalanceBot:
         diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
         atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
 
+        ema9_hist = self.ema9_5m_hist.get(sym)
+        if ema9_hist:
+            ema9_hist_str = ", ".join(f"{v:.6f}" for v in ema9_hist)
+        else:
+            ema9_hist_str = "None"
+
         vol_hist = self.volume_history.get(sym, [])
         avg_vol = sum(vol_hist) / len(vol_hist) if vol_hist else 0
         vol_limit = avg_vol * float(VOLUME_FACTOR)
@@ -575,6 +586,7 @@ class ImbalanceBot:
             f"[DEBUG_reader] FD1m: {fd_str} "
             f"Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
+            f"EMA9Hist5: {ema9_hist_str} "
             f"Body: {body_str} T_Body: {body_lim_str} AvgBody: {avg_body:.6f} "
             f"AvgBody5: {avg_body_last5:.6f} "
             f"Close: {close_price if close_price is not None else 'None'} "
@@ -1351,6 +1363,16 @@ class ImbalanceBot:
                                     VOLUME_FACTOR
                                 )
 
+                                ema9_hist = self.ema9_5m_hist.get(sym)
+                                passed_trend = False
+                                if (
+                                    ema9_hist and len(ema9_hist) >= EMA_TREND_COUNT_5M
+                                ):
+                                    if cross_long:
+                                        passed_trend = ema9_hist[-1] > ema9_hist[-2]
+                                    elif cross_short:
+                                        passed_trend = ema9_hist[-1] < ema9_hist[-2]
+
                                 if passed_strong:
                                     self.contadores["strong"] += 1
                                 if passed_diff:
@@ -1359,6 +1381,8 @@ class ImbalanceBot:
                                     self.contadores["volume"] += 1
                                 if passed_body_ratio:
                                     self.contadores["bodyratio"] += 1
+                                if passed_trend:
+                                    self.contadores["trend5"] += 1
 
                                 print(
                                     datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -1380,6 +1404,9 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – body ratio ok? {passed_body_ratio} (total bratio: {self.contadores['bodyratio']})"
                                 )
+                                print(
+                                    f"{sym} – trend5 ok? {passed_trend} (total trend5: {self.contadores['trend5']})",
+                                )
                                 self._log_counters(sym)
 
                                 self.limpiar_entradas_antiguas(close_time)
@@ -1390,6 +1417,7 @@ class ImbalanceBot:
                                     and passed_strong
                                     and passed_volume
                                     and passed_body_ratio
+                                    and passed_trend
                                 ):
                                     if (
                                         cross_long
@@ -1473,6 +1501,10 @@ class ImbalanceBot:
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
                     self.ema50_5m[sym] = ema50_new
+                    hist9 = self.ema9_5m_hist.setdefault(
+                        sym, deque(maxlen=EMA_TREND_COUNT_5M)
+                    )
+                    hist9.append(ema9_new)
 
                     # Actualizar ATR(14) en 5 minutos
                     prev_close = self.prev_close_5m.get(sym)
