@@ -90,7 +90,6 @@ class GatedConditionTests(unittest.TestCase):
                 lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
             )
         )
-        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
         def noop(*a, **k):
             pass
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
@@ -118,7 +117,6 @@ class GatedConditionTests(unittest.TestCase):
                 lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
             )
         )
-        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
@@ -146,7 +144,6 @@ class GatedConditionTests(unittest.TestCase):
                 lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
             )
         )
-        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
         def noop(*a, **k):
             pass
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
@@ -168,7 +165,6 @@ class GatedConditionTests(unittest.TestCase):
                 lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
             )
         )
-        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
@@ -189,12 +185,19 @@ class GatedConditionTests(unittest.TestCase):
                 lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
             )
         )
-        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters'))
         def noop(*a, **k):
             pass
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['strong'], 0)
+
+    def test_log_counters_preserves_cross(self):
+        bot, sym = self._setup_bot()
+        bot.contadores['cross'] = 2
+        bot.contadores['timestamp'] = 123
+        bot._log_counters(sym)
+        self.assertEqual(bot.contadores['cross'], 2)
+        self.assertEqual(bot.contadores['timestamp'], 0)
 
 
 if __name__ == '__main__':
