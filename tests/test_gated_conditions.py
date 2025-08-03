@@ -237,13 +237,18 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['strong'], 0)
 
-    def test_log_counters_preserves_cross(self):
+    def test_log_counters_includes_trend5(self):
         bot, sym = self._setup_bot()
+        bot.contadores['trend5'] = 7
         bot.contadores['cross'] = 2
         bot.contadores['timestamp'] = 123
-        bot._log_counters(sym)
+        with unittest.mock.patch('builtins.print') as mock_print:
+            bot._log_counters(sym)
         self.assertEqual(bot.contadores['cross'], 2)
         self.assertEqual(bot.contadores['timestamp'], 0)
+        printed_line = mock_print.call_args_list[1][0][0]
+        self.assertIn('Trend5: 7', printed_line)
+        self.assertIn('Cross: 2', printed_line)
 
 
 if __name__ == '__main__':

@@ -459,7 +459,7 @@ class ImbalanceBot:
             f"PAE1: {c['pae1']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"BRatio: {c['bodyratio']} | "
-            f"Cross: {c['cross']}"
+            f"Trend5: {c['trend5']} | Cross: {c['cross']}"
         )
         print("-" * 40)
         self.reset_counters(["timestamp"])
