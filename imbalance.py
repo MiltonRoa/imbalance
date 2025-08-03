@@ -54,10 +54,6 @@ EMA_PERIOD = 9
 # Número de períodos para el cálculo del ATR en 5 minutos
 ATR_PERIOD = 14
 
-# Número de valores del PAE en 5 minutos
-# (cantidad de resultados consecutivos requeridos)
-PAE_COUNT_5M = 2
-PAE_THRESHOLD_5M = 0.4
 
 # Cantidad de valores de la primera derivada a considerar
 FIRST_DERIV_COUNT_1M = 3
@@ -406,10 +402,6 @@ class ImbalanceBot:
         # Historial de EMA9 para el cálculo de la primera derivada de 1m
         self.ema_history = {}
         self.first_deriv_history = {}
-        # Historial de EMA9 y PAE (1ᵐ derivada) para velas de 5 minutos
-        self.ema_history_5m = {}
-        self.pae_5m = {}
-        self.pae_history_5m = {}
 
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high = {}
@@ -425,7 +417,6 @@ class ImbalanceBot:
         self.contadores = {
             "diff": 0,
             "pae1": 0,
-            "pae5m": 0,
             "strong": 0,
             "volume": 0,
             "bodyratio": 0,
@@ -461,7 +452,6 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"PAE1: {c['pae1']} | "
-            f"PAE5m: {c['pae5m']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"BRatio: {c['bodyratio']} | "
             f"Cross: {c['cross']}"
@@ -498,19 +488,6 @@ class ImbalanceBot:
         trigger_short = dec and all(v < 0 for v in d_vals)
         return trigger_long, trigger_short
 
-    def _passes_pae5m_filter(self, pae_hist, trigger_long, trigger_short):
-        """Valida el filtro de PAE en 5m basado en la suma de los valores recientes."""
-        vals = list(pae_hist)[-PAE_COUNT_5M:]
-        if len(vals) < PAE_COUNT_5M:
-            return False
-
-        total = sum(vals)
-        if trigger_long:
-            return total >= PAE_THRESHOLD_5M
-        elif trigger_short:
-            return total <= -PAE_THRESHOLD_5M
-        return False
-
     def _debug_state(
         self,
         sym,
@@ -543,14 +520,6 @@ class ImbalanceBot:
             )
         else:
             fd_str = "None"
-        pae5_hist = self.pae_history_5m.get(sym)
-        if pae5_hist:
-            vals = list(pae5_hist)[-PAE_COUNT_5M:]
-            pae_sum = sum(vals)
-            pae_vals = ", ".join(f"{v:.6f}" for v in vals)
-            pae5_str = f"{pae_vals} (sum: {pae_sum:.6f})"
-        else:
-            pae5_str = "None"
         closes = self.closes_history.get(sym, [])
         # Mostrar los últimos 3 cierres (incluyendo el actual)
         closes_str = ", ".join(f"{c:.6f}" for c in list(closes)[-3:])
@@ -604,7 +573,6 @@ class ImbalanceBot:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] FD1m: {fd_str} "
-            f"PAE5m: {pae5_str} "
             f"Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} AvgBody: {avg_body:.6f} "
@@ -836,7 +804,6 @@ class ImbalanceBot:
         self.contadores = {
             "diff": 0,
             "pae1": 0,
-            "pae5m": 0,
             "strong": 0,
             "volume": 0,
             "bodyratio": 0,
@@ -907,36 +874,29 @@ class ImbalanceBot:
             tr_history_tmp[sym] = deque(trs[-ATR_PERIOD:], maxlen=ATR_PERIOD)
             prev_close_tmp[sym] = close_price
 
-            # Calcular EMAs de 5 minutos y PAE (1ᵐ derivada) basado en EMA9
+            # Calcular EMAs de 5 minutos
             closes5 = [float(c[4]) for c in klines]
             ema9_5m = None
             ema26_5m = None
-            ema26_tmp = None
             ema50_5m = None
+            ema26_tmp = None
             ema50_tmp = None
-            ema_hist5 = deque(maxlen=PAE_COUNT_5M + 1)
-            pae_hist5 = deque(maxlen=PAE_COUNT_5M)
-            pae5_val = None
             if len(closes5) >= 9:
                 ema9_tmp = sum(closes5[:9]) / 9
-                ema_hist5.append(ema9_tmp)
                 start_idx = 9
                 if len(closes5) >= 26:
                     for price in closes5[9:26]:
                         ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
-                        ema_hist5.append(ema9_tmp)
                     ema26_tmp = sum(closes5[:26]) / 26
                     start_idx = 26
                     if len(closes5) >= 50:
                         for price in closes5[26:50]:
                             ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
-                            ema_hist5.append(ema9_tmp)
                             ema26_tmp = price * (2 / 27) + ema26_tmp * (1 - 2 / 27)
                         ema50_tmp = sum(closes5[:50]) / 50
                         start_idx = 50
                 for price in closes5[start_idx:]:
                     ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
-                    ema_hist5.append(ema9_tmp)
                     if ema26_tmp is not None:
                         ema26_tmp = price * (2 / 27) + ema26_tmp * (1 - 2 / 27)
                     if ema50_tmp is not None:
@@ -944,16 +904,9 @@ class ImbalanceBot:
                 ema9_5m = ema9_tmp
                 ema26_5m = ema26_tmp
                 ema50_5m = ema50_tmp
-                for i in range(1, len(ema_hist5)):
-                    pae_val = ema_hist5[i] - ema_hist5[i - 1]
-                    pae_hist5.append(pae_val)
-                pae5_val = pae_hist5[-1] if pae_hist5 else None
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
             self.ema50_5m[sym] = ema50_5m
-            self.ema_history_5m[sym] = ema_hist5
-            self.pae_5m[sym] = pae5_val
-            self.pae_history_5m[sym] = pae_hist5
 
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
         sorted_by_atr = sorted(atr_dict.keys(), key=lambda s: atr_dict[s], reverse=True)
@@ -969,16 +922,7 @@ class ImbalanceBot:
             s: tr_history_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols
         }
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
-        self.ema_history_5m = {
-            s: self.ema_history_5m.get(s, deque(maxlen=PAE_COUNT_5M + 1))
-            for s in self.symbols
-        }
         self.ema50_5m = {s: self.ema50_5m.get(s) for s in self.symbols}
-        self.pae_5m = {s: self.pae_5m.get(s) for s in self.symbols}
-        self.pae_history_5m = {
-            s: self.pae_history_5m.get(s, deque(maxlen=PAE_COUNT_5M))
-            for s in self.symbols
-        }
         self.first_deriv_history = {
             s: self.first_deriv_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M))
             for s in self.symbols
@@ -1390,13 +1334,6 @@ class ImbalanceBot:
                                 and ema9_5 is not None
                                 and ema26_5 is not None
                             ):
-                                pae5_hist = self.pae_history_5m.get(sym, [])
-                                passed_pae5m = False
-                                if pae5_hist:
-                                    passed_pae5m = self._passes_pae5m_filter(
-                                        pae5_hist, cross_long, cross_short
-                                    )
-
                                 passed_diff = diff5 > atr_factor
 
                                 if cross_long:
@@ -1418,8 +1355,6 @@ class ImbalanceBot:
                                     self.contadores["strong"] += 1
                                 if passed_diff:
                                     self.contadores["diff"] += 1
-                                if passed_pae5m:
-                                    self.contadores["pae5m"] += 1
                                 if passed_volume:
                                     self.contadores["volume"] += 1
                                 if passed_body_ratio:
@@ -1437,9 +1372,6 @@ class ImbalanceBot:
                                     f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
                                 )
                                 print(
-                                    f"{sym} – pae5m ok? {passed_pae5m} (total pae5m: {self.contadores['pae5m']})"
-                                )
-                                print(
                                     f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
                                 )
                                 print(
@@ -1455,7 +1387,6 @@ class ImbalanceBot:
                                 if (
                                     passed_pae1
                                     and passed_diff
-                                    and passed_pae5m
                                     and passed_strong
                                     and passed_volume
                                     and passed_body_ratio
@@ -1543,20 +1474,6 @@ class ImbalanceBot:
                     self.ema26_5m[sym] = ema26_new
                     self.ema50_5m[sym] = ema50_new
 
-                    ema_hist5 = self.ema_history_5m.setdefault(
-                        sym, deque(maxlen=PAE_COUNT_5M + 1)
-                    )
-                    ema_hist5.append(ema9_new)
-                    pae_hist5 = self.pae_history_5m.setdefault(
-                        sym, deque(maxlen=PAE_COUNT_5M)
-                    )
-                    if len(ema_hist5) >= 2:
-                        pae_val = ema_hist5[-1] - ema_hist5[-2]
-                        self.pae_5m[sym] = pae_val
-                        pae_hist5.append(pae_val)
-                    else:
-                        self.pae_5m[sym] = None
-
                     # Actualizar ATR(14) en 5 minutos
                     prev_close = self.prev_close_5m.get(sym)
                     if prev_close is not None:
@@ -1576,19 +1493,11 @@ class ImbalanceBot:
 
                     diff5 = abs(ema9_new - ema26_new)
                     atr_factor = atr * float(DIFF_FACTOR)
-                    pae_hist = self.pae_history_5m.get(sym)
-                    if pae_hist:
-                        vals = list(pae_hist)[-PAE_COUNT_5M:]
-                        pae_sum = sum(vals)
-                        pae_vals = ", ".join(f"{v:.6f}" for v in vals)
-                        pae5_str = f"{pae_vals} (sum: {pae_sum:.6f})"
-                    else:
-                        pae5_str = "None"
                     print(
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
                         f"EMA50_5m: {ema50_new:.6f} Diff5: {diff5:.6f} ATR5: {atr:.6f} "
-                        f"ATRxF: {atr_factor:.6f} PAE5m: {pae5_str}",
+                        f"ATRxF: {atr_factor:.6f}",
                     )
             else:
                 self._debug_state(sym)

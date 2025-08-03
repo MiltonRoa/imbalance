@@ -23,7 +23,6 @@ from imbalance import (
     ImbalanceBot,
     EMA_PERIOD,
     INIT_CANDLES,
-    PAE_COUNT_5M,
     FIRST_DERIV_COUNT_1M,
     ATR_PERIOD,
     BODY_AVG_PERIOD,
@@ -52,8 +51,6 @@ class GatedConditionTests(unittest.TestCase):
         bot.closes_history[sym] = deque([1.0]*req, maxlen=INIT_CANDLES)
         bot.high_history[sym] = deque([1.0]*3, maxlen=INIT_CANDLES)
         bot.low_history[sym] = deque([0.5]*3, maxlen=INIT_CANDLES)
-        # Ensure the PAE sum exceeds the threshold for valid gating
-        bot.pae_history_5m[sym] = deque([0.3, 0.2], maxlen=PAE_COUNT_5M)
         bot.first_deriv_history[sym] = deque([0.1]*FIRST_DERIV_COUNT_1M, maxlen=FIRST_DERIV_COUNT_1M)
         bot.ema9[sym] = 1.19
         bot.ema26[sym] = 1.2
@@ -99,7 +96,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['cross'], 0)
         self.assertEqual(c['pae1'], 0)
         self.assertEqual(c['diff'], 0)
-        self.assertEqual(c['pae5m'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
         self.assertEqual(c['bodyratio'], 0)
@@ -125,7 +121,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['cross'], 1)
         self.assertEqual(c['pae1'], 1)
         self.assertEqual(c['diff'], 1)
-        self.assertEqual(c['pae5m'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['bodyratio'], 1)
