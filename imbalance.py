@@ -57,6 +57,7 @@ ATR_PERIOD = 14
 # Número de valores del PAE en 5 minutos
 # (cantidad de resultados consecutivos requeridos)
 PAE_COUNT_5M = 2
+PAE_THRESHOLD_5M = 0.4
 
 # Cantidad de valores de la primera derivada a considerar
 FIRST_DERIV_COUNT_1M = 3
@@ -498,18 +499,16 @@ class ImbalanceBot:
         return trigger_long, trigger_short
 
     def _passes_pae5m_filter(self, pae_hist, trigger_long, trigger_short):
-        """Valida el filtro de PAE en 5m usando la primera derivada."""
+        """Valida el filtro de PAE en 5m basado en la suma de los valores recientes."""
         vals = list(pae_hist)[-PAE_COUNT_5M:]
         if len(vals) < PAE_COUNT_5M:
             return False
 
-        inc = all(vals[i] < vals[i + 1] for i in range(len(vals) - 1))
-        dec = all(vals[i] > vals[i + 1] for i in range(len(vals) - 1))
-
+        total = sum(vals)
         if trigger_long:
-            return inc and all(v > 0 for v in vals)
+            return total >= PAE_THRESHOLD_5M
         elif trigger_short:
-            return dec and all(v < 0 for v in vals)
+            return total <= -PAE_THRESHOLD_5M
         return False
 
     def _debug_state(
@@ -546,7 +545,10 @@ class ImbalanceBot:
             fd_str = "None"
         pae5_hist = self.pae_history_5m.get(sym)
         if pae5_hist:
-            pae5_str = ", ".join(f"{v:.6f}" for v in list(pae5_hist)[-PAE_COUNT_5M:])
+            vals = list(pae5_hist)[-PAE_COUNT_5M:]
+            pae_sum = sum(vals)
+            pae_vals = ", ".join(f"{v:.6f}" for v in vals)
+            pae5_str = f"{pae_vals} (sum: {pae_sum:.6f})"
         else:
             pae5_str = "None"
         closes = self.closes_history.get(sym, [])
@@ -1574,8 +1576,14 @@ class ImbalanceBot:
 
                     diff5 = abs(ema9_new - ema26_new)
                     atr_factor = atr * float(DIFF_FACTOR)
-                    pae5_dbg = self.pae_5m.get(sym)
-                    pae5_str = f"{pae5_dbg:.6f}" if pae5_dbg is not None else "None"
+                    pae_hist = self.pae_history_5m.get(sym)
+                    if pae_hist:
+                        vals = list(pae_hist)[-PAE_COUNT_5M:]
+                        pae_sum = sum(vals)
+                        pae_vals = ", ".join(f"{v:.6f}" for v in vals)
+                        pae5_str = f"{pae_vals} (sum: {pae_sum:.6f})"
+                    else:
+                        pae5_str = "None"
                     print(
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
