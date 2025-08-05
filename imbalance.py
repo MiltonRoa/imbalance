@@ -1024,6 +1024,8 @@ class ImbalanceBot:
                     self.closes_history[s].clear()
                     self.high_history[s].clear()
                     self.low_history[s].clear()
+                    self.high_history_5m[s].clear()
+                    self.low_history_5m[s].clear()
                     trs_1m = []
                     prev_close1m = None
                     vols_1m = []
@@ -1050,6 +1052,13 @@ class ImbalanceBot:
                             tr = high_v - low_v
                         trs_1m.append(tr)
                         prev_close1m = close_v
+
+                    klines_5m = await self.client.futures_klines(
+                        symbol=s, interval="5m", limit=3
+                    )
+                    for candle5 in klines_5m:
+                        self.high_history_5m[s].append(float(candle5[2]))
+                        self.low_history_5m[s].append(float(candle5[3]))
 
                     if len(self.high_history[s]) >= 5 and len(self.low_history[s]) >= 5:
                         success = True
@@ -1195,6 +1204,18 @@ class ImbalanceBot:
             ts_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
             print(ts_str, "– Refiltrando pares... Símbolos actuales:", self.symbols)
             await self._init_symbols()
+            for s in self.symbols:
+                if len(self.high_history_5m.get(s, [])) < 3 or len(
+                    self.low_history_5m.get(s, [])
+                ) < 3:
+                    self.high_history_5m.setdefault(s, deque(maxlen=INIT_CANDLES))
+                    self.low_history_5m.setdefault(s, deque(maxlen=INIT_CANDLES))
+                    kl_5m = await self.client.futures_klines(
+                        symbol=s, interval="5m", limit=3
+                    )
+                    for c5 in kl_5m:
+                        self.high_history_5m[s].append(float(c5[2]))
+                        self.low_history_5m[s].append(float(c5[3]))
             # ⚡ ADDED: cerrar el WebSocket para reconectar
             if self.ws:
                 await self.ws.close()  # ⚡ ADDED
