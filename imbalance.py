@@ -596,6 +596,29 @@ class ImbalanceBot:
         ema9_curr_str = (
             f"{ema9_curr_5m:.6f}" if ema9_curr_5m is not None else "None"
         )
+
+        lows1m = list(self.low_history.get(sym, []))[-5:]
+        highs1m = list(self.high_history.get(sym, []))[-5:]
+        lows5m = list(self.low_history_5m.get(sym, []))[-3:]
+        highs5m = list(self.high_history_5m.get(sym, []))[-3:]
+
+        low1m_min = min(lows1m) if lows1m else None
+        low1m_max = max(lows1m) if lows1m else None
+        high1m_min = min(highs1m) if highs1m else None
+        high1m_max = max(highs1m) if highs1m else None
+        low5m_min = min(lows5m) if lows5m else None
+        low5m_max = max(lows5m) if lows5m else None
+        high5m_min = min(highs5m) if highs5m else None
+        high5m_max = max(highs5m) if highs5m else None
+
+        low1m_min_str = f"{low1m_min:.6f}" if low1m_min is not None else "None"
+        low1m_max_str = f"{low1m_max:.6f}" if low1m_max is not None else "None"
+        high1m_min_str = f"{high1m_min:.6f}" if high1m_min is not None else "None"
+        high1m_max_str = f"{high1m_max:.6f}" if high1m_max is not None else "None"
+        low5m_min_str = f"{low5m_min:.6f}" if low5m_min is not None else "None"
+        low5m_max_str = f"{low5m_max:.6f}" if low5m_max is not None else "None"
+        high5m_min_str = f"{high5m_min:.6f}" if high5m_min is not None else "None"
+        high5m_max_str = f"{high5m_max:.6f}" if high5m_max is not None else "None"
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] FD1m: {fd_str} "
@@ -606,7 +629,11 @@ class ImbalanceBot:
             f"Body: {body_str} T_Body: {body_lim_str} AvgBody: {avg_body:.6f} "
             f"AvgBody5: {avg_body_last5:.6f} "
             f"Close: {close_price if close_price is not None else 'None'} "
-            f"Vol: {vol_str} T_Vol: {vol_lim_str}",
+            f"Vol: {vol_str} T_Vol: {vol_lim_str} "
+            f"L1mMin: {low1m_min_str} L1mMax: {low1m_max_str} "
+            f"H1mMin: {high1m_min_str} H1mMax: {high1m_max_str} "
+            f"L5mMin: {low5m_min_str} L5mMax: {low5m_max_str} "
+            f"H5mMin: {high5m_min_str} H5mMax: {high5m_max_str}",
         )
 
     @staticmethod
