@@ -378,6 +378,8 @@ class ImbalanceBot:
         self.closes_history = {}
         self.high_history = {}
         self.low_history = {}
+        self.high_history_5m = {}
+        self.low_history_5m = {}
         self.volume_history = {}
         self.last_volume = {}
         self.body_history = {}
@@ -996,6 +998,8 @@ class ImbalanceBot:
             self.closes_history[s] = deque(maxlen=INIT_CANDLES)
             self.high_history[s] = deque(maxlen=INIT_CANDLES)
             self.low_history[s] = deque(maxlen=INIT_CANDLES)
+            self.high_history_5m[s] = deque(maxlen=INIT_CANDLES)
+            self.low_history_5m[s] = deque(maxlen=INIT_CANDLES)
             self.volume_history[s] = deque(maxlen=20)
             self.last_volume[s] = None
             self.ema9[s] = None
@@ -1138,6 +1142,14 @@ class ImbalanceBot:
         }
         self.low_history = {
             s: self.low_history.get(s, deque(maxlen=INIT_CANDLES)) for s in self.symbols
+        }
+        self.high_history_5m = {
+            s: self.high_history_5m.get(s, deque(maxlen=INIT_CANDLES))
+            for s in self.symbols
+        }
+        self.low_history_5m = {
+            s: self.low_history_5m.get(s, deque(maxlen=INIT_CANDLES))
+            for s in self.symbols
         }
         self.ema9 = {s: self.ema9.get(s) for s in self.symbols}
         self.ema26 = {s: self.ema26.get(s) for s in self.symbols}
@@ -1473,12 +1485,18 @@ class ImbalanceBot:
                                         and self.puede_entrar(sym, close_time)
                                     ):
                                         buffer = atr * float(SL_BUFFER_ATR)
-                                        lows = self.low_history.get(sym, [])
-                                        if len(lows) >= 2:
-                                            low_level = min(lows[-1], lows[-2])
+                                        mins = []
+                                        lows1m = self.low_history.get(sym, [])
+                                        if lows1m:
+                                            mins.append(min(list(lows1m)[-5:]))
+                                        lows5m = self.low_history_5m.get(sym, [])
+                                        if lows5m:
+                                            mins.append(min(list(lows5m)[-3:]))
+                                        if mins:
+                                            base = max(mins)
                                         else:
-                                            low_level = low_val
-                                        sl = low_level - buffer
+                                            base = low_val
+                                        sl = base - buffer
                                         risk = close_price - sl
                                         tp = close_price + risk * float(RR_FACTOR)
                                         asyncio.create_task(
@@ -1499,12 +1517,18 @@ class ImbalanceBot:
                                         and self.puede_entrar(sym, close_time)
                                     ):
                                         buffer = atr * float(SL_BUFFER_ATR)
-                                        highs = self.high_history.get(sym, [])
-                                        if len(highs) >= 2:
-                                            high_level = max(highs[-1], highs[-2])
+                                        maxs = []
+                                        highs1m = self.high_history.get(sym, [])
+                                        if highs1m:
+                                            maxs.append(max(list(highs1m)[-5:]))
+                                        highs5m = self.high_history_5m.get(sym, [])
+                                        if highs5m:
+                                            maxs.append(max(list(highs5m)[-3:]))
+                                        if maxs:
+                                            base = min(maxs)
                                         else:
-                                            high_level = high_val
-                                        sl = high_level + buffer
+                                            base = high_val
+                                        sl = base + buffer
                                         risk = sl - close_price
                                         tp = close_price - risk * float(RR_FACTOR)
                                         asyncio.create_task(
@@ -1528,6 +1552,12 @@ class ImbalanceBot:
                 low_5m = float(k5.get("l", 0))
                 is_closed_5m = k5.get("x", False)
                 if is_closed_5m:
+                    self.high_history_5m.setdefault(
+                        sym, deque(maxlen=INIT_CANDLES)
+                    ).append(high_5m)
+                    self.low_history_5m.setdefault(
+                        sym, deque(maxlen=INIT_CANDLES)
+                    ).append(low_5m)
                     prev9_5 = self.ema9_5m.get(sym)
                     prev26_5 = self.ema26_5m.get(sym)
                     prev50_5 = self.ema50_5m.get(sym)
