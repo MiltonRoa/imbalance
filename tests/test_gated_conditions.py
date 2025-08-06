@@ -27,6 +27,7 @@ from imbalance import (
     ATR_PERIOD,
     BODY_AVG_PERIOD,
     EMA_TREND_COUNT_5M,
+    DELTA_THRESHOLD,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -60,7 +61,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema9_5m[sym] = 2.0
         bot.ema26_5m[sym] = 1.0
         bot.ema9_5m_hist[sym] = deque(
-            [1.0, 2.0], maxlen=EMA_TREND_COUNT_5M
+            [1.0, 1.0 + DELTA_THRESHOLD + 0.05], maxlen=EMA_TREND_COUNT_5M
         )
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
@@ -136,7 +137,9 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_long_rejected_on_downtrend(self):
         bot, sym = self._setup_bot()
-        bot.ema9_5m_hist[sym] = deque([2.0, 1.0], maxlen=EMA_TREND_COUNT_5M)
+        bot.ema9_5m_hist[sym] = deque(
+            [1.0 + DELTA_THRESHOLD + 0.05, 1.0], maxlen=EMA_TREND_COUNT_5M
+        )
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
@@ -157,7 +160,9 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_long_allows_on_uptrend(self):
         bot, sym = self._setup_bot()
-        bot.ema9_5m_hist[sym] = deque([1.0, 2.0], maxlen=EMA_TREND_COUNT_5M)
+        bot.ema9_5m_hist[sym] = deque(
+            [1.0, 1.0 + DELTA_THRESHOLD + 0.05], maxlen=EMA_TREND_COUNT_5M
+        )
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
@@ -175,6 +180,29 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['trend5'], 1)
         mock_place.assert_called_once()
+
+    def test_long_rejected_when_delta_below_threshold(self):
+        bot, sym = self._setup_bot()
+        bot.ema9_5m_hist[sym] = deque(
+            [1.0, 1.0 + DELTA_THRESHOLD / 2], maxlen=EMA_TREND_COUNT_5M
+        )
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        self.assertEqual(bot.contadores['trend5'], 0)
+        mock_place.assert_not_called()
 
     def test_long_fails_when_body_below_threshold(self):
         bot, sym = self._setup_bot()
