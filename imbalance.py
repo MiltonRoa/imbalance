@@ -599,6 +599,14 @@ class ImbalanceBot:
         ema9_curr_str = (
             f"{ema9_curr_5m:.6f}" if ema9_curr_5m is not None else "None"
         )
+        ema_hist = self.ema9_5m_hist.get(sym)
+        atr = self.atr_values.get(sym, 0)
+        slope = (
+            (ema_hist[-1] - ema_hist[-2]) / atr
+            if ema_hist and len(ema_hist) >= 2 and atr
+            else None
+        )
+        slope_str = f"{slope:.6f}" if slope is not None else "None"
 
         lows1m = list(self.low_history.get(sym, []))[-5:]
         highs1m = list(self.high_history.get(sym, []))[-5:]
@@ -629,6 +637,7 @@ class ImbalanceBot:
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"EMA9Hist5: {ema9_hist_str} "
             f"EMA9Prev5: {ema9_prev_str} EMA9Curr5: {ema9_curr_str} "
+            f"Slope: {slope_str} "
             f"Body: {body_str} T_Body: {body_lim_str} AvgBody: {avg_body:.6f} "
             f"AvgBody5: {avg_body_last5:.6f} "
             f"Close: {close_price if close_price is not None else 'None'} "
