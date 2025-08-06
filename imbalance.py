@@ -75,11 +75,9 @@ BODY_AVG_PERIOD = 5
 # Factor multiplicador para validar el volumen respecto al promedio
 VOLUME_FACTOR = Decimal("1.2")
 
-# Porcentaje del ATR utilizado como buffer para el SL
-SL_BUFFER_ATR = Decimal("0.05")
-
-# Relación riesgo/recompensa por defecto para calcular el TP
-RR_FACTOR = Decimal("1.5")
+# Multiplicadores de ATR para calcular SL y TP
+SL_ATR_FACTOR = Decimal("1")
+TP_ATR_FACTOR = Decimal("2")
 
 # Intervalo de chequeo para monitorear las órdenes de cierre
 ORDER_CHECK_INTERVAL = 1  # Segundos
@@ -88,9 +86,8 @@ ORDER_CHECK_INTERVAL = 1  # Segundos
 async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y el
-    `TAKE_PROFIT_MARKET` utilizando el SL calculado a partir de la vela
-    de señal con un buffer del ATR y el TP definido por la relación
-    riesgo/recompensa configurada. No se utiliza trailing stop. Cuando la
+    `TAKE_PROFIT_MARKET` utilizando niveles basados en el ATR.
+    No se utiliza trailing stop. Cuando la
     posición se cierra, las órdenes pendientes se cancelan. Cumple además
     con:
       • stepSize y minQty  (LOT_SIZE)
@@ -1546,21 +1543,9 @@ class ImbalanceBot:
                                         and ema9_5 > ema26_5
                                         and self.puede_entrar(sym, close_time)
                                     ):
-                                        buffer = atr * float(SL_BUFFER_ATR)
-                                        mins = []
-                                        lows1m = self.low_history.get(sym, [])
-                                        if lows1m:
-                                            mins.append(min(list(lows1m)[-5:]))
-                                        lows5m = self.low_history_5m.get(sym, [])
-                                        if lows5m:
-                                            mins.append(min(list(lows5m)[-3:]))
-                                        if mins:
-                                            base = max(mins)
-                                        else:
-                                            base = low_val
-                                        sl = base - buffer
-                                        risk = close_price - sl
-                                        tp = close_price + risk * float(RR_FACTOR)
+                                        atr_1m = self.atr_values_1m.get(sym, 0)
+                                        sl = close_price - atr_1m * float(SL_ATR_FACTOR)
+                                        tp = close_price + atr_1m * float(TP_ATR_FACTOR)
                                         asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
@@ -1578,21 +1563,9 @@ class ImbalanceBot:
                                         and ema9_5 < ema26_5
                                         and self.puede_entrar(sym, close_time)
                                     ):
-                                        buffer = atr * float(SL_BUFFER_ATR)
-                                        maxs = []
-                                        highs1m = self.high_history.get(sym, [])
-                                        if highs1m:
-                                            maxs.append(max(list(highs1m)[-5:]))
-                                        highs5m = self.high_history_5m.get(sym, [])
-                                        if highs5m:
-                                            maxs.append(max(list(highs5m)[-3:]))
-                                        if maxs:
-                                            base = min(maxs)
-                                        else:
-                                            base = high_val
-                                        sl = base + buffer
-                                        risk = sl - close_price
-                                        tp = close_price - risk * float(RR_FACTOR)
+                                        atr_1m = self.atr_values_1m.get(sym, 0)
+                                        sl = close_price + atr_1m * float(SL_ATR_FACTOR)
+                                        tp = close_price - atr_1m * float(TP_ATR_FACTOR)
                                         asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
