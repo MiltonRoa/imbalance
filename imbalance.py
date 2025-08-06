@@ -61,6 +61,9 @@ FIRST_DERIV_COUNT_1M = 3
 # Cantidad de valores de EMA9 (5m) para evaluar la tendencia
 EMA_TREND_COUNT_5M = 2
 
+# Umbral mínimo para la diferencia de EMA9 (5m)
+DELTA_THRESHOLD = 0.2
+
 # Umbral de relación del cuerpo respecto al promedio reciente
 BODY_RATIO_THRESHOLD = Decimal("0.7")
 # Periodo para calcular el promedio del cuerpo
@@ -1476,10 +1479,12 @@ class ImbalanceBot:
                                 if (
                                     ema9_hist and len(ema9_hist) >= EMA_TREND_COUNT_5M
                                 ):
+                                    delta = ema9_hist[-1] - ema9_hist[-2]
+                                    slope = delta / atr if atr else 0
                                     if cross_long:
-                                        passed_trend = ema9_hist[-1] > ema9_hist[-2]
+                                        passed_trend = delta > DELTA_THRESHOLD and slope > 0.02
                                     elif cross_short:
-                                        passed_trend = ema9_hist[-1] < ema9_hist[-2]
+                                        passed_trend = delta < -DELTA_THRESHOLD and slope < -0.02
 
                                 if passed_strong:
                                     self.contadores["strong"] += 1
