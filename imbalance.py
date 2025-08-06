@@ -1479,11 +1479,12 @@ class ImbalanceBot:
                                 if (
                                     ema9_hist and len(ema9_hist) >= EMA_TREND_COUNT_5M
                                 ):
-                                    slope = ema9_hist[-1] - ema9_hist[-2]
+                                    delta = ema9_hist[-1] - ema9_hist[-2]
+                                    slope = delta / atr
                                     if cross_long:
-                                        passed_trend = slope > SLOPE_THRESHOLD
+                                        passed_trend = slope >= SLOPE_THRESHOLD
                                     elif cross_short:
-                                        passed_trend = slope < -SLOPE_THRESHOLD
+                                        passed_trend = slope <= -SLOPE_THRESHOLD
 
                                 if passed_strong:
                                     self.contadores["strong"] += 1
