@@ -57,10 +57,10 @@ class GatedConditionTests(unittest.TestCase):
         bot.first_deriv_history[sym] = deque([0.1]*FIRST_DERIV_COUNT_1M, maxlen=FIRST_DERIV_COUNT_1M)
         bot.ema9[sym] = 1.19
         bot.ema26[sym] = 1.2
-        bot.ema9_5m[sym] = 2.0
+        bot.ema9_5m[sym] = 1.2
         bot.ema26_5m[sym] = 1.0
         bot.ema9_5m_hist[sym] = deque(
-            [1.0, 2.0], maxlen=EMA_TREND_COUNT_5M
+            [1.0, 1.2], maxlen=EMA_TREND_COUNT_5M
         )
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
