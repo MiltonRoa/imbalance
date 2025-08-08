@@ -70,6 +70,9 @@ SLOPE_THRESHOLD = 0.04
 # Factor multiplicador para validar el volumen respecto al promedio
 VOLUME_FACTOR = Decimal("1.2")
 
+# Factor multiplicador de ATR para determinar el límite del cuerpo
+BODY_LIMIT_ATR_FACTOR = Decimal("0.4")
+
 # Multiplicadores de ATR para calcular SL y TP
 SL_ATR_FACTOR = Decimal("1")
 TP_ATR_FACTOR = Decimal("2")
@@ -558,7 +561,7 @@ class ImbalanceBot:
         ):
             atr = self.atr_values_1m.get(sym, 0)
             body = close_price - open_price
-            body_limit = 0.4 * atr
+            body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
             self._last_debug[sym] = {
                 "close_price": close_price,
                 "open_price": open_price,
@@ -1387,7 +1390,7 @@ class ImbalanceBot:
                         atr = self.atr_values_1m.get(sym, 0)
                         open_val = float(k.get("o", 0))
                         body = close_price - open_val
-                        body_limit = 0.4 * atr
+                        body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                             f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}",
