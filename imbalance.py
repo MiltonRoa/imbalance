@@ -586,11 +586,7 @@ class ImbalanceBot:
         )
         ema_hist = self.ema9_5m_hist.get(sym)
         atr = self.atr_values.get(sym, 0)
-        slope = (
-            (ema_hist[-1] - ema_hist[-2]) / atr
-            if ema_hist and len(ema_hist) >= 2 and atr
-            else None
-        )
+        slope = self._calc_ema9_slope_5m(ema_hist, atr)
         slope_str = f"{slope:.6f}" if slope is not None else "None"
 
         lows1m = list(self.low_history.get(sym, []))[-5:]
@@ -631,6 +627,16 @@ class ImbalanceBot:
             f"L5mMin: {low5m_min_str} L5mMax: {low5m_max_str} "
             f"H5mMin: {high5m_min_str} H5mMax: {high5m_max_str}",
         )
+
+    @staticmethod
+    def _calc_ema9_slope_5m(ema_hist, atr_5m):
+        """Calcula la pendiente de la EMA9 en 5m normalizada por el ATR."""
+        if not ema_hist or atr_5m == 0:
+            return None
+        N_eff = min(EMA_TREND_COUNT_5M, len(ema_hist))
+        if N_eff < 2:
+            return None
+        return (ema_hist[-1] - ema_hist[-N_eff]) / atr_5m
 
     @staticmethod
     def _detect_cross(prev_dir, prev_ema9, prev_ema26, ema9_tmp, ema26_tmp):
@@ -1443,12 +1449,9 @@ class ImbalanceBot:
                                 )
 
                                 ema9_hist = self.ema9_5m_hist.get(sym)
+                                slope = self._calc_ema9_slope_5m(ema9_hist, atr)
                                 passed_trend = False
-                                if (
-                                    ema9_hist and len(ema9_hist) >= EMA_TREND_COUNT_5M
-                                ):
-                                    delta = ema9_hist[-1] - ema9_hist[-2]
-                                    slope = delta / atr
+                                if slope is not None:
                                     if cross_long:
                                         passed_trend = slope >= SLOPE_THRESHOLD
                                     elif cross_short:
