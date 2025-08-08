@@ -631,12 +631,13 @@ class ImbalanceBot:
     @staticmethod
     def _calc_ema9_slope_5m(ema_hist, atr_5m):
         """Calcula la pendiente de la EMA9 en 5m normalizada por el ATR."""
-        if not ema_hist or atr_5m == 0:
+        if atr_5m <= 0 or len(ema_hist) < 2:
             return None
-        N_eff = min(EMA_TREND_COUNT_5M, len(ema_hist))
-        if N_eff < 2:
-            return None
-        return (ema_hist[-1] - ema_hist[-N_eff]) / atr_5m
+        N = EMA_TREND_COUNT_5M
+        N_eff = min(N, len(ema_hist))
+        delta = ema_hist[-1] - ema_hist[-N_eff]
+        slope = delta / ((N_eff - 1) * atr_5m)
+        return slope
 
     @staticmethod
     def _detect_cross(prev_dir, prev_ema9, prev_ema26, ema9_tmp, ema26_tmp):
