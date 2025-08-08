@@ -545,6 +545,15 @@ class ImbalanceBot:
         else:
             ema9_hist_str = "None"
 
+        delta = diff5 - atr_factor if diff5 is not None else None
+        slope = (
+            ema9_curr_5m - ema9_prev_5m
+            if ema9_prev_5m is not None and ema9_curr_5m is not None
+            else None
+        )
+        delta_str = f"{delta:.6f}" if delta is not None else "None"
+        slope_str = f"{slope:.6f}" if slope is not None else "None"
+
         vol_hist = self.volume_history.get(sym, [])
         avg_vol = sum(vol_hist) / len(vol_hist) if vol_hist else 0
         vol_limit = avg_vol * float(VOLUME_FACTOR)
@@ -616,6 +625,7 @@ class ImbalanceBot:
             f"[DEBUG_reader] FD1m: {fd_str} "
             f"Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
+            f"Delta: {delta_str} Slope: {slope_str} "
             f"EMA9Hist5: {ema9_hist_str} "
             f"EMA9Prev5: {ema9_prev_str} EMA9Curr5: {ema9_curr_str} "
             f"Slope: {slope_str} "
@@ -1598,11 +1608,15 @@ class ImbalanceBot:
 
                     diff5 = abs(ema9_new - ema26_new)
                     atr_factor = atr * float(DIFF_FACTOR)
+                    delta = diff5 - atr_factor
+                    slope = hist9[-1] - hist9[-2] if len(hist9) >= 2 else None
+                    slope_str = f"{slope:.6f}" if slope is not None else "None"
                     print(
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
                         f"EMA50_5m: {ema50_new:.6f} Diff5: {diff5:.6f} ATR5: {atr:.6f} "
-                        f"ATRxF: {atr_factor:.6f}",
+                        f"ATRxF: {atr_factor:.6f} Delta: {delta:.6f} "
+                        f"Slope: {slope_str}",
                     )
             else:
                 self._debug_state(sym)
