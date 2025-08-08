@@ -532,16 +532,10 @@ class ImbalanceBot:
         diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
         atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
 
-        ema9_hist = self.ema9_5m_hist.get(sym)
-        ema9_prev_5m = None
-        ema9_curr_5m = None
-        if ema9_hist:
-            hist_list = list(ema9_hist)
+        ema_hist = self.ema9_5m_hist.get(sym)
+        if ema_hist:
+            hist_list = list(ema_hist)
             ema9_hist_str = ", ".join(f"{v:.6f}" for v in hist_list)
-            if len(hist_list) >= 2:
-                ema9_prev_5m, ema9_curr_5m = hist_list[-2], hist_list[-1]
-            else:
-                ema9_curr_5m = hist_list[-1]
         else:
             ema9_hist_str = "None"
 
@@ -578,13 +572,6 @@ class ImbalanceBot:
 
         body_str = f"{body:.6f}" if body is not None else "None"
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
-        ema9_prev_str = (
-            f"{ema9_prev_5m:.6f}" if ema9_prev_5m is not None else "None"
-        )
-        ema9_curr_str = (
-            f"{ema9_curr_5m:.6f}" if ema9_curr_5m is not None else "None"
-        )
-        ema_hist = self.ema9_5m_hist.get(sym)
         atr_5m = self.atr_values.get(sym, 0)
         slope = self._calc_ema9_slope_5m(ema_hist, atr_5m)
         slope_str = f"{slope:.6f}" if slope is not None else "None"
@@ -616,9 +603,8 @@ class ImbalanceBot:
             f"[DEBUG_reader] FD1m: {fd_str} "
             f"Closes: {closes_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
-            f"EMA9Hist5: {ema9_hist_str} "
-            f"EMA9Prev5: {ema9_prev_str} EMA9Curr5: {ema9_curr_str} "
-            f"Slope: {slope_str} "
+            f"EMATrendVals5: {ema9_hist_str} (N={EMA_TREND_COUNT_5M}) "
+            f"Slope: {slope_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str} "
