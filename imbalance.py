@@ -631,7 +631,7 @@ class ImbalanceBot:
     @staticmethod
     def _calc_ema9_slope_5m(ema_hist, atr_5m):
         """Calcula la pendiente de la EMA9 en 5m normalizada por el ATR."""
-        if atr_5m <= 0 or len(ema_hist) < 2:
+        if not ema_hist or atr_5m <= 0 or len(ema_hist) < 2:
             return None
         N = EMA_TREND_COUNT_5M
         N_eff = min(N, len(ema_hist))

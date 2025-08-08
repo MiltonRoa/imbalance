@@ -1,0 +1,28 @@
+from collections import deque
+from types import ModuleType
+import sys
+import os
+
+sys.modules.setdefault('aiohttp', ModuleType('aiohttp'))
+sys.modules.setdefault('websockets', ModuleType('websockets'))
+binance_stub = ModuleType('binance')
+binance_stub.AsyncClient = object
+binance_stub.BinanceAPIException = Exception
+binance_stub.Client = object
+sys.modules.setdefault('binance', binance_stub)
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+from imbalance import ImbalanceBot
+
+
+def test_calc_ema9_slope_none_when_no_hist():
+    assert ImbalanceBot._calc_ema9_slope_5m(None, 1.0) is None
+    assert ImbalanceBot._calc_ema9_slope_5m(deque([], maxlen=3), 1.0) is None
+
+
+def test_calc_ema9_slope_valid():
+    hist = deque([1.0, 2.0], maxlen=3)
+    atr = 0.5
+    expected = (hist[-1] - hist[-2]) / ((len(hist) - 1) * atr)
+    assert ImbalanceBot._calc_ema9_slope_5m(hist, atr) == expected
