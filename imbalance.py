@@ -59,10 +59,10 @@ ATR_PERIOD = 14
 FIRST_DERIV_COUNT_1M = 3
 
 # Cantidad de valores de EMA9 (5m) para evaluar la tendencia
-EMA_TREND_COUNT_5M = 2
+EMA_TREND_COUNT_5M = 3
 
 # Umbral para considerar pendiente significativa en la EMA9 (5m)
-SLOPE_THRESHOLD = 0.02
+SLOPE_THRESHOLD = 0.04
 
 # Número de velas consecutivas para el filtro direccional
 # (se usaba para el filtro direccional, pero se eliminó)
