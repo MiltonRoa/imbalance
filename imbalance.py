@@ -585,8 +585,8 @@ class ImbalanceBot:
             f"{ema9_curr_5m:.6f}" if ema9_curr_5m is not None else "None"
         )
         ema_hist = self.ema9_5m_hist.get(sym)
-        atr = self.atr_values.get(sym, 0)
-        slope = self._calc_ema9_slope_5m(ema_hist, atr)
+        atr_5m = self.atr_values.get(sym, 0)
+        slope = self._calc_ema9_slope_5m(ema_hist, atr_5m)
         slope_str = f"{slope:.6f}" if slope is not None else "None"
 
         lows1m = list(self.low_history.get(sym, []))[-5:]
@@ -1416,7 +1416,7 @@ class ImbalanceBot:
                             if passed_pae1:
                                 self.contadores["pae1"] += 1
 
-                            atr = self.atr_values.get(sym, 0)
+                            atr_5m = self.atr_values.get(sym, 0)
                             ema9_5 = self.ema9_5m.get(sym)
                             ema26_5 = self.ema26_5m.get(sym)
                             diff5 = (
@@ -1424,11 +1424,11 @@ class ImbalanceBot:
                                 if ema9_5 is not None and ema26_5 is not None
                                 else 0
                             )
-                            atr_factor = atr * float(DIFF_FACTOR)
+                            atr_factor = atr_5m * float(DIFF_FACTOR)
 
                             if (
                                 now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
-                                and atr > 0
+                                and atr_5m > 0
                                 and ema9_5 is not None
                                 and ema26_5 is not None
                             ):
@@ -1450,7 +1450,7 @@ class ImbalanceBot:
                                 )
 
                                 ema9_hist = self.ema9_5m_hist.get(sym)
-                                slope = self._calc_ema9_slope_5m(ema9_hist, atr)
+                                slope = self._calc_ema9_slope_5m(ema9_hist, atr_5m)
                                 passed_trend = False
                                 if slope is not None:
                                     if cross_long:
