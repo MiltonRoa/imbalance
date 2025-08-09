@@ -1492,9 +1492,9 @@ class ImbalanceBot:
                                         and ema9_5 > ema26_5
                                         and self.puede_entrar(sym, close_time)
                                     ):
-                                        atr_1m = self.atr_values_1m.get(sym, 0)
-                                        sl = close_price - atr_1m * float(SL_ATR_FACTOR)
-                                        tp = close_price + atr_1m * float(TP_ATR_FACTOR)
+                                        atr_5m = self.atr_values.get(sym, 0)
+                                        sl = close_price - atr_5m * float(SL_ATR_FACTOR)
+                                        tp = close_price + atr_5m * float(TP_ATR_FACTOR)
                                         asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
@@ -1512,9 +1512,9 @@ class ImbalanceBot:
                                         and ema9_5 < ema26_5
                                         and self.puede_entrar(sym, close_time)
                                     ):
-                                        atr_1m = self.atr_values_1m.get(sym, 0)
-                                        sl = close_price + atr_1m * float(SL_ATR_FACTOR)
-                                        tp = close_price - atr_1m * float(TP_ATR_FACTOR)
+                                        atr_5m = self.atr_values.get(sym, 0)
+                                        sl = close_price + atr_5m * float(SL_ATR_FACTOR)
+                                        tp = close_price - atr_5m * float(TP_ATR_FACTOR)
                                         asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
