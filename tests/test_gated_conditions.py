@@ -26,6 +26,8 @@ from imbalance import (
     FIRST_DERIV_COUNT_1M,
     ATR_PERIOD,
     EMA_TREND_COUNT_5M,
+    SL_ATR_FACTOR,
+    TP_ATR_FACTOR,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -128,7 +130,11 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['trend5'], 1)
-        mock_place.assert_called_once()
+        expected_sl = 1.5 - bot.atr_values[sym] * float(SL_ATR_FACTOR)
+        expected_tp = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
+        mock_place.assert_called_once_with(
+            bot.client, bot, sym, "long", 1.5, expected_sl, expected_tp
+        )
 
     def test_long_rejected_on_downtrend(self):
         bot, sym = self._setup_bot()
@@ -170,7 +176,11 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['trend5'], 1)
-        mock_place.assert_called_once()
+        expected_sl = 1.5 - bot.atr_values[sym] * float(SL_ATR_FACTOR)
+        expected_tp = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
+        mock_place.assert_called_once_with(
+            bot.client, bot, sym, "long", 1.5, expected_sl, expected_tp
+        )
 
     def test_long_fails_when_body_below_threshold(self):
         bot, sym = self._setup_bot()
