@@ -81,7 +81,21 @@ TP_ATR_FACTOR = Decimal("2")
 ORDER_CHECK_INTERVAL = 1  # Segundos
 
 
-async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
+async def place_futures_order_async(
+    client,
+    bot,
+    sym,
+    signal,
+    entry,
+    sl,
+    tp,
+    diff5=None,
+    fd_vals=None,
+    slope=None,
+    volume=None,
+    avg_volume=None,
+    body=None,
+):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y el
     `TAKE_PROFIT_MARKET` utilizando niveles basados en el ATR.
@@ -97,13 +111,28 @@ async def place_futures_order_async(client, bot, sym, signal, entry, sl, tp):
     # 1) Notificar a Telegram (si falla, se ignora)
     try:
         async with aiohttp.ClientSession() as session:
+            fd_vals_str = (
+                ", ".join(f"{v:.6f}" for v in fd_vals)
+                if fd_vals is not None
+                else "None"
+            )
+            diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
+            slope_str = f"{slope:.6f}" if slope is not None else "None"
+            vol_str = f"{volume:.6f}" if volume is not None else "None"
+            avg_vol_str = (
+                f"{avg_volume:.6f}" if avg_volume is not None else "None"
+            )
+            body_str = f"{body:.6f}" if body is not None else "None"
             await session.post(
                 f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
                 data={
                     "chat_id": TELEGRAM_CHAT_ID,
                     "text": (
                         f"🔔 {signal.upper()} {sym}\n"
-                        f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}"
+                        f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}\n"
+                        f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
+                        f"Slope: {slope_str} | Vol: {vol_str}/{avg_vol_str} | "
+                        f"Body: {body_str}"
                     ),
                 },
             )
@@ -1504,6 +1533,12 @@ class ImbalanceBot:
                                                 close_price,
                                                 sl,
                                                 tp,
+                                                diff5=diff5,
+                                                fd_vals=list(fd_hist)[-FIRST_DERIV_COUNT_1M:],
+                                                slope=slope,
+                                                volume=volume,
+                                                avg_volume=avg_vol_prev,
+                                                body=body,
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
@@ -1524,6 +1559,12 @@ class ImbalanceBot:
                                                 close_price,
                                                 sl,
                                                 tp,
+                                                diff5=diff5,
+                                                fd_vals=list(fd_hist)[-FIRST_DERIV_COUNT_1M:],
+                                                slope=slope,
+                                                volume=volume,
+                                                avg_volume=avg_vol_prev,
+                                                body=body,
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
