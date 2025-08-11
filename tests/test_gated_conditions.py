@@ -28,6 +28,7 @@ from imbalance import (
     EMA_TREND_COUNT_5M,
     SL_ATR_FACTOR,
     TP_ATR_FACTOR,
+    BODY_LIMIT_ATR_FACTOR,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -142,6 +143,8 @@ class GatedConditionTests(unittest.TestCase):
         ) / (len(bot.volume_history[sym]) - 1)
         expected_body = 1.5 - 1.0
         expected_volume = bot.last_volume[sym]
+        expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
+        expected_atr1m = bot.atr_values_1m[sym]
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -156,6 +159,8 @@ class GatedConditionTests(unittest.TestCase):
             volume=expected_volume,
             avg_volume=expected_avg_vol,
             body=expected_body,
+            body_limit=expected_body_limit,
+            atr1m=expected_atr1m,
         )
 
     def test_long_rejected_on_downtrend(self):
@@ -210,6 +215,8 @@ class GatedConditionTests(unittest.TestCase):
         ) / (len(bot.volume_history[sym]) - 1)
         expected_body = 1.5 - 1.0
         expected_volume = bot.last_volume[sym]
+        expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
+        expected_atr1m = bot.atr_values_1m[sym]
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -224,6 +231,8 @@ class GatedConditionTests(unittest.TestCase):
             volume=expected_volume,
             avg_volume=expected_avg_vol,
             body=expected_body,
+            body_limit=expected_body_limit,
+            atr1m=expected_atr1m,
         )
 
     def test_long_fails_when_body_below_threshold(self):
