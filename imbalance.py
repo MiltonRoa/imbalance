@@ -95,6 +95,8 @@ async def place_futures_order_async(
     volume=None,
     avg_volume=None,
     body=None,
+    body_limit=None,
+    atr1m=None,
 ):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y el
@@ -123,6 +125,10 @@ async def place_futures_order_async(
                 f"{avg_volume:.6f}" if avg_volume is not None else "None"
             )
             body_str = f"{body:.6f}" if body is not None else "None"
+            body_lim_str = (
+                f"{body_limit:.6f}" if body_limit is not None else "None"
+            )
+            atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             await session.post(
                 f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
                 data={
@@ -132,7 +138,7 @@ async def place_futures_order_async(
                         f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}\n"
                         f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
                         f"Slope: {slope_str} | Vol: {vol_str}/{avg_vol_str} | "
-                        f"Body: {body_str}"
+                        f"Body: {body_str}/{body_lim_str} | ATR1m: {atr1m_str}"
                     ),
                 },
             )
@@ -1539,6 +1545,8 @@ class ImbalanceBot:
                                                 volume=volume,
                                                 avg_volume=avg_vol_prev,
                                                 body=body,
+                                                body_limit=body_limit,
+                                                atr1m=atr,
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
@@ -1565,6 +1573,8 @@ class ImbalanceBot:
                                                 volume=volume,
                                                 avg_volume=avg_vol_prev,
                                                 body=body,
+                                                body_limit=body_limit,
+                                                atr1m=atr,
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
