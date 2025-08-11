@@ -132,8 +132,30 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['trend5'], 1)
         expected_sl = 1.5 - bot.atr_values[sym] * float(SL_ATR_FACTOR)
         expected_tp = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
+        expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
+        expected_fd = list(bot.first_deriv_history[sym])[-FIRST_DERIV_COUNT_1M:]
+        expected_slope = ImbalanceBot._calc_ema9_slope_5m(
+            bot.ema9_5m_hist[sym], bot.atr_values[sym]
+        )
+        expected_avg_vol = (
+            sum(bot.volume_history[sym]) - bot.last_volume[sym]
+        ) / (len(bot.volume_history[sym]) - 1)
+        expected_body = 1.5 - 1.0
+        expected_volume = bot.last_volume[sym]
         mock_place.assert_called_once_with(
-            bot.client, bot, sym, "long", 1.5, expected_sl, expected_tp
+            bot.client,
+            bot,
+            sym,
+            "long",
+            1.5,
+            expected_sl,
+            expected_tp,
+            diff5=expected_diff5,
+            fd_vals=expected_fd,
+            slope=expected_slope,
+            volume=expected_volume,
+            avg_volume=expected_avg_vol,
+            body=expected_body,
         )
 
     def test_long_rejected_on_downtrend(self):
@@ -178,8 +200,30 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['trend5'], 1)
         expected_sl = 1.5 - bot.atr_values[sym] * float(SL_ATR_FACTOR)
         expected_tp = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
+        expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
+        expected_fd = list(bot.first_deriv_history[sym])[-FIRST_DERIV_COUNT_1M:]
+        expected_slope = ImbalanceBot._calc_ema9_slope_5m(
+            bot.ema9_5m_hist[sym], bot.atr_values[sym]
+        )
+        expected_avg_vol = (
+            sum(bot.volume_history[sym]) - bot.last_volume[sym]
+        ) / (len(bot.volume_history[sym]) - 1)
+        expected_body = 1.5 - 1.0
+        expected_volume = bot.last_volume[sym]
         mock_place.assert_called_once_with(
-            bot.client, bot, sym, "long", 1.5, expected_sl, expected_tp
+            bot.client,
+            bot,
+            sym,
+            "long",
+            1.5,
+            expected_sl,
+            expected_tp,
+            diff5=expected_diff5,
+            fd_vals=expected_fd,
+            slope=expected_slope,
+            volume=expected_volume,
+            avg_volume=expected_avg_vol,
+            body=expected_body,
         )
 
     def test_long_fails_when_body_below_threshold(self):
