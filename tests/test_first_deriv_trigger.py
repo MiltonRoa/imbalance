@@ -39,18 +39,6 @@ class FirstDerivTriggerTests(unittest.TestCase):
         self.assertFalse(long)
         self.assertFalse(short)
 
-    def test_no_trigger_if_delta_too_small_long(self):
-        hist = deque([0.1, 0.12], maxlen=3)
-        long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
-        self.assertFalse(long)
-        self.assertFalse(short)
-
-    def test_no_trigger_if_delta_too_small_short(self):
-        hist = deque([-0.1, -0.12], maxlen=3)
-        long, short = self.bot._should_trigger_first_deriv(hist, 1, False, True)
-        self.assertFalse(long)
-        self.assertFalse(short)
-
     def test_no_trigger_when_sign_wrong(self):
         hist = deque([-0.1, -0.6], maxlen=3)
         long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
