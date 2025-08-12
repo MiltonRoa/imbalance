@@ -57,8 +57,9 @@ ATR_PERIOD = 14
 
 # Factores para validar el PAE frente al ATR de 1 minuto.
 # Ajustar estos valores permite calibrar la sensibilidad de la estrategia.
+# Factor para validar el PAE frente al ATR de 1 minuto.
+# Ajustar este valor permite calibrar la sensibilidad de la estrategia.
 PAE_MIN_FACTOR = 0.50   # |PAE_now| ≥ 0.50 × ATR_1m
-PAE_DELTA_FACTOR = 0.05  # ΔPAE ≥ 0.05 × ATR_1m
 
 # Cantidad de valores de la primera derivada a considerar
 FIRST_DERIV_COUNT_1M = 3
@@ -102,8 +103,6 @@ async def place_futures_order_async(
     body=None,
     body_limit=None,
     atr1m=None,
-    delta=None,
-    delta_lim=None,
     pae_lim=None,
 ):
     """
@@ -137,10 +136,6 @@ async def place_futures_order_async(
                 f"{body_limit:.6f}" if body_limit is not None else "None"
             )
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
-            delta_str = f"{delta:.6f}" if delta is not None else "None"
-            delta_lim_str = (
-                f"{delta_lim:.6f}" if delta_lim is not None else "None"
-            )
             pae_lim_str = f"{pae_lim:.6f}" if pae_lim is not None else "None"
             await session.post(
                 f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
@@ -152,7 +147,7 @@ async def place_futures_order_async(
                         f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
                         f"Slope: {slope_str} | Vol: {vol_str}/{avg_vol_str} | "
                         f"Body: {body_str}/{body_lim_str} | ATR1m: {atr1m_str} | "
-                        f"Delta: {delta_str} T_Delta: {delta_lim_str} T_PAE: {pae_lim_str}"
+                        f"T_PAE: {pae_lim_str}"
                     ),
                 },
             )
@@ -529,22 +524,16 @@ class ImbalanceBot:
     def _should_trigger_first_deriv(self, d1_hist, atr_1m, cross_long, cross_short):
         """Valida la primera derivada del PAE frente al ATR de 1m."""
         d_vals = list(d1_hist)
-        if len(d_vals) < 2:
+        if not d_vals:
             return False, False
 
         pae_now = d_vals[-1]
-        pae_prev = d_vals[-2]
 
         sign_ok = (cross_long and pae_now > 0) or (cross_short and pae_now < 0)
         mag_ok = abs(pae_now) >= PAE_MIN_FACTOR * atr_1m
-        delta = pae_now - pae_prev
-        delta_ok = (
-            (cross_long and delta >= PAE_DELTA_FACTOR * atr_1m)
-            or (cross_short and delta <= -PAE_DELTA_FACTOR * atr_1m)
-        )
 
-        trigger_long = cross_long and sign_ok and mag_ok and delta_ok
-        trigger_short = cross_short and sign_ok and mag_ok and delta_ok
+        trigger_long = cross_long and sign_ok and mag_ok
+        trigger_short = cross_short and sign_ok and mag_ok
         return trigger_long, trigger_short
 
     def _debug_state(
@@ -572,23 +561,13 @@ class ImbalanceBot:
         if ema26_1m is None:
             ema26_1m = last.get("ema26_1m")
 
-        delta = last.get("delta")
-        delta_lim = last.get("delta_lim")
         pae_lim = last.get("pae_lim")
 
         fd_hist = self.first_deriv_history.get(sym)
-        if delta is None or delta_lim is None or pae_lim is None:
+        if pae_lim is None:
             atr = self.atr_values_1m.get(sym, 0)
-            if fd_hist and len(fd_hist) >= 2:
-                delta = fd_hist[-1] - fd_hist[-2]
-            delta_lim = float(PAE_DELTA_FACTOR) * atr
             pae_lim = float(PAE_MIN_FACTOR) * atr
-            self._last_debug[sym] = {
-                **last,
-                "delta": delta,
-                "delta_lim": delta_lim,
-                "pae_lim": pae_lim,
-            }
+            self._last_debug[sym] = {**last, "pae_lim": pae_lim}
             last = self._last_debug[sym]
 
         if fd_hist:
@@ -651,8 +630,6 @@ class ImbalanceBot:
 
         body_str = f"{body:.6f}" if body is not None else "None"
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
-        delta_str = f"{delta:.6f}" if delta is not None else "None"
-        delta_lim_str = f"{delta_lim:.6f}" if delta_lim is not None else "None"
         pae_lim_str = f"{pae_lim:.6f}" if pae_lim is not None else "None"
         atr_5m = self.atr_values.get(sym, 0)
         slope = self._calc_ema9_slope_5m(ema_hist, atr_5m)
@@ -684,7 +661,7 @@ class ImbalanceBot:
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] FD1m: {fd_str} "
             f"Closes: {closes_str} "
-            f"Delta: {delta_str} T_Delta: {delta_lim_str} T_PAE: {pae_lim_str} "
+            f"T_PAE: {pae_lim_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"EMATrendVals5: {ema9_hist_str} (N={EMA_TREND_COUNT_5M}) "
             f"Slope: {slope_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
@@ -1471,18 +1448,11 @@ class ImbalanceBot:
                         open_val = float(k.get("o", 0))
                         body = close_price - open_val
                         body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
-                        # Precompute delta and threshold limits early so the bot has
-                        # them available from the first candle.
-                        if len(fd_hist) >= 2:
-                            delta = fd_hist[-1] - fd_hist[-2]
-                        else:
-                            delta = 0
-                        delta_lim = PAE_DELTA_FACTOR * atr
+                        # Precompute threshold limit early so the bot has it
+                        # available from the first candle.
                         pae_lim = PAE_MIN_FACTOR * atr
                         self._last_debug.setdefault(sym, {}).update(
                             {
-                                "delta": delta,
-                                "delta_lim": delta_lim,
                                 "pae_lim": pae_lim,
                             }
                         )
@@ -1609,8 +1579,6 @@ class ImbalanceBot:
                                                 body=body,
                                                 body_limit=body_limit,
                                                 atr1m=atr,
-                                                delta=delta,
-                                                delta_lim=delta_lim,
                                                 pae_lim=pae_lim,
                                             )
                                         )
@@ -1640,8 +1608,6 @@ class ImbalanceBot:
                                                 body=body,
                                                 body_limit=body_limit,
                                                 atr1m=atr,
-                                                delta=delta,
-                                                delta_lim=delta_lim,
                                                 pae_lim=pae_lim,
                                             )
                                         )
