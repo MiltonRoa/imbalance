@@ -577,6 +577,20 @@ class ImbalanceBot:
         pae_lim = last.get("pae_lim")
 
         fd_hist = self.first_deriv_history.get(sym)
+        if delta is None or delta_lim is None or pae_lim is None:
+            atr = self.atr_values_1m.get(sym, 0)
+            if fd_hist and len(fd_hist) >= 2:
+                delta = fd_hist[-1] - fd_hist[-2]
+            delta_lim = float(PAE_DELTA_FACTOR) * atr
+            pae_lim = float(PAE_MIN_FACTOR) * atr
+            self._last_debug[sym] = {
+                **last,
+                "delta": delta,
+                "delta_lim": delta_lim,
+                "pae_lim": pae_lim,
+            }
+            last = self._last_debug[sym]
+
         if fd_hist:
             fd_str = ", ".join(
                 f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
@@ -1457,6 +1471,21 @@ class ImbalanceBot:
                         open_val = float(k.get("o", 0))
                         body = close_price - open_val
                         body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
+                        # Precompute delta and threshold limits early so the bot has
+                        # them available from the first candle.
+                        if len(fd_hist) >= 2:
+                            delta = fd_hist[-1] - fd_hist[-2]
+                        else:
+                            delta = 0
+                        delta_lim = PAE_DELTA_FACTOR * atr
+                        pae_lim = PAE_MIN_FACTOR * atr
+                        self._last_debug.setdefault(sym, {}).update(
+                            {
+                                "delta": delta,
+                                "delta_lim": delta_lim,
+                                "pae_lim": pae_lim,
+                            }
+                        )
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                             f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}",
@@ -1466,19 +1495,6 @@ class ImbalanceBot:
                         if cross_long or cross_short:
                             fd_long, fd_short = self._should_trigger_first_deriv(
                                 fd_hist, atr, cross_long, cross_short
-                            )
-                            if len(fd_hist) >= 2:
-                                delta = fd_hist[-1] - fd_hist[-2]
-                            else:
-                                delta = 0
-                            delta_lim = PAE_DELTA_FACTOR * atr
-                            pae_lim = PAE_MIN_FACTOR * atr
-                            self._last_debug.setdefault(sym, {}).update(
-                                {
-                                    "delta": delta,
-                                    "delta_lim": delta_lim,
-                                    "pae_lim": pae_lim,
-                                }
                             )
                             passed_pae1 = (cross_long and fd_long) or (
                                 cross_short and fd_short
