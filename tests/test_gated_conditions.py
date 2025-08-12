@@ -29,6 +29,8 @@ from imbalance import (
     SL_ATR_FACTOR,
     TP_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR,
+    PAE_DELTA_FACTOR,
+    PAE_MIN_FACTOR,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -147,6 +149,9 @@ class GatedConditionTests(unittest.TestCase):
         expected_volume = bot.last_volume[sym]
         expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
         expected_atr1m = bot.atr_values_1m[sym]
+        expected_delta = bot.first_deriv_history[sym][-1] - bot.first_deriv_history[sym][-2]
+        expected_delta_lim = float(PAE_DELTA_FACTOR) * bot.atr_values_1m[sym]
+        expected_pae_lim = float(PAE_MIN_FACTOR) * bot.atr_values_1m[sym]
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -163,6 +168,9 @@ class GatedConditionTests(unittest.TestCase):
             body=expected_body,
             body_limit=expected_body_limit,
             atr1m=expected_atr1m,
+            delta=expected_delta,
+            delta_lim=expected_delta_lim,
+            pae_lim=expected_pae_lim,
         )
 
     def test_counters_increment_with_cross_no_pae1(self):
@@ -245,6 +253,9 @@ class GatedConditionTests(unittest.TestCase):
         expected_volume = bot.last_volume[sym]
         expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
         expected_atr1m = bot.atr_values_1m[sym]
+        expected_delta = bot.first_deriv_history[sym][-1] - bot.first_deriv_history[sym][-2]
+        expected_delta_lim = float(PAE_DELTA_FACTOR) * bot.atr_values_1m[sym]
+        expected_pae_lim = float(PAE_MIN_FACTOR) * bot.atr_values_1m[sym]
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -261,6 +272,9 @@ class GatedConditionTests(unittest.TestCase):
             body=expected_body,
             body_limit=expected_body_limit,
             atr1m=expected_atr1m,
+            delta=expected_delta,
+            delta_lim=expected_delta_lim,
+            pae_lim=expected_pae_lim,
         )
 
     def test_long_fails_when_body_below_threshold(self):
