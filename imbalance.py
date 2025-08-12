@@ -55,6 +55,11 @@ EMA_PERIOD = 9
 ATR_PERIOD = 14
 
 
+# Factores para validar el PAE frente al ATR de 1 minuto.
+# Ajustar estos valores permite calibrar la sensibilidad de la estrategia.
+PAE_MIN_FACTOR = 0.50   # |PAE_now| ≥ 0.50 × ATR_1m
+PAE_DELTA_FACTOR = 0.05  # ΔPAE ≥ 0.05 × ATR_1m
+
 # Cantidad de valores de la primera derivada a considerar
 FIRST_DERIV_COUNT_1M = 3
 
