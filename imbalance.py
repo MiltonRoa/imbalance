@@ -1444,11 +1444,11 @@ class ImbalanceBot:
                             f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}",
                         )
 
-                        fd_long, fd_short = self._should_trigger_first_deriv(
-                            fd_hist, atr, cross_long, cross_short
-                        )
-
+                        fd_long = fd_short = False
                         if cross_long or cross_short:
+                            fd_long, fd_short = self._should_trigger_first_deriv(
+                                fd_hist, atr, cross_long, cross_short
+                            )
                             passed_pae1 = (cross_long and fd_long) or (
                                 cross_short and fd_short
                             )

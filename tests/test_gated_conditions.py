@@ -86,7 +86,8 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.2', 'h': '1.2', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
+        mock_fd = unittest.mock.Mock(return_value=(True, False))
+        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', mock_fd))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -99,6 +100,7 @@ class GatedConditionTests(unittest.TestCase):
             pass
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
         self._run_reader(bot, ws, patches)
+        mock_fd.assert_not_called()
         c = bot.contadores
         self.assertEqual(c['cross'], 0)
         self.assertEqual(c['pae1'], 0)
@@ -162,6 +164,32 @@ class GatedConditionTests(unittest.TestCase):
             body_limit=expected_body_limit,
             atr1m=expected_atr1m,
         )
+
+    def test_counters_increment_with_cross_no_pae1(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(False, False)))
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        c = bot.contadores
+        self.assertEqual(c['cross'], 1)
+        self.assertEqual(c['pae1'], 0)
+        self.assertEqual(c['diff'], 1)
+        self.assertEqual(c['strong'], 1)
+        self.assertEqual(c['volume'], 1)
+        self.assertEqual(c['trend5'], 1)
+        mock_place.assert_not_called()
 
     def test_long_rejected_on_downtrend(self):
         bot, sym = self._setup_bot()
