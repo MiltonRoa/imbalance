@@ -517,17 +517,25 @@ class ImbalanceBot:
             return True
         return False
 
-    def _should_trigger_first_deriv(self, d1_hist):
-        """Devuelve True para long o short si la primera derivada cumple el patrón."""
-        d_vals = list(d1_hist)[-FIRST_DERIV_COUNT_1M:]
-        if len(d_vals) < FIRST_DERIV_COUNT_1M:
+    def _should_trigger_first_deriv(self, d1_hist, atr_1m, cross_long, cross_short):
+        """Valida la primera derivada del PAE frente al ATR de 1m."""
+        d_vals = list(d1_hist)
+        if len(d_vals) < 2:
             return False, False
 
-        inc = all(d_vals[i] < d_vals[i + 1] for i in range(len(d_vals) - 1))
-        dec = all(d_vals[i] > d_vals[i + 1] for i in range(len(d_vals) - 1))
+        pae_now = d_vals[-1]
+        pae_prev = d_vals[-2]
 
-        trigger_long = inc and all(v > 0 for v in d_vals)
-        trigger_short = dec and all(v < 0 for v in d_vals)
+        sign_ok = (cross_long and pae_now > 0) or (cross_short and pae_now < 0)
+        mag_ok = abs(pae_now) >= PAE_MIN_FACTOR * atr_1m
+        delta = pae_now - pae_prev
+        delta_ok = (
+            (cross_long and delta >= PAE_DELTA_FACTOR * atr_1m)
+            or (cross_short and delta <= -PAE_DELTA_FACTOR * atr_1m)
+        )
+
+        trigger_long = cross_long and sign_ok and mag_ok and delta_ok
+        trigger_short = cross_short and sign_ok and mag_ok and delta_ok
         return trigger_long, trigger_short
 
     def _debug_state(
@@ -1436,7 +1444,9 @@ class ImbalanceBot:
                             f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}",
                         )
 
-                        fd_long, fd_short = self._should_trigger_first_deriv(fd_hist)
+                        fd_long, fd_short = self._should_trigger_first_deriv(
+                            fd_hist, atr, cross_long, cross_short
+                        )
 
                         if cross_long or cross_short:
                             passed_pae1 = (cross_long and fd_long) or (
