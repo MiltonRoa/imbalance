@@ -14,41 +14,55 @@ sys.modules.setdefault('binance', binance_stub)
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from imbalance import ImbalanceBot, FIRST_DERIV_COUNT_1M
+from imbalance import ImbalanceBot
+
 
 class FirstDerivTriggerTests(unittest.TestCase):
     def setUp(self):
         self.bot = ImbalanceBot('k', 's')
 
-    def test_long_trigger_requires_consecutive_increases(self):
-        hist = deque([0.1, 0.2, 0.3], maxlen=FIRST_DERIV_COUNT_1M)
-        long, short = self.bot._should_trigger_first_deriv(hist)
+    def test_triggers_long_when_conditions_met(self):
+        hist = deque([0.1, 0.6], maxlen=3)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
         self.assertTrue(long)
         self.assertFalse(short)
 
-    def test_short_trigger_requires_consecutive_decreases(self):
-        hist = deque([-0.1, -0.2, -0.3], maxlen=FIRST_DERIV_COUNT_1M)
-        long, short = self.bot._should_trigger_first_deriv(hist)
+    def test_triggers_short_when_conditions_met(self):
+        hist = deque([-0.1, -0.6], maxlen=3)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1, False, True)
         self.assertFalse(long)
         self.assertTrue(short)
 
-    def test_no_trigger_if_not_enough_values(self):
-        hist = deque([0.1, 0.2], maxlen=FIRST_DERIV_COUNT_1M)
-        long, short = self.bot._should_trigger_first_deriv(hist)
+    def test_no_trigger_if_magnitude_too_small(self):
+        hist = deque([0.1, 0.3], maxlen=3)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
         self.assertFalse(long)
         self.assertFalse(short)
 
-    def test_no_trigger_when_trend_breaks(self):
-        hist = deque([0.1, 0.2, 0.1], maxlen=FIRST_DERIV_COUNT_1M)
-        long, short = self.bot._should_trigger_first_deriv(hist)
+    def test_no_trigger_if_delta_too_small_long(self):
+        hist = deque([0.1, 0.12], maxlen=3)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
+        self.assertFalse(long)
+        self.assertFalse(short)
+
+    def test_no_trigger_if_delta_too_small_short(self):
+        hist = deque([-0.1, -0.12], maxlen=3)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1, False, True)
         self.assertFalse(long)
         self.assertFalse(short)
 
     def test_no_trigger_when_sign_wrong(self):
-        hist = deque([-0.3, -0.2, -0.1], maxlen=FIRST_DERIV_COUNT_1M)
-        long, short = self.bot._should_trigger_first_deriv(hist)
+        hist = deque([-0.1, -0.6], maxlen=3)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
         self.assertFalse(long)
         self.assertFalse(short)
+
+    def test_no_trigger_if_not_enough_values(self):
+        hist = deque([0.1], maxlen=3)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
+        self.assertFalse(long)
+        self.assertFalse(short)
+
 
 if __name__ == '__main__':
     unittest.main()
