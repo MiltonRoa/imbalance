@@ -533,18 +533,12 @@ class ImbalanceBot:
             return False, False
 
         pae_now = d_vals[-1]
-        pae_prev = d_vals[-2]
 
         sign_ok = (cross_long and pae_now > 0) or (cross_short and pae_now < 0)
         mag_ok = abs(pae_now) >= PAE_MIN_FACTOR * atr_1m
-        delta = pae_now - pae_prev
-        delta_ok = (
-            (cross_long and delta >= PAE_DELTA_FACTOR * atr_1m)
-            or (cross_short and delta <= -PAE_DELTA_FACTOR * atr_1m)
-        )
 
-        trigger_long = cross_long and sign_ok and mag_ok and delta_ok
-        trigger_short = cross_short and sign_ok and mag_ok and delta_ok
+        trigger_long = cross_long and sign_ok and mag_ok
+        trigger_short = cross_short and sign_ok and mag_ok
         return trigger_long, trigger_short
 
     def _debug_state(
@@ -1609,8 +1603,6 @@ class ImbalanceBot:
                                                 body=body,
                                                 body_limit=body_limit,
                                                 atr1m=atr,
-                                                delta=delta,
-                                                delta_lim=delta_lim,
                                                 pae_lim=pae_lim,
                                             )
                                         )
@@ -1640,8 +1632,6 @@ class ImbalanceBot:
                                                 body=body,
                                                 body_limit=body_limit,
                                                 atr1m=atr,
-                                                delta=delta,
-                                                delta_lim=delta_lim,
                                                 pae_lim=pae_lim,
                                             )
                                         )
