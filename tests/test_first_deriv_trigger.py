@@ -14,7 +14,7 @@ sys.modules.setdefault('binance', binance_stub)
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from imbalance import ImbalanceBot
+from imbalance import ImbalanceBot, PAE_MIN_FACTOR
 
 
 class FirstDerivTriggerTests(unittest.TestCase):
@@ -22,13 +22,15 @@ class FirstDerivTriggerTests(unittest.TestCase):
         self.bot = ImbalanceBot('k', 's')
 
     def test_triggers_long_when_conditions_met(self):
-        hist = deque([0.1, 0.6], maxlen=3)
+        # Triggers when magnitude exceeds PAE_MIN_FACTOR even if delta is small
+        hist = deque([PAE_MIN_FACTOR + 0.01, PAE_MIN_FACTOR + 0.02], maxlen=3)
         long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
         self.assertTrue(long)
         self.assertFalse(short)
 
     def test_triggers_short_when_conditions_met(self):
-        hist = deque([-0.1, -0.6], maxlen=3)
+        # Triggers on valid negative magnitude regardless of delta size
+        hist = deque([-PAE_MIN_FACTOR - 0.01, -PAE_MIN_FACTOR - 0.02], maxlen=3)
         long, short = self.bot._should_trigger_first_deriv(hist, 1, False, True)
         self.assertFalse(long)
         self.assertTrue(short)
