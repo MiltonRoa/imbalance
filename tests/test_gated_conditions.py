@@ -84,7 +84,8 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_counters_skip_without_cross(self):
         bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.2', 'h': '1.2', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        bot.ema9[sym] = 1.21
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
         mock_fd = unittest.mock.Mock(side_effect=lambda hist, atr: (True, False))
@@ -99,11 +100,11 @@ class GatedConditionTests(unittest.TestCase):
                 lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
             )
         )
-        def noop(*a, **k):
-            pass
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         mock_fd.assert_not_called()
+        mock_place.assert_not_called()
         c = bot.contadores
         self.assertEqual(c['cross'], 0)
         self.assertEqual(c['pae1'], 0)
