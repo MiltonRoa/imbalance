@@ -103,7 +103,6 @@ async def place_futures_order_async(
     body=None,
     body_limit=None,
     atr1m=None,
-    pae_lim=None,
     pae_norm=None,
 ):
     """
@@ -1604,7 +1603,6 @@ class ImbalanceBot:
                                                 body=body,
                                                 body_limit=body_limit,
                                                 atr1m=atr,
-                                                pae_lim=pae_lim,
                                                 pae_norm=pae_norm,
                                             )
                                         )
@@ -1634,7 +1632,6 @@ class ImbalanceBot:
                                                 body=body,
                                                 body_limit=body_limit,
                                                 atr1m=atr,
-                                                pae_lim=pae_lim,
                                                 pae_norm=pae_norm,
                                             )
                                         )

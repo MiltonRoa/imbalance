@@ -154,7 +154,6 @@ class GatedConditionTests(unittest.TestCase):
         expected_volume = bot.last_volume[sym]
         expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
         expected_atr1m = bot.atr_values_1m[sym]
-        expected_pae_lim = float(PAE_MIN_FACTOR) * bot.atr_values_1m[sym]
         expected_pae_norm = bot.first_deriv_history[sym][-1] / bot.atr_values_1m[sym]
         mock_place.assert_called_once_with(
             bot.client,
@@ -172,7 +171,6 @@ class GatedConditionTests(unittest.TestCase):
             body=expected_body,
             body_limit=expected_body_limit,
             atr1m=expected_atr1m,
-            pae_lim=expected_pae_lim,
             pae_norm=expected_pae_norm,
         )
 
@@ -268,7 +266,6 @@ class GatedConditionTests(unittest.TestCase):
         expected_volume = bot.last_volume[sym]
         expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
         expected_atr1m = bot.atr_values_1m[sym]
-        expected_pae_lim = float(PAE_MIN_FACTOR) * bot.atr_values_1m[sym]
         expected_pae_norm = bot.first_deriv_history[sym][-1] / bot.atr_values_1m[sym]
         mock_place.assert_called_once_with(
             bot.client,
@@ -286,7 +283,6 @@ class GatedConditionTests(unittest.TestCase):
             body=expected_body,
             body_limit=expected_body_limit,
             atr1m=expected_atr1m,
-            pae_lim=expected_pae_lim,
             pae_norm=expected_pae_norm,
         )
 
