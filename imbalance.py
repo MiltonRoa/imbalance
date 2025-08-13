@@ -524,16 +524,24 @@ class ImbalanceBot:
     def _should_trigger_first_deriv(self, d1_hist, atr_1m, cross_long, cross_short):
         """Valida la primera derivada del PAE frente al ATR de 1m."""
         d_vals = list(d1_hist)
-        if not d_vals:
+        if len(d_vals) < FIRST_DERIV_COUNT_1M:
             return False, False
 
         pae_now = d_vals[-1]
+        pae_norm = pae_now / atr_1m if atr_1m else 0
 
-        sign_ok = (cross_long and pae_now > 0) or (cross_short and pae_now < 0)
-        mag_ok = abs(pae_now) >= PAE_MIN_FACTOR * atr_1m
+        recent = d_vals[-FIRST_DERIV_COUNT_1M:]
 
-        trigger_long = cross_long and sign_ok and mag_ok
-        trigger_short = cross_short and sign_ok and mag_ok
+        inc_long = all(v > 0 for v in recent) and all(
+            x > y for x, y in zip(recent[1:], recent[:-1])
+        )
+        inc_short = all(v < 0 for v in recent) and all(
+            x < y for x, y in zip(recent[1:], recent[:-1])
+        )
+
+        trigger_long = cross_long and inc_long and pae_norm >= PAE_MIN_FACTOR
+        trigger_short = cross_short and inc_short and pae_norm <= -PAE_MIN_FACTOR
+
         return trigger_long, trigger_short
 
     def _debug_state(
