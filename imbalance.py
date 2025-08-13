@@ -576,6 +576,7 @@ class ImbalanceBot:
             ema26_1m = last.get("ema26_1m")
 
         pae_lim = last.get("pae_lim")
+        pae_norm = last.get("pae_norm")
 
         fd_hist = self.first_deriv_history.get(sym)
         if pae_lim is None:
@@ -585,6 +586,11 @@ class ImbalanceBot:
             last = self._last_debug[sym]
 
         if fd_hist:
+            atr = self.atr_values_1m.get(sym, 0)
+            if atr:
+                pae_norm = fd_hist[-1] / atr
+                self._last_debug[sym] = {**last, "pae_norm": pae_norm}
+                last = self._last_debug[sym]
             fd_str = ", ".join(
                 f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
             )
@@ -645,6 +651,7 @@ class ImbalanceBot:
         body_str = f"{body:.6f}" if body is not None else "None"
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
         pae_lim_str = f"{pae_lim:.6f}" if pae_lim is not None else "None"
+        pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
         atr_5m = self.atr_values.get(sym, 0)
         slope = self._calc_ema9_slope_5m(ema_hist, atr_5m)
         slope_str = f"{slope:.6f}" if slope is not None else "None"
@@ -675,7 +682,7 @@ class ImbalanceBot:
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] FD1m: {fd_str} "
             f"Closes: {closes_str} "
-            f"T_PAE: {pae_lim_str} "
+            f"T_PAE: {pae_lim_str} PAE_N: {pae_norm_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"EMATrendVals5: {ema9_hist_str} (N={EMA_TREND_COUNT_5M}) "
             f"Slope: {slope_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
