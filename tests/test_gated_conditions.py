@@ -87,8 +87,10 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.2', 'h': '1.2', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        mock_fd = unittest.mock.Mock(return_value=(True, False))
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', mock_fd))
+        mock_fd = unittest.mock.Mock(side_effect=lambda hist, atr: (True, False))
+        patches.enter_context(
+            unittest.mock.patch.object(bot, '_should_trigger_first_deriv', mock_fd)
+        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -115,7 +117,11 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
+            )
+        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -173,7 +179,11 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(False, False)))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (False, False)
+            )
+        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -200,7 +210,11 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
+            )
+        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -221,7 +235,11 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
+            )
+        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -273,7 +291,11 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.27', 'c': '1.3', 'h': '1.3', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
+            )
+        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -294,7 +316,11 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.5', 'c': '1.3', 'h': '1.5', 'l': '0.4', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(bot, '_should_trigger_first_deriv', return_value=(True, False)))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
+            )
+        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(

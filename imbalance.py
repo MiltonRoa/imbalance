@@ -521,8 +521,14 @@ class ImbalanceBot:
             return True
         return False
 
-    def _should_trigger_first_deriv(self, d1_hist, atr_1m, cross_long, cross_short):
-        """Valida la primera derivada del PAE frente al ATR de 1m."""
+    def _should_trigger_first_deriv(self, d1_hist, atr_1m):
+        """Valida la primera derivada del PAE frente al ATR de 1m.
+
+        La validación se hace de forma independiente del cruce de medias.
+        Devuelve dos booleanos que indican si las condiciones para operar en
+        largo o corto se cumplen únicamente considerando la derivada y el ATR.
+        """
+
         d_vals = list(d1_hist)
         if len(d_vals) < FIRST_DERIV_COUNT_1M:
             return False, False
@@ -539,10 +545,10 @@ class ImbalanceBot:
             x < y for x, y in zip(recent[1:], recent[:-1])
         )
 
-        trigger_long = cross_long and inc_long and pae_norm >= PAE_MIN_FACTOR
-        trigger_short = cross_short and inc_short and pae_norm <= -PAE_MIN_FACTOR
+        long_ok = inc_long and pae_norm >= PAE_MIN_FACTOR
+        short_ok = inc_short and pae_norm <= -PAE_MIN_FACTOR
 
-        return trigger_long, trigger_short
+        return long_ok, short_ok
 
     def _debug_state(
         self,
@@ -1472,7 +1478,7 @@ class ImbalanceBot:
                         fd_long = fd_short = False
                         if cross_long or cross_short:
                             fd_long, fd_short = self._should_trigger_first_deriv(
-                                fd_hist, atr, cross_long, cross_short
+                                fd_hist, atr
                             )
                             passed_pae1 = (cross_long and fd_long) or (
                                 cross_short and fd_short
