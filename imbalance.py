@@ -104,6 +104,7 @@ async def place_futures_order_async(
     body_limit=None,
     atr1m=None,
     pae_lim=None,
+    pae_norm=None,
 ):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y el
@@ -137,6 +138,7 @@ async def place_futures_order_async(
             )
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             pae_lim_str = f"{pae_lim:.6f}" if pae_lim is not None else "None"
+            pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
             await session.post(
                 f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
                 data={
@@ -147,7 +149,7 @@ async def place_futures_order_async(
                         f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
                         f"Slope: {slope_str} | Vol: {vol_str}/{avg_vol_str} | "
                         f"Body: {body_str}/{body_lim_str} | ATR1m: {atr1m_str} | "
-                        f"T_PAE: {pae_lim_str}"
+                        f"T_PAE: {pae_lim_str} | N_PAE: {pae_norm_str}"
                     ),
                 },
             )
@@ -1487,6 +1489,10 @@ class ImbalanceBot:
                             fd_long, fd_short = self._should_trigger_first_deriv(
                                 fd_hist, atr
                             )
+                            pae_norm = fd_hist[-1] / atr if atr else 0
+                            self._last_debug.setdefault(sym, {}).update(
+                                {"pae_norm": pae_norm}
+                            )
                             passed_pae1 = (cross_long and fd_long) or (
                                 cross_short and fd_short
                             )
@@ -1601,6 +1607,7 @@ class ImbalanceBot:
                                                 body_limit=body_limit,
                                                 atr1m=atr,
                                                 pae_lim=pae_lim,
+                                                pae_norm=pae_norm,
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
@@ -1630,6 +1637,7 @@ class ImbalanceBot:
                                                 body_limit=body_limit,
                                                 atr1m=atr,
                                                 pae_lim=pae_lim,
+                                                pae_norm=pae_norm,
                                             )
                                         )
                                         self.last_signal_time[sym] = now_ts
