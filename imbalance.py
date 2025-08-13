@@ -1577,6 +1577,7 @@ class ImbalanceBot:
                                     and passed_strong
                                     and passed_volume
                                     and passed_trend
+                                    and (cross_long or cross_short)
                                 ):
                                     if (
                                         cross_long
