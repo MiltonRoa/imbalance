@@ -137,7 +137,6 @@ async def place_futures_order_async(
                 f"{body_limit:.6f}" if body_limit is not None else "None"
             )
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
-            pae_lim_str = f"{pae_lim:.6f}" if pae_lim is not None else "None"
             pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
             await session.post(
                 f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
@@ -149,7 +148,7 @@ async def place_futures_order_async(
                         f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
                         f"Slope: {slope_str} | Vol: {vol_str}/{avg_vol_str} | "
                         f"Body: {body_str}/{body_lim_str} | ATR1m: {atr1m_str} | "
-                        f"T_PAE: {pae_lim_str} | N_PAE: {pae_norm_str}"
+                        f"N_PAE: {pae_norm_str}"
                     ),
                 },
             )
@@ -652,7 +651,6 @@ class ImbalanceBot:
 
         body_str = f"{body:.6f}" if body is not None else "None"
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
-        pae_lim_str = f"{pae_lim:.6f}" if pae_lim is not None else "None"
         pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
         atr_5m = self.atr_values.get(sym, 0)
         slope = self._calc_ema9_slope_5m(ema_hist, atr_5m)
@@ -684,7 +682,7 @@ class ImbalanceBot:
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] FD1m: {fd_str} "
             f"Closes: {closes_str} "
-            f"T_PAE: {pae_lim_str} PAE_N: {pae_norm_str} "
+            f"PAE_N: {pae_norm_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"EMATrendVals5: {ema9_hist_str} (N={EMA_TREND_COUNT_5M}) "
             f"Slope: {slope_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
