@@ -23,31 +23,31 @@ class FirstDerivTriggerTests(unittest.TestCase):
 
     def test_triggers_long_when_conditions_met(self):
         hist = deque([0.2, 0.4, 0.6], maxlen=3)
-        long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1)
         self.assertTrue(long)
         self.assertFalse(short)
 
     def test_triggers_short_when_conditions_met(self):
         hist = deque([-0.2, -0.4, -0.6], maxlen=3)
-        long, short = self.bot._should_trigger_first_deriv(hist, 1, False, True)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1)
         self.assertFalse(long)
         self.assertTrue(short)
 
     def test_no_trigger_if_magnitude_too_small(self):
         hist = deque([0.1, 0.2, 0.3], maxlen=3)
-        long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1)
         self.assertFalse(long)
         self.assertFalse(short)
 
     def test_no_trigger_when_sequence_not_monotonic(self):
         hist = deque([-0.2, -0.1, -0.6], maxlen=3)
-        long, short = self.bot._should_trigger_first_deriv(hist, 1, False, True)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1)
         self.assertFalse(long)
         self.assertFalse(short)
 
     def test_no_trigger_if_not_enough_values(self):
         hist = deque([0.2, 0.4], maxlen=3)
-        long, short = self.bot._should_trigger_first_deriv(hist, 1, True, False)
+        long, short = self.bot._should_trigger_first_deriv(hist, 1)
         self.assertFalse(long)
         self.assertFalse(short)
 
