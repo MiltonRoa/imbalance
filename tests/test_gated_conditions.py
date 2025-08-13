@@ -155,6 +155,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
         expected_atr1m = bot.atr_values_1m[sym]
         expected_pae_lim = float(PAE_MIN_FACTOR) * bot.atr_values_1m[sym]
+        expected_pae_norm = bot.first_deriv_history[sym][-1] / bot.atr_values_1m[sym]
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -172,6 +173,7 @@ class GatedConditionTests(unittest.TestCase):
             body_limit=expected_body_limit,
             atr1m=expected_atr1m,
             pae_lim=expected_pae_lim,
+            pae_norm=expected_pae_norm,
         )
 
     def test_counters_increment_with_cross_no_pae1(self):
@@ -267,6 +269,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
         expected_atr1m = bot.atr_values_1m[sym]
         expected_pae_lim = float(PAE_MIN_FACTOR) * bot.atr_values_1m[sym]
+        expected_pae_norm = bot.first_deriv_history[sym][-1] / bot.atr_values_1m[sym]
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -284,6 +287,7 @@ class GatedConditionTests(unittest.TestCase):
             body_limit=expected_body_limit,
             atr1m=expected_atr1m,
             pae_lim=expected_pae_lim,
+            pae_norm=expected_pae_norm,
         )
 
     def test_long_fails_when_body_below_threshold(self):
