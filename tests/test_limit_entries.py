@@ -26,6 +26,15 @@ class LimitEntriesTests(unittest.TestCase):
         self.assertFalse(self.bot.puede_entrar('SYM3', self.ts))
         self.assertFalse(self.bot.puede_entrar('SYM4', self.ts))
 
+    def test_rejects_duplicate_symbol_same_timestamp(self):
+        self.assertTrue(self.bot.puede_entrar('SYM1', self.ts))
+        # Segunda llamada con el mismo símbolo y timestamp debe ser rechazada
+        self.assertFalse(self.bot.puede_entrar('SYM1', self.ts))
+        # Todavía debe permitir una segunda entrada distinta
+        self.assertTrue(self.bot.puede_entrar('SYM2', self.ts))
+        # Y rechazar una tercera diferente
+        self.assertFalse(self.bot.puede_entrar('SYM3', self.ts))
+
     def test_clean_old_entries_allows_new_entries(self):
         self.assertTrue(self.bot.puede_entrar('SYM1', self.ts))
         self.assertTrue(self.bot.puede_entrar('SYM2', self.ts))
