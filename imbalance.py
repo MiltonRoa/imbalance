@@ -78,6 +78,7 @@ VOLUME_FACTOR = Decimal("1.2")
 
 # Factor multiplicador de ATR para determinar el límite del cuerpo
 BODY_LIMIT_ATR_FACTOR = Decimal("0.4")
+BODY_LIMIT_ATR_FACTOR_MAX = Decimal("2.8")
 
 # Multiplicadores de ATR para calcular SL y TP
 SL_ATR_FACTOR = Decimal("1")
@@ -102,6 +103,7 @@ async def place_futures_order_async(
     avg_volume=None,
     body=None,
     body_limit=None,
+    body_limit_max=None,
     atr1m=None,
     pae_norm=None,
 ):
@@ -135,6 +137,9 @@ async def place_futures_order_async(
             body_lim_str = (
                 f"{body_limit:.6f}" if body_limit is not None else "None"
             )
+            body_lim_max_str = (
+                f"{body_limit_max:.6f}" if body_limit_max is not None else "None"
+            )
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
             await session.post(
@@ -146,7 +151,7 @@ async def place_futures_order_async(
                         f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}\n"
                         f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
                         f"Slope: {slope_str} | Vol: {vol_str}/{avg_vol_str} | "
-                        f"Body: {body_str}/{body_lim_str} | ATR1m: {atr1m_str} | "
+                        f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | ATR1m: {atr1m_str} | "
                         f"N_PAE: {pae_norm_str}"
                     ),
                 },
@@ -627,6 +632,7 @@ class ImbalanceBot:
 
         body = last.get("body")
         body_limit = last.get("body_limit")
+        body_limit_max = last.get("body_limit_max")
         if (
             close_price is not None
             and open_price is not None
@@ -636,6 +642,7 @@ class ImbalanceBot:
             atr = self.atr_values_1m.get(sym, 0)
             body = close_price - open_price
             body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
+            body_limit_max = float(BODY_LIMIT_ATR_FACTOR_MAX) * atr
             self._last_debug[sym] = {
                 **last,
                 "close_price": close_price,
@@ -644,12 +651,16 @@ class ImbalanceBot:
                 "low_val": low_val,
                 "body": body,
                 "body_limit": body_limit,
+                "body_limit_max": body_limit_max,
                 "ema9_1m": ema9_1m,
                 "ema26_1m": ema26_1m,
             }
 
         body_str = f"{body:.6f}" if body is not None else "None"
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
+        body_lim_max_str = (
+            f"{body_limit_max:.6f}" if body_limit_max is not None else "None"
+        )
         pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
         atr_5m = self.atr_values.get(sym, 0)
         slope = self._calc_ema9_slope_5m(ema_hist, atr_5m)
@@ -685,7 +696,7 @@ class ImbalanceBot:
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"EMATrendVals5: {ema9_hist_str} (N={EMA_TREND_COUNT_5M}) "
             f"Slope: {slope_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
-            f"Body: {body_str} T_Body: {body_lim_str} "
+            f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str} "
             f"L1mMin: {low1m_min_str} L1mMax: {low1m_max_str} "
@@ -1468,17 +1479,21 @@ class ImbalanceBot:
                         open_val = float(k.get("o", 0))
                         body = close_price - open_val
                         body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
+                        body_limit_max = float(BODY_LIMIT_ATR_FACTOR_MAX) * atr
                         # Precompute threshold limit early so the bot has it
                         # available from the first candle.
                         pae_lim = PAE_MIN_FACTOR * atr
                         self._last_debug.setdefault(sym, {}).update(
                             {
                                 "pae_lim": pae_lim,
+                                "body": body,
+                                "body_limit": body_limit,
+                                "body_limit_max": body_limit_max,
                             }
                         )
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                            f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}",
+                            f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}/{body_limit_max:.6f}",
                         )
 
                         fd_long = fd_short = False
@@ -1515,9 +1530,15 @@ class ImbalanceBot:
                                 passed_diff = diff5 <= atr_factor
 
                                 if cross_long:
-                                    passed_strong = body > 0 and abs(body) > body_limit
+                                    passed_strong = (
+                                        body > 0
+                                        and body_limit < abs(body) < body_limit_max
+                                    )
                                 else:
-                                    passed_strong = body < 0 and abs(body) > body_limit
+                                    passed_strong = (
+                                        body < 0
+                                        and body_limit < abs(body) < body_limit_max
+                                    )
 
                                 avg_vol_prev = (
                                     sum(self.volume_history.get(sym, []))
@@ -1603,6 +1624,7 @@ class ImbalanceBot:
                                                 avg_volume=avg_vol_prev,
                                                 body=body,
                                                 body_limit=body_limit,
+                                                body_limit_max=body_limit_max,
                                                 atr1m=atr,
                                                 pae_norm=pae_norm,
                                             )
@@ -1632,6 +1654,7 @@ class ImbalanceBot:
                                                 avg_volume=avg_vol_prev,
                                                 body=body,
                                                 body_limit=body_limit,
+                                                body_limit_max=body_limit_max,
                                                 atr1m=atr,
                                                 pae_norm=pae_norm,
                                             )
