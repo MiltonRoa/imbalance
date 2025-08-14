@@ -142,20 +142,47 @@ async def place_futures_order_async(
             )
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
-            await session.post(
-                f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-                data={
-                    "chat_id": TELEGRAM_CHAT_ID,
-                    "text": (
-                        f"🔔 {signal.upper()} {sym}\n"
-                        f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}\n"
-                        f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
-                        f"Slope: {slope_str} | Vol: {vol_str}/{avg_vol_str} | "
-                        f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | ATR1m: {atr1m_str} | "
-                        f"N_PAE: {pae_norm_str}"
-                    ),
-                },
-            )
+
+            max_retries = 3
+            delay = 1
+            for attempt in range(max_retries):
+                try:
+                    response = await session.post(
+                        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                        data={
+                            "chat_id": TELEGRAM_CHAT_ID,
+                            "text": (
+                                f"🔔 {signal.upper()} {sym}\n"
+                                f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}\n"
+                                f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
+                                f"Slope: {slope_str} | Vol: {vol_str}/{avg_vol_str} | "
+                                f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | ATR1m: {atr1m_str} | "
+                                f"N_PAE: {pae_norm_str}"
+                            ),
+                        },
+                    )
+                    if 200 <= response.status < 300:
+                        break
+                    else:
+                        body = await response.text()
+                        print(
+                            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                            f"[ERROR Telegram] Status {response.status}: {body}",
+                        )
+                except Exception as e:
+                    print(
+                        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                        "[ERROR Telegram] No se pudo enviar mensaje, error:",
+                        e,
+                    )
+                if attempt < max_retries - 1:
+                    await asyncio.sleep(delay)
+                    delay *= 2
+            else:
+                print(
+                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                    "[ERROR Telegram] Se agotaron los reintentos",
+                )
     except Exception as e:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
