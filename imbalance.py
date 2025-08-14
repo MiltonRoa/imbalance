@@ -584,6 +584,10 @@ class ImbalanceBot:
     def puede_entrar(self, sym, timestamp_actual, max_entradas=2):
         self.limpiar_entradas_antiguas(timestamp_actual)
         lista = self.entradas_activas_por_timestamp.setdefault(timestamp_actual, [])
+        # Evita duplicar símbolos en el mismo timestamp. Si ya existe, no se
+        # incrementa el conteo ni se permite otra entrada.
+        if sym in lista:
+            return False
         if len(lista) < max_entradas:
             lista.append(sym)
             return True
