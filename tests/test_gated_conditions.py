@@ -358,6 +358,41 @@ class GatedConditionTests(unittest.TestCase):
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('Cross: 2', printed_line)
 
+    def test_timestamp_counter_increment_and_reset(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m',
+                          'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.9', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch.object(
+            bot, '_should_trigger_first_deriv', lambda hist, atr: (False, False)
+        ))
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(unittest.mock.patch.object(
+            bot,
+            '_debug_state',
+            lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+        ))
+
+        def noop(*a, **k):
+            pass
+
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
+
+        calls = []
+
+        def fake_log_counters(s):
+            calls.append(bot.contadores['timestamp'])
+            bot.reset_counters(['timestamp'])
+
+        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters', fake_log_counters))
+
+        self._run_reader(bot, ws, patches)
+
+        self.assertGreaterEqual(len(calls), 1)
+        self.assertEqual(calls[0], 1)
+        self.assertEqual(bot.contadores['timestamp'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

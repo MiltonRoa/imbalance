@@ -1655,6 +1655,7 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – trend5 ok? {passed_trend} (total trend5: {self.contadores['trend5']})",
                                 )
+                                self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
 
                                 self.limpiar_entradas_antiguas(close_time)
