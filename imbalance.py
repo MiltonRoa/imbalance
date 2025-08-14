@@ -11,6 +11,7 @@ import sys
 import aiohttp
 import websockets
 from binance import AsyncClient, BinanceAPIException, Client
+import logging
 
 # ---- Credenciales ----
 # Las credenciales se obtienen de las variables de entorno:
@@ -19,6 +20,8 @@ API_KEY = os.getenv("API_KEY")
 API_SECRET = os.getenv("API_SECRET")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+
+logger = logging.getLogger(__name__)
 
 # ---- Parámetros Permanentes ----
 LEVERAGE = 30
@@ -433,6 +436,9 @@ class ImbalanceBot:
         # Registro de trades activos por símbolo
         self.active_trades = {}
 
+        # Tareas de órdenes pendientes
+        self.pending_orders = set()
+
         # Timestamp de última señal por símbolo
         self.last_signal_time = {}
 
@@ -508,6 +514,21 @@ class ImbalanceBot:
 
         # Últimos valores mostrados en _debug_state por símbolo
         self._last_debug = {}
+
+    def _track_order_task(self, task, sym):
+        """Registra una tarea de orden y limpia al completarse."""
+        if task is None:
+            return
+
+        self.pending_orders.add(task)
+
+        def _done(t):
+            self.pending_orders.discard(t)
+            exc = t.exception()
+            if exc:
+                logger.exception("Error en tarea de orden para %s", sym, exc_info=exc)
+
+        task.add_done_callback(_done)
 
     def reset_counters(self, keys=None):
         """Pone en cero los contadores indicados.
@@ -1635,7 +1656,7 @@ class ImbalanceBot:
                                         atr_5m = self.atr_values.get(sym, 0)
                                         sl = close_price - atr_5m * float(SL_ATR_FACTOR)
                                         tp = close_price + atr_5m * float(TP_ATR_FACTOR)
-                                        asyncio.create_task(
+                                        task = asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
                                                 self,
@@ -1656,6 +1677,7 @@ class ImbalanceBot:
                                                 pae_norm=pae_norm,
                                             )
                                         )
+                                        self._track_order_task(task, sym)
                                         self.last_signal_time[sym] = now_ts
                                     elif (
                                         cross_short
@@ -1665,7 +1687,7 @@ class ImbalanceBot:
                                         atr_5m = self.atr_values.get(sym, 0)
                                         sl = close_price + atr_5m * float(SL_ATR_FACTOR)
                                         tp = close_price - atr_5m * float(TP_ATR_FACTOR)
-                                        asyncio.create_task(
+                                        task = asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
                                                 self,
@@ -1686,6 +1708,7 @@ class ImbalanceBot:
                                                 pae_norm=pae_norm,
                                             )
                                         )
+                                        self._track_order_task(task, sym)
                                         self.last_signal_time[sym] = now_ts
 
             elif f"@kline_5m" in stream:
