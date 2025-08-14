@@ -224,7 +224,7 @@ async def place_futures_order_async(
                 leverage_to_use = max_leverage
             else:
                 # Si el error no es por apalancamiento, abortamos
-                return
+                return False
         except Exception as e2:
             print(
                 now_str,
@@ -233,7 +233,7 @@ async def place_futures_order_async(
                 "):",
                 e2,
             )
-            return
+            return False
 
     # 4) Calcular notional y raw_qty
     notional = float(
@@ -255,7 +255,7 @@ async def place_futures_order_async(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[ERROR] Filtros no encontrados para {sym}",
         )
-        return
+        return False
 
     step_size = filter_info["step_size"]
     min_qty = filter_info["min_qty"]
@@ -348,7 +348,7 @@ async def place_futures_order_async(
             "):",
             e,
         )
-        return
+        return False
     except Exception as e:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -357,7 +357,7 @@ async def place_futures_order_async(
             "):",
             e,
         )
-        return
+        return False
 
     # 13) Programar SL (STOP_MARKET)
     opposite = Client.SIDE_SELL if signal == "long" else Client.SIDE_BUY
@@ -374,7 +374,7 @@ async def place_futures_order_async(
         )
     except BinanceAPIException as e:
         print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), "– ERROR SL (", sym, "):", e)
-        return
+        return False
     except Exception as e:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -383,7 +383,7 @@ async def place_futures_order_async(
             "):",
             e,
         )
-        return
+        return False
 
     # 14) Programar TAKE_PROFIT_MARKET
     trade_info = None
@@ -408,7 +408,7 @@ async def place_futures_order_async(
             bot.active_trades[sym] = trade_info
     except BinanceAPIException as e:
         print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), "– ERROR TP (", sym, "):", e)
-        return
+        return False
     except Exception as e:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -417,10 +417,12 @@ async def place_futures_order_async(
             "):",
             e,
         )
-        return
+        return False
 
     if trade_info is not None:
         asyncio.create_task(bot._monitor_trade(sym))
+
+    return True
 
 
 class ImbalanceBot:
@@ -515,8 +517,12 @@ class ImbalanceBot:
         # Últimos valores mostrados en _debug_state por símbolo
         self._last_debug = {}
 
-    def _track_order_task(self, task, sym):
-        """Registra una tarea de orden y limpia al completarse."""
+    def _track_order_task(self, task, sym, now_ts=None):
+        """Registra una tarea de orden y limpia al completarse.
+
+        Si la tarea finaliza correctamente y retorna ``True``, se actualiza
+        ``last_signal_time[sym]`` con el timestamp proporcionado.
+        """
         if task is None:
             return
 
@@ -527,6 +533,15 @@ class ImbalanceBot:
             exc = t.exception()
             if exc:
                 logger.exception("Error en tarea de orden para %s", sym, exc_info=exc)
+            else:
+                if now_ts is not None:
+                    try:
+                        if t.result():
+                            self.last_signal_time[sym] = now_ts
+                    except Exception as e:
+                        logger.exception(
+                            "Error al obtener resultado de tarea para %s", sym, exc_info=e
+                        )
 
         task.add_done_callback(_done)
 
@@ -1677,8 +1692,7 @@ class ImbalanceBot:
                                                 pae_norm=pae_norm,
                                             )
                                         )
-                                        self._track_order_task(task, sym)
-                                        self.last_signal_time[sym] = now_ts
+                                        self._track_order_task(task, sym, now_ts)
                                     elif (
                                         cross_short
                                         and ema9_5 < ema26_5
@@ -1708,8 +1722,7 @@ class ImbalanceBot:
                                                 pae_norm=pae_norm,
                                             )
                                         )
-                                        self._track_order_task(task, sym)
-                                        self.last_signal_time[sym] = now_ts
+                                        self._track_order_task(task, sym, now_ts)
 
             elif f"@kline_5m" in stream:
                 k5 = data.get("k", {})
