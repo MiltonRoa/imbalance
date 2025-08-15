@@ -63,8 +63,9 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema26[sym] = 1.2
         bot.ema9_5m[sym] = 1.2
         bot.ema26_5m[sym] = 1.0
-        bot.ema9_5m_hist[sym] = deque(
-            [0.8, 1.0, 1.2], maxlen=EMA_TREND_COUNT_5M
+        bot.ema9_5m_hist[sym] = deque([1.0, 1.2], maxlen=2)
+        bot.ema9_5m_d1_hist[sym] = deque(
+            [0.2, 0.2], maxlen=EMA_TREND_COUNT_5M
         )
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
@@ -147,7 +148,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         expected_fd = list(bot.first_deriv_history[sym])[-FIRST_DERIV_COUNT_1M:]
         expected_slope = ImbalanceBot._calc_ema9_slope_5m(
-            bot.ema9_5m_hist[sym], bot.atr_values[sym]
+            bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
         )
         expected_avg_vol = (
             sum(bot.volume_history[sym]) - bot.last_volume[sym]
@@ -212,7 +213,10 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_long_rejected_on_downtrend(self):
         bot, sym = self._setup_bot()
-        bot.ema9_5m_hist[sym] = deque([2.0, 1.5, 1.0], maxlen=EMA_TREND_COUNT_5M)
+        bot.ema9_5m_hist[sym] = deque([1.5, 1.0], maxlen=2)
+        bot.ema9_5m_d1_hist[sym] = deque(
+            [-0.5, -0.5], maxlen=EMA_TREND_COUNT_5M
+        )
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
@@ -237,7 +241,10 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_long_allows_on_uptrend(self):
         bot, sym = self._setup_bot()
-        bot.ema9_5m_hist[sym] = deque([1.0, 1.5, 2.0], maxlen=EMA_TREND_COUNT_5M)
+        bot.ema9_5m_hist[sym] = deque([1.5, 2.0], maxlen=2)
+        bot.ema9_5m_d1_hist[sym] = deque(
+            [0.5, 0.5], maxlen=EMA_TREND_COUNT_5M
+        )
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
@@ -263,7 +270,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         expected_fd = list(bot.first_deriv_history[sym])[-FIRST_DERIV_COUNT_1M:]
         expected_slope = ImbalanceBot._calc_ema9_slope_5m(
-            bot.ema9_5m_hist[sym], bot.atr_values[sym]
+            bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
         )
         expected_avg_vol = (
             sum(bot.volume_history[sym]) - bot.last_volume[sym]
