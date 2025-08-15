@@ -101,6 +101,7 @@ async def place_futures_order_async(
     tp,
     diff5=None,
     fd_vals=None,
+    fd_vals_5m=None,
     slope=None,
     volume=None,
     avg_volume=None,
@@ -109,6 +110,7 @@ async def place_futures_order_async(
     body_limit_max=None,
     atr1m=None,
     pae_norm=None,
+    pae_norm_5m=None,
 ):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y el
@@ -130,6 +132,11 @@ async def place_futures_order_async(
                 if fd_vals is not None
                 else "None"
             )
+            fd_vals_5m_str = (
+                ", ".join(f"{v:.6f}" for v in fd_vals_5m)
+                if fd_vals_5m is not None
+                else "None"
+            )
             diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
             slope_str = f"{slope:.6f}" if slope is not None else "None"
             vol_str = f"{volume:.6f}" if volume is not None else "None"
@@ -145,6 +152,9 @@ async def place_futures_order_async(
             )
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
+            pae_norm_5m_str = (
+                f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
+            )
 
             max_retries = 3
             delay = 1
@@ -158,7 +168,8 @@ async def place_futures_order_async(
                                 f"🔔 {signal.upper()} {sym}\n"
                                 f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}\n"
                                 f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
-                                f"Slope: {slope_str} | Vol: {vol_str}/{avg_vol_str} | "
+                                f"Slope: {slope_str} | FD5m: {fd_vals_5m_str} | "
+                                f"N_PAE5: {pae_norm_5m_str} | Vol: {vol_str}/{avg_vol_str} | "
                                 f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | ATR1m: {atr1m_str} | "
                                 f"N_PAE: {pae_norm_str}"
                             ),
@@ -1710,6 +1721,9 @@ class ImbalanceBot:
                                                 tp,
                                                 diff5=diff5,
                                                 fd_vals=list(fd_hist)[-FIRST_DERIV_COUNT_1M:],
+                                                fd_vals_5m=list(ema9_d1_hist)
+                                                if ema9_d1_hist is not None
+                                                else None,
                                                 slope=pae_norm_5m,
                                                 volume=volume,
                                                 avg_volume=avg_vol_prev,
@@ -1718,6 +1732,7 @@ class ImbalanceBot:
                                                 body_limit_max=body_limit_max,
                                                 atr1m=atr,
                                                 pae_norm=pae_norm,
+                                                pae_norm_5m=pae_norm_5m,
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
@@ -1740,6 +1755,9 @@ class ImbalanceBot:
                                                 tp,
                                                 diff5=diff5,
                                                 fd_vals=list(fd_hist)[-FIRST_DERIV_COUNT_1M:],
+                                                fd_vals_5m=list(ema9_d1_hist)
+                                                if ema9_d1_hist is not None
+                                                else None,
                                                 slope=pae_norm_5m,
                                                 volume=volume,
                                                 avg_volume=avg_vol_prev,
@@ -1748,6 +1766,7 @@ class ImbalanceBot:
                                                 body_limit_max=body_limit_max,
                                                 atr1m=atr,
                                                 pae_norm=pae_norm,
+                                                pae_norm_5m=pae_norm_5m,
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
