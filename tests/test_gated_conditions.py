@@ -150,6 +150,8 @@ class GatedConditionTests(unittest.TestCase):
         expected_slope = ImbalanceBot._calc_ema9_slope_5m(
             bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
         )
+        expected_fd_5m = list(bot.ema9_5m_d1_hist[sym])
+        expected_pae_norm_5m = expected_slope
         expected_avg_vol = (
             sum(bot.volume_history[sym]) - bot.last_volume[sym]
         ) / (len(bot.volume_history[sym]) - 1)
@@ -171,6 +173,7 @@ class GatedConditionTests(unittest.TestCase):
             expected_tp,
             diff5=expected_diff5,
             fd_vals=expected_fd,
+            fd_vals_5m=expected_fd_5m,
             slope=expected_slope,
             volume=expected_volume,
             avg_volume=expected_avg_vol,
@@ -179,6 +182,7 @@ class GatedConditionTests(unittest.TestCase):
             body_limit_max=expected_body_limit_max,
             atr1m=expected_atr1m,
             pae_norm=expected_pae_norm,
+            pae_norm_5m=expected_pae_norm_5m,
         )
 
     def test_counters_increment_with_cross_no_pae1(self):
@@ -272,6 +276,8 @@ class GatedConditionTests(unittest.TestCase):
         expected_slope = ImbalanceBot._calc_ema9_slope_5m(
             bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
         )
+        expected_fd_5m = list(bot.ema9_5m_d1_hist[sym])
+        expected_pae_norm_5m = expected_slope
         expected_avg_vol = (
             sum(bot.volume_history[sym]) - bot.last_volume[sym]
         ) / (len(bot.volume_history[sym]) - 1)
@@ -293,6 +299,7 @@ class GatedConditionTests(unittest.TestCase):
             expected_tp,
             diff5=expected_diff5,
             fd_vals=expected_fd,
+            fd_vals_5m=expected_fd_5m,
             slope=expected_slope,
             volume=expected_volume,
             avg_volume=expected_avg_vol,
@@ -301,6 +308,7 @@ class GatedConditionTests(unittest.TestCase):
             body_limit_max=expected_body_limit_max,
             atr1m=expected_atr1m,
             pae_norm=expected_pae_norm,
+            pae_norm_5m=expected_pae_norm_5m,
         )
 
     def test_long_fails_when_body_below_threshold(self):
