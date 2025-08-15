@@ -694,12 +694,12 @@ class ImbalanceBot:
         diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
         atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
 
-        ema_hist = self.ema9_5m_d1_hist.get(sym)
-        if ema_hist:
-            hist_list = list(ema_hist)
-            ema9_hist_str = ", ".join(f"{v:.6f}" for v in hist_list)
+        pae_hist_5m = self.ema9_5m_d1_hist.get(sym)
+        if pae_hist_5m:
+            pae5_vals = list(pae_hist_5m)[-EMA_TREND_COUNT_5M:]
+            pae5_str = ", ".join(f"{v:.6f}" for v in pae5_vals)
         else:
-            ema9_hist_str = "None"
+            pae5_str = "None"
 
         vol_hist = self.volume_history.get(sym, [])
         avg_vol = sum(vol_hist) / len(vol_hist) if vol_hist else 0
@@ -743,8 +743,10 @@ class ImbalanceBot:
         )
         pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
         atr_5m = self.atr_values.get(sym, 0)
-        slope = self._calc_ema9_slope_5m(ema_hist, atr_5m)
-        slope_str = f"{slope:.6f}" if slope is not None else "None"
+        pae_norm_5m = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
+        pae_norm_5m_str = (
+            f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
+        )
 
         lows1m = list(self.low_history.get(sym, []))[-5:]
         highs1m = list(self.high_history.get(sym, []))[-5:]
@@ -774,8 +776,8 @@ class ImbalanceBot:
             f"Closes: {closes_str} "
             f"PAE_N: {pae_norm_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
-            f"EMATrendVals5: {ema9_hist_str} (N={EMA_TREND_COUNT_5M}) "
-            f"Slope: {slope_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
+            f"PAE5: {pae5_str} (N={EMA_TREND_COUNT_5M}) "
+            f"PAE_N5: {pae_norm_5m_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str} "
