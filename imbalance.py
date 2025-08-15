@@ -1630,17 +1630,17 @@ class ImbalanceBot:
                                 )
 
                                 ema9_d1_hist = self.ema9_5m_d1_hist.get(sym)
-                                slope = self._calc_ema9_slope_5m(ema9_d1_hist, atr_5m)
+                                pae_norm_5m = self._calc_ema9_slope_5m(ema9_d1_hist, atr_5m)
                                 passed_trend = False
                                 if (
                                     ema9_d1_hist
                                     and len(ema9_d1_hist) >= EMA_TREND_COUNT_5M
-                                    and slope is not None
+                                    and pae_norm_5m is not None
                                 ):
                                     if cross_long:
-                                        passed_trend = all(v > 0 for v in ema9_d1_hist) and slope >= SLOPE_THRESHOLD
+                                        passed_trend = all(v > 0 for v in ema9_d1_hist) and pae_norm_5m >= SLOPE_THRESHOLD
                                     elif cross_short:
-                                        passed_trend = all(v < 0 for v in ema9_d1_hist) and slope <= -SLOPE_THRESHOLD
+                                        passed_trend = all(v < 0 for v in ema9_d1_hist) and pae_norm_5m <= -SLOPE_THRESHOLD
 
                                 if passed_strong:
                                     self.contadores["strong"] += 1
@@ -1703,7 +1703,7 @@ class ImbalanceBot:
                                                 tp,
                                                 diff5=diff5,
                                                 fd_vals=list(fd_hist)[-FIRST_DERIV_COUNT_1M:],
-                                                slope=slope,
+                                                slope=pae_norm_5m,
                                                 volume=volume,
                                                 avg_volume=avg_vol_prev,
                                                 body=body,
@@ -1733,7 +1733,7 @@ class ImbalanceBot:
                                                 tp,
                                                 diff5=diff5,
                                                 fd_vals=list(fd_hist)[-FIRST_DERIV_COUNT_1M:],
-                                                slope=slope,
+                                                slope=pae_norm_5m,
                                                 volume=volume,
                                                 avg_volume=avg_vol_prev,
                                                 body=body,
