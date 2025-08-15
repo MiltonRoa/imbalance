@@ -67,8 +67,8 @@ PAE_MIN_FACTOR = 0.50   # |PAE_now| ≥ 0.50 × ATR_1m
 # Cantidad de valores de la primera derivada a considerar
 FIRST_DERIV_COUNT_1M = 3
 
-# Cantidad de valores de EMA9 (5m) para evaluar la tendencia
-EMA_TREND_COUNT_5M = 3
+# Cantidad de valores de la primera derivada de EMA9 (5m) para evaluar la tendencia
+EMA_TREND_COUNT_5M = 2
 
 # Umbral para considerar pendiente significativa en la EMA9 (5m)
 SLOPE_THRESHOLD = 0.04
@@ -474,6 +474,8 @@ class ImbalanceBot:
         self.ema26_5m = {}
         self.ema50_5m = {}
         self.ema9_5m_hist = {}
+        # Historial de primera derivada de EMA9 en 5m
+        self.ema9_5m_d1_hist = {}
 
         # Estado previo de la relación EMA9-EMA26
         self.prev_cross_dir = {}
@@ -681,7 +683,7 @@ class ImbalanceBot:
         diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
         atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
 
-        ema_hist = self.ema9_5m_hist.get(sym)
+        ema_hist = self.ema9_5m_d1_hist.get(sym)
         if ema_hist:
             hist_list = list(ema_hist)
             ema9_hist_str = ", ".join(f"{v:.6f}" for v in hist_list)
@@ -773,15 +775,11 @@ class ImbalanceBot:
         )
 
     @staticmethod
-    def _calc_ema9_slope_5m(ema_hist, atr_5m):
-        """Calcula la pendiente de la EMA9 en 5m normalizada por el ATR."""
-        if not ema_hist or atr_5m <= 0 or len(ema_hist) < 2:
+    def _calc_ema9_slope_5m(fd_hist, atr_5m):
+        """Calcula la primera derivada de la EMA9 (5m) normalizada por el ATR."""
+        if not fd_hist or atr_5m <= 0:
             return None
-        N = EMA_TREND_COUNT_5M
-        N_eff = min(N, len(ema_hist))
-        delta = ema_hist[-1] - ema_hist[-N_eff]
-        slope = delta / ((N_eff - 1) * atr_5m)
-        return slope
+        return fd_hist[-1] / atr_5m
 
     @staticmethod
     def _detect_cross(prev_dir, prev_ema9, prev_ema26, ema9_tmp, ema26_tmp):
@@ -1135,13 +1133,20 @@ class ImbalanceBot:
             self.ema26_5m[sym] = ema26_5m
             self.ema50_5m[sym] = ema50_5m
             if ema9_seq:
-                hist_values = ema9_seq[-EMA_TREND_COUNT_5M:]
-                if len(hist_values) < EMA_TREND_COUNT_5M:
-                    last_val = hist_values[-1]
-                    hist_values = [last_val] * (EMA_TREND_COUNT_5M - len(hist_values)) + hist_values
-                self.ema9_5m_hist[sym] = deque(hist_values, maxlen=EMA_TREND_COUNT_5M)
+                hist_values = ema9_seq[-2:]
+                self.ema9_5m_hist[sym] = deque(hist_values, maxlen=2)
+                d1_seq = [ema9_seq[i] - ema9_seq[i - 1] for i in range(1, len(ema9_seq))]
+                if d1_seq:
+                    d1_hist = d1_seq[-EMA_TREND_COUNT_5M:]
+                    if len(d1_hist) < EMA_TREND_COUNT_5M:
+                        last_val = d1_hist[-1]
+                        d1_hist = [last_val] * (EMA_TREND_COUNT_5M - len(d1_hist)) + d1_hist
+                    self.ema9_5m_d1_hist[sym] = deque(d1_hist, maxlen=EMA_TREND_COUNT_5M)
+                else:
+                    self.ema9_5m_d1_hist[sym] = deque(maxlen=EMA_TREND_COUNT_5M)
             else:
-                self.ema9_5m_hist[sym] = deque(maxlen=EMA_TREND_COUNT_5M)
+                self.ema9_5m_hist[sym] = deque(maxlen=2)
+                self.ema9_5m_d1_hist[sym] = deque(maxlen=EMA_TREND_COUNT_5M)
 
         # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
         sorted_by_atr = sorted(atr_dict.keys(), key=lambda s: atr_dict[s], reverse=True)
@@ -1158,6 +1163,13 @@ class ImbalanceBot:
         }
         self.prev_close_5m = {s: prev_close_tmp.get(s) for s in self.symbols}
         self.ema50_5m = {s: self.ema50_5m.get(s) for s in self.symbols}
+        self.ema9_5m_hist = {
+            s: self.ema9_5m_hist.get(s, deque(maxlen=2)) for s in self.symbols
+        }
+        self.ema9_5m_d1_hist = {
+            s: self.ema9_5m_d1_hist.get(s, deque(maxlen=EMA_TREND_COUNT_5M))
+            for s in self.symbols
+        }
         self.first_deriv_history = {
             s: self.first_deriv_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M))
             for s in self.symbols
@@ -1617,14 +1629,18 @@ class ImbalanceBot:
                                     VOLUME_FACTOR
                                 )
 
-                                ema9_hist = self.ema9_5m_hist.get(sym)
-                                slope = self._calc_ema9_slope_5m(ema9_hist, atr_5m)
+                                ema9_d1_hist = self.ema9_5m_d1_hist.get(sym)
+                                slope = self._calc_ema9_slope_5m(ema9_d1_hist, atr_5m)
                                 passed_trend = False
-                                if slope is not None:
+                                if (
+                                    ema9_d1_hist
+                                    and len(ema9_d1_hist) >= EMA_TREND_COUNT_5M
+                                    and slope is not None
+                                ):
                                     if cross_long:
-                                        passed_trend = slope >= SLOPE_THRESHOLD
+                                        passed_trend = all(v > 0 for v in ema9_d1_hist) and slope >= SLOPE_THRESHOLD
                                     elif cross_short:
-                                        passed_trend = slope <= -SLOPE_THRESHOLD
+                                        passed_trend = all(v < 0 for v in ema9_d1_hist) and slope <= -SLOPE_THRESHOLD
 
                                 if passed_strong:
                                     self.contadores["strong"] += 1
@@ -1764,10 +1780,14 @@ class ImbalanceBot:
                     self.ema9_5m[sym] = ema9_new
                     self.ema26_5m[sym] = ema26_new
                     self.ema50_5m[sym] = ema50_new
-                    hist9 = self.ema9_5m_hist.setdefault(
+                    hist9 = self.ema9_5m_hist.setdefault(sym, deque(maxlen=2))
+                    prev_ema9 = hist9[-1] if hist9 else None
+                    hist9.append(ema9_new)
+                    fd_hist = self.ema9_5m_d1_hist.setdefault(
                         sym, deque(maxlen=EMA_TREND_COUNT_5M)
                     )
-                    hist9.append(ema9_new)
+                    if prev_ema9 is not None:
+                        fd_hist.append(ema9_new - prev_ema9)
 
                     # Actualizar ATR(14) en 5 minutos
                     prev_close = self.prev_close_5m.get(sym)
