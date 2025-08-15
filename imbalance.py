@@ -1637,10 +1637,17 @@ class ImbalanceBot:
                                     and len(ema9_d1_hist) >= EMA_TREND_COUNT_5M
                                     and pae_norm_5m is not None
                                 ):
+                                    recent_pae = list(ema9_d1_hist)[-EMA_TREND_COUNT_5M:]
                                     if cross_long:
-                                        passed_trend = all(v > 0 for v in ema9_d1_hist) and pae_norm_5m >= SLOPE_THRESHOLD
+                                        passed_trend = (
+                                            all(v > 0 for v in recent_pae)
+                                            and pae_norm_5m > SLOPE_THRESHOLD
+                                        )
                                     elif cross_short:
-                                        passed_trend = all(v < 0 for v in ema9_d1_hist) and pae_norm_5m <= -SLOPE_THRESHOLD
+                                        passed_trend = (
+                                            all(v < 0 for v in recent_pae)
+                                            and pae_norm_5m <= -SLOPE_THRESHOLD
+                                        )
 
                                 if passed_strong:
                                     self.contadores["strong"] += 1
