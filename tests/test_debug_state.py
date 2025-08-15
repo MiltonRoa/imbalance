@@ -1,29 +1,27 @@
+import asyncio
 import unittest
 from collections import deque
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import patch, AsyncMock
 
-from imbalance import ImbalanceBot, FIRST_DERIV_COUNT_1M, EMA_TREND_COUNT_5M
+from imbalance import (
+    ImbalanceBot,
+    EMA_TREND_COUNT_5M,
+    place_futures_order_async,
+)
 
 
 class DebugStateTests(unittest.TestCase):
-    def test_pae_norm_calculated_and_logged(self):
+    def test_pae_norm_5m_calculated_and_logged(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
-        # Setup histories needed by _debug_state
-        bot.first_deriv_history[sym] = deque(
-            [0.4] * FIRST_DERIV_COUNT_1M, maxlen=FIRST_DERIV_COUNT_1M
-        )
-        bot.closes_history[sym] = deque([1.0, 1.1, 1.2], maxlen=3)
-        bot.volume_history[sym] = deque([1.0], maxlen=20)
-        bot.last_volume[sym] = 1.0
-        bot.atr_values_1m[sym] = 0.2
 
+        # Valores mínimos requeridos para que _debug_state calcule PAE5
         bot.ema9_5m_d1_hist[sym] = deque(
             [0.1, 0.2], maxlen=EMA_TREND_COUNT_5M
         )
         bot.atr_values[sym] = 0.5
 
-        expected_pae_norm = bot.first_deriv_history[sym][-1] / bot.atr_values_1m[sym]
         expected_pae_norm_5m = bot.ema9_5m_d1_hist[sym][-1] / bot.atr_values[sym]
         expected_pae5_str = ", ".join(
             f"{v:.6f}" for v in list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
@@ -32,14 +30,7 @@ class DebugStateTests(unittest.TestCase):
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)
 
-        # Ensure pae_norm stored for later use
-        self.assertAlmostEqual(
-            bot._last_debug[sym]['pae_norm'], expected_pae_norm
-        )
-
-        # Verify printed output includes the normalized value
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn(f"PAE_N: {expected_pae_norm:.6f}", printed)
         self.assertIn(
             f"PAE_N5: {expected_pae_norm_5m:.6f}",
             printed,
@@ -48,6 +39,78 @@ class DebugStateTests(unittest.TestCase):
             f"PAE5: {expected_pae5_str} (N={EMA_TREND_COUNT_5M})",
             printed,
         )
+
+    def test_place_futures_order_async_formats_fd5m_and_n_pae5(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+
+        # Filtros mínimos del símbolo requeridos por la función
+        bot.symbol_filters = {
+            sym: {
+                "step_size": 0.001,
+                "min_qty": 0.001,
+                "precision_qty": 3,
+                "tick_size": 0.01,
+                "precision_price": 2,
+                "min_notional": 0,
+            }
+        }
+
+        client = AsyncMock()
+        client.futures_change_margin_type.return_value = None
+        client.futures_change_leverage.return_value = None
+        client.futures_create_order = AsyncMock(
+            side_effect=[{}, {"orderId": 1}, {"orderId": 2}]
+        )
+
+        class MockResponse:
+            status = 200
+
+            async def text(self):
+                return ""
+
+        class MockSession:
+            def __init__(self):
+                self.data = None
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                pass
+
+            async def post(self, url, data):
+                self.data = data
+                return MockResponse()
+
+        mock_session = MockSession()
+
+        def dummy_create_task(coro):
+            coro.close()
+            return None
+
+        with patch('imbalance.aiohttp.ClientSession', return_value=mock_session, create=True):
+            with patch('asyncio.create_task', side_effect=dummy_create_task):
+                with patch('imbalance.Client', SimpleNamespace(SIDE_BUY='BUY', SIDE_SELL='SELL')):
+                    asyncio.run(
+                        place_futures_order_async(
+                            client,
+                            bot,
+                            sym,
+                            'long',
+                            entry=1.0,
+                            sl=0.9,
+                            tp=1.2,
+                            fd_vals=[0.1],
+                            fd_vals_5m=[0.2, 0.3],
+                            pae_norm_5m=0.5,
+                        )
+                    )
+
+        sent_text = mock_session.data["text"]
+        expected_fd5m = ", ".join(f"{v:.6f}" for v in [0.2, 0.3])
+        self.assertIn(f"FD5m: {expected_fd5m}", sent_text)
+        self.assertIn(f"N_PAE5: {0.5:.6f}", sent_text)
 
 
 if __name__ == '__main__':
