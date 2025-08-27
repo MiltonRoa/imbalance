@@ -45,7 +45,7 @@ class MonitorTradeTest(unittest.TestCase):
         bot.active_trades['BTCUSDT'] = {
             'close_side': 'SELL',
             'stop_order_id': 123,
-            'tp_order_id': 456,
+            'tp_order_ids': [456, 789],
         }
 
         with unittest.mock.patch.object(imbalance, 'ORDER_CHECK_INTERVAL', 0):
@@ -54,6 +54,7 @@ class MonitorTradeTest(unittest.TestCase):
         self.assertNotIn('BTCUSDT', bot.active_trades)
         self.assertIn(('BTCUSDT', 123), calls)
         self.assertIn(('BTCUSDT', 456), calls)
+        self.assertIn(('BTCUSDT', 789), calls)
 
     def test_trade_removed_after_position_closes(self):
         bot = ImbalanceBot("key", "secret")
@@ -74,14 +75,14 @@ class MonitorTradeTest(unittest.TestCase):
         bot.active_trades['ETHUSDT'] = {
             'close_side': 'SELL',
             'stop_order_id': 555,
-            'tp_order_id': 777,
+            'tp_order_ids': [777, 888],
         }
 
         with unittest.mock.patch.object(imbalance, 'ORDER_CHECK_INTERVAL', 0):
             asyncio.run(bot._monitor_trade('ETHUSDT'))
 
         self.assertNotIn('ETHUSDT', bot.active_trades)
-        self.assertEqual(sorted(calls), [('ETHUSDT', 555), ('ETHUSDT', 777)])
+        self.assertEqual(sorted(calls), [('ETHUSDT', 555), ('ETHUSDT', 777), ('ETHUSDT', 888)])
 
     def test_no_cancel_when_position_open(self):
         bot = ImbalanceBot("key", "secret")
@@ -102,7 +103,7 @@ class MonitorTradeTest(unittest.TestCase):
         bot.active_trades['BTCUSDT'] = {
             'close_side': 'SELL',
             'stop_order_id': 123,
-            'tp_order_id': 456,
+            'tp_order_ids': [456, 789],
         }
 
         async def run_and_cancel():
@@ -124,7 +125,7 @@ class MonitorTradeTest(unittest.TestCase):
         bot.active_trades['BTCUSDT'] = {
             'close_side': 'SELL',
             'stop_order_id': 10,
-            'tp_order_id': 20,
+            'tp_order_ids': [20],
         }
 
         async def run_dashboard_once():
@@ -140,7 +141,7 @@ class MonitorTradeTest(unittest.TestCase):
             return [" ".join(str(a) for a in call.args) for call in mock_print.call_args_list]
 
         output = asyncio.run(run_dashboard_once())
-        self.assertTrue(any('TPID: 20' in line for line in output))
+        self.assertTrue(any('TPIDs: 20' in line for line in output))
 
 
 if __name__ == '__main__':
