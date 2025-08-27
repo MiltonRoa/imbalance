@@ -60,7 +60,7 @@ class DebugStateTests(unittest.TestCase):
         client.futures_change_margin_type.return_value = None
         client.futures_change_leverage.return_value = None
         client.futures_create_order = AsyncMock(
-            side_effect=[{}, {"orderId": 1}, {"orderId": 2}]
+            side_effect=[{}, {"orderId": 1}, {"orderId": 2}, {"orderId": 3}]
         )
 
         class MockResponse:
@@ -100,7 +100,8 @@ class DebugStateTests(unittest.TestCase):
                             'long',
                             entry=1.0,
                             sl=0.9,
-                            tp=1.2,
+                            tp1=1.2,
+                            tp2=1.3,
                             fd_vals=[0.1],
                             fd_vals_5m=[0.2, 0.3],
                             pae_norm_5m=0.5,
@@ -111,6 +112,8 @@ class DebugStateTests(unittest.TestCase):
         expected_fd5m = ", ".join(f"{v:.6f}" for v in [0.2, 0.3])
         self.assertIn(f"FD5m: {expected_fd5m}", sent_text)
         self.assertIn(f"N_PAE5: {0.5:.6f}", sent_text)
+        self.assertIn("TP1:", sent_text)
+        self.assertIn("TP2:", sent_text)
 
 
 if __name__ == '__main__':

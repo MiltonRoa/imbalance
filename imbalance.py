@@ -86,6 +86,7 @@ BODY_LIMIT_ATR_FACTOR_MAX = Decimal("2.8")
 # Multiplicadores de ATR para calcular SL y TP
 SL_ATR_FACTOR = Decimal("1")
 TP_ATR_FACTOR = Decimal("2")
+TP2_ATR_FACTOR = Decimal("3")
 
 # Intervalo de chequeo para monitorear las órdenes de cierre
 ORDER_CHECK_INTERVAL = 1  # Segundos
@@ -98,7 +99,8 @@ async def place_futures_order_async(
     signal,
     entry,
     sl,
-    tp,
+    tp1,
+    tp2,
     diff5=None,
     fd_vals=None,
     fd_vals_5m=None,
@@ -113,10 +115,10 @@ async def place_futures_order_async(
     pae_norm_5m=None,
 ):
     """
-    Envía una orden de mercado y programa el `STOP_MARKET` y el
+    Envía una orden de mercado y programa el `STOP_MARKET` y dos órdenes
     `TAKE_PROFIT_MARKET` utilizando niveles basados en el ATR.
-    No se utiliza trailing stop. Cuando la
-    posición se cierra, las órdenes pendientes se cancelan. Cumple además
+    No se utiliza trailing stop. Cuando la posición se cierra, las órdenes
+    pendientes se cancelan. Cumple además
     con:
       • stepSize y minQty  (LOT_SIZE)
       • tickSize           (PRICE_FILTER)
@@ -166,7 +168,7 @@ async def place_futures_order_async(
                             "chat_id": TELEGRAM_CHAT_ID,
                             "text": (
                                 f"🔔 {signal.upper()} {sym}\n"
-                                f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp:.6f}\n"
+                                f"Entry: {entry:.6f}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
                                 f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
                                 f"Slope: {slope_str} | FD5m: {fd_vals_5m_str} | "
                                 f"N_PAE5: {pae_norm_5m_str} | Vol: {vol_str}/{avg_vol_str} | "
@@ -326,18 +328,28 @@ async def place_futures_order_async(
                 quantity,
             )
 
-    # 11) Formatear SL y TP al tickSize correspondiente
+    # 11) Calcular cantidades parciales para TP1 y TP2
+    qty_tp1 = math.floor((quantity / 2) / step_size) * step_size
+    qty_tp2 = quantity - qty_tp1
+    qty_tp2 = math.floor(qty_tp2 / step_size) * step_size
+    qty_tp1 = float(f"{qty_tp1:.{precision_qty}f}")
+    qty_tp2 = float(f"{qty_tp2:.{precision_qty}f}")
+
+    # 12) Formatear SL y TPs al tickSize correspondiente
     sl_price = float(f"{sl:.{precision_price}f}")
-    tp_price = float(f"{tp:.{precision_price}f}")
+    tp1_price = float(f"{tp1:.{precision_price}f}")
+    tp2_price = float(f"{tp2:.{precision_price}f}")
     print(
         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
         "– SL formateado:",
         sl_price,
-        "TP:",
-        tp_price,
+        "TP1:",
+        tp1_price,
+        "TP2:",
+        tp2_price,
     )
 
-    # 12) Enviar orden de mercado (MARKET)
+    # 13) Enviar orden de mercado (MARKET)
     side_order = Client.SIDE_BUY if signal == "long" else Client.SIDE_SELL
     try:
         await client.futures_create_order(
@@ -370,7 +382,7 @@ async def place_futures_order_async(
         )
         return False
 
-    # 13) Programar SL (STOP_MARKET)
+    # 14) Programar SL (STOP_MARKET)
     opposite = Client.SIDE_SELL if signal == "long" else Client.SIDE_BUY
     try:
         sl_order = await client.futures_create_order(
@@ -396,25 +408,38 @@ async def place_futures_order_async(
         )
         return False
 
-    # 14) Programar TAKE_PROFIT_MARKET
+    # 15) Programar TAKE_PROFIT_MARKET
     trade_info = None
     try:
-        tp_order = await client.futures_create_order(
+        tp_order1 = await client.futures_create_order(
             symbol=sym,
             side=opposite,
             type="TAKE_PROFIT_MARKET",
-            stopPrice=f"{tp_price}",
-            closePosition=True,
+            stopPrice=f"{tp1_price}",
+            quantity=f"{qty_tp1:.{precision_qty}f}",
+            reduceOnly=True,
+        )
+        tp_order2 = await client.futures_create_order(
+            symbol=sym,
+            side=opposite,
+            type="TAKE_PROFIT_MARKET",
+            stopPrice=f"{tp2_price}",
+            quantity=f"{qty_tp2:.{precision_qty}f}",
+            reduceOnly=True,
         )
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            f"– TP programado a {tp_price}",
+            f"– TP1 programado a {tp1_price} qty={qty_tp1}"
+        )
+        print(
+            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+            f"– TP2 programado a {tp2_price} qty={qty_tp2}"
         )
         if hasattr(bot, "active_trades"):
             trade_info = {
                 "close_side": opposite,
                 "stop_order_id": sl_order["orderId"],
-                "tp_order_id": tp_order["orderId"],
+                "tp_order_ids": [tp_order1["orderId"], tp_order2["orderId"]],
             }
             bot.active_trades[sym] = trade_info
     except BinanceAPIException as e:
@@ -864,8 +889,8 @@ class ImbalanceBot:
                             e,
                         )
 
-                tp_id = trade.get("tp_order_id")
-                if tp_id:
+                tp_ids = trade.get("tp_order_ids", [])
+                for tp_id in tp_ids:
                     try:
                         await self.client.futures_cancel_order(
                             symbol=sym,
@@ -1419,7 +1444,7 @@ class ImbalanceBot:
             for sym, t in self.active_trades.items():
                 print(
                     f"{sym:<10} "
-                    f"TPID: {t.get('tp_order_id')} "
+                    f"TPIDs: {','.join(str(x) for x in t.get('tp_order_ids', []))} "
                     f"StopID: {t.get('stop_order_id')} "
                 )
             print("\nPress Ctrl+C to exit")
@@ -1711,7 +1736,8 @@ class ImbalanceBot:
                                     ):
                                         atr_5m = self.atr_values.get(sym, 0)
                                         sl = close_price - atr_5m * float(SL_ATR_FACTOR)
-                                        tp = close_price + atr_5m * float(TP_ATR_FACTOR)
+                                        tp1 = close_price + atr_5m * float(TP_ATR_FACTOR)
+                                        tp2 = close_price + atr_5m * float(TP2_ATR_FACTOR)
                                         task = asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
@@ -1720,7 +1746,8 @@ class ImbalanceBot:
                                                 "long",
                                                 close_price,
                                                 sl,
-                                                tp,
+                                                tp1,
+                                                tp2,
                                                 diff5=diff5,
                                                 fd_vals=list(fd_hist)[-FIRST_DERIV_COUNT_1M:],
                                                 fd_vals_5m=list(ema9_d1_hist)
@@ -1745,7 +1772,8 @@ class ImbalanceBot:
                                     ):
                                         atr_5m = self.atr_values.get(sym, 0)
                                         sl = close_price + atr_5m * float(SL_ATR_FACTOR)
-                                        tp = close_price - atr_5m * float(TP_ATR_FACTOR)
+                                        tp1 = close_price - atr_5m * float(TP_ATR_FACTOR)
+                                        tp2 = close_price - atr_5m * float(TP2_ATR_FACTOR)
                                         task = asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
@@ -1754,7 +1782,8 @@ class ImbalanceBot:
                                                 "short",
                                                 close_price,
                                                 sl,
-                                                tp,
+                                                tp1,
+                                                tp2,
                                                 diff5=diff5,
                                                 fd_vals=list(fd_hist)[-FIRST_DERIV_COUNT_1M:],
                                                 fd_vals_5m=list(ema9_d1_hist)
