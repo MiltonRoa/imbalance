@@ -28,6 +28,7 @@ from imbalance import (
     EMA_TREND_COUNT_5M,
     SL_ATR_FACTOR,
     TP_ATR_FACTOR,
+    TP2_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR_MAX,
     PAE_MIN_FACTOR,
@@ -144,7 +145,8 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['trend5'], 1)
         expected_sl = 1.5 - bot.atr_values[sym] * float(SL_ATR_FACTOR)
-        expected_tp = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
+        expected_tp1 = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
+        expected_tp2 = 1.5 + bot.atr_values[sym] * float(TP2_ATR_FACTOR)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         expected_fd = list(bot.first_deriv_history[sym])[-FIRST_DERIV_COUNT_1M:]
         expected_slope = ImbalanceBot._calc_ema9_slope_5m(
@@ -170,7 +172,8 @@ class GatedConditionTests(unittest.TestCase):
             "long",
             1.5,
             expected_sl,
-            expected_tp,
+            expected_tp1,
+            expected_tp2,
             diff5=expected_diff5,
             fd_vals=expected_fd,
             fd_vals_5m=expected_fd_5m,
@@ -270,7 +273,8 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['trend5'], 1)
         expected_sl = 1.5 - bot.atr_values[sym] * float(SL_ATR_FACTOR)
-        expected_tp = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
+        expected_tp1 = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
+        expected_tp2 = 1.5 + bot.atr_values[sym] * float(TP2_ATR_FACTOR)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         expected_fd = list(bot.first_deriv_history[sym])[-FIRST_DERIV_COUNT_1M:]
         expected_slope = ImbalanceBot._calc_ema9_slope_5m(
@@ -296,7 +300,8 @@ class GatedConditionTests(unittest.TestCase):
             "long",
             1.5,
             expected_sl,
-            expected_tp,
+            expected_tp1,
+            expected_tp2,
             diff5=expected_diff5,
             fd_vals=expected_fd,
             fd_vals_5m=expected_fd_5m,
