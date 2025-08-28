@@ -801,9 +801,10 @@ class ImbalanceBot:
             body = close_price - open_price
             body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
             body_limit_max = float(BODY_LIMIT_ATR_FACTOR_MAX) * atr
+            rng = abs(high_val - low_val)
             body_ratio = (
-                Decimal(abs(close_price - open_price) / (high_val - low_val))
-                if high_val != low_val
+                Decimal(abs(close_price - open_price) / rng)
+                if rng
                 else Decimal("0")
             )
             side = "long" if close_price >= open_price else "short"
@@ -1652,9 +1653,10 @@ class ImbalanceBot:
 
                         atr = self.atr_values_1m.get(sym, 0)
                         open_val = float(k.get("o", 0))
+                        rng = abs(high_val - low_val)
                         body_ratio = (
-                            Decimal(abs(close_price - open_val) / (high_val - low_val))
-                            if high_val != low_val
+                            Decimal(abs(close_price - open_val) / rng)
+                            if rng
                             else Decimal("0")
                         )
                         side_dbg = "long" if close_price >= open_val else "short"
