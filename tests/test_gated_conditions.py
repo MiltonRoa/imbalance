@@ -33,6 +33,7 @@ from imbalance import (
     BODY_LIMIT_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR_MAX,
     PAE_MIN_FACTOR,
+    BODY_RATIO_MIN,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -369,6 +370,58 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=noop))
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['strong'], 0)
+
+    def test_long_fails_when_body_ratio_below_min(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.6', 'h': '5.0', 'l': '0.4', 'v': '1.2', 'x': True}}})
+        body_ratio = Decimal(abs(1.6 - 1.0) / (5.0 - 0.4))
+        self.assertLess(body_ratio, BODY_RATIO_MIN)
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
+            )
+        )
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        self.assertEqual(bot.contadores['strong'], 0)
+        mock_place.assert_not_called()
+
+    def test_long_allows_when_body_ratio_above_min(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.6', 'h': '1.65', 'l': '0.6', 'v': '1.2', 'x': True}}})
+        body_ratio = Decimal(abs(1.6 - 1.0) / (1.65 - 0.6))
+        self.assertGreaterEqual(body_ratio, BODY_RATIO_MIN)
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
+            )
+        )
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        self.assertEqual(bot.contadores['strong'], 1)
+        mock_place.assert_called_once()
 
     def test_log_counters_includes_trend5(self):
         bot, sym = self._setup_bot()
