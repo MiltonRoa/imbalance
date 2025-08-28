@@ -423,6 +423,30 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['strong'], 1)
         mock_place.assert_called_once()
 
+    def test_long_fails_when_opp_wick_ratio_above_max(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.6', 'h': '2.0', 'l': '0.9', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
+            )
+        )
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        self.assertEqual(bot.contadores['strong'], 0)
+        mock_place.assert_not_called()
+
     def test_log_counters_includes_trend5(self):
         bot, sym = self._setup_bot()
         bot.contadores['trend5'] = 7

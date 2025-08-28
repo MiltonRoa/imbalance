@@ -83,6 +83,7 @@ VOLUME_FACTOR = Decimal("1.2")
 BODY_LIMIT_ATR_FACTOR = Decimal("0.4")
 BODY_LIMIT_ATR_FACTOR_MAX = Decimal("2.8")
 BODY_RATIO_MIN = Decimal("0.40")
+OPP_WICK_MAX_RATIO = Decimal("0.35")
 
 # Multiplicadores de ATR para calcular SL y TP
 SL_ATR_FACTOR = Decimal("1")
@@ -100,6 +101,17 @@ def wick_filter(open_, high, low, close):
         else Decimal("0")
     )
     return body_ratio >= BODY_RATIO_MIN
+
+
+def opp_wick_ok(open_, high, low, close, side):
+    rng = max(high - low, 1e-12)
+    upper_wick = high - max(open_, close)
+    lower_wick = min(open_, close) - low
+    if side == "long":
+        ratio = Decimal(upper_wick / rng)
+    else:
+        ratio = Decimal(lower_wick / rng)
+    return ratio <= OPP_WICK_MAX_RATIO, ratio
 
 
 async def place_futures_order_async(
@@ -704,6 +716,7 @@ class ImbalanceBot:
 
         pae_lim = last.get("pae_lim")
         pae_norm = last.get("pae_norm")
+        opp_wick_ratio = last.get("opp_wick_ratio")
 
         fd_hist = self.first_deriv_history.get(sym)
         if pae_lim is None:
@@ -771,6 +784,8 @@ class ImbalanceBot:
                 if high_val != low_val
                 else Decimal("0")
             )
+            side = "long" if close_price >= open_price else "short"
+            _, opp_wick_ratio = opp_wick_ok(open_price, high_val, low_val, close_price, side)
             self._last_debug[sym] = {
                 **last,
                 "close_price": close_price,
@@ -781,6 +796,7 @@ class ImbalanceBot:
                 "body_limit": body_limit,
                 "body_limit_max": body_limit_max,
                 "body_ratio": body_ratio,
+                "opp_wick_ratio": opp_wick_ratio,
                 "ema9_1m": ema9_1m,
                 "ema26_1m": ema26_1m,
             }
@@ -792,6 +808,9 @@ class ImbalanceBot:
         )
         body_ratio_str = (
             f"{body_ratio:.6f}" if body_ratio is not None else "None"
+        )
+        opp_wick_ratio_str = (
+            f"{opp_wick_ratio:.6f}" if opp_wick_ratio is not None else "None"
         )
         pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
         atr_5m = self.atr_values.get(sym, 0)
@@ -832,6 +851,7 @@ class ImbalanceBot:
             f"PAE_N5: {pae_norm_5m_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
+            f"OppWick: {opp_wick_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str} "
             f"L1mMin: {low1m_min_str} L1mMax: {low1m_max_str} "
@@ -1615,6 +1635,10 @@ class ImbalanceBot:
                             if high_val != low_val
                             else Decimal("0")
                         )
+                        side_dbg = "long" if close_price >= open_val else "short"
+                        _, opp_wick_ratio = opp_wick_ok(
+                            open_val, high_val, low_val, close_price, side_dbg
+                        )
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                             "[DEBUG_reader]   → Vela 1m cerrada para",
@@ -1629,6 +1653,10 @@ class ImbalanceBot:
                             f"{body_ratio:.6f}",
                             ", lim:",
                             f"{float(BODY_RATIO_MIN):.6f}",
+                            ", opp_ratio:",
+                            f"{opp_wick_ratio:.6f}",
+                            ", opp_lim:",
+                            f"{float(OPP_WICK_MAX_RATIO):.6f}",
                         )
 
                         body = close_price - open_val
@@ -1644,12 +1672,14 @@ class ImbalanceBot:
                                 "body_limit": body_limit,
                                 "body_limit_max": body_limit_max,
                                 "body_ratio": body_ratio,
+                                "opp_wick_ratio": opp_wick_ratio,
                             }
                         )
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                             f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}/{body_limit_max:.6f} "
-                            f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f}",
+                            f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f} "
+                            f"OppWick: {opp_wick_ratio:.6f} LimOpp: {float(OPP_WICK_MAX_RATIO):.6f}",
                         )
 
                         fd_long = fd_short = False
@@ -1686,17 +1716,28 @@ class ImbalanceBot:
                                 passed_diff = diff5 <= atr_factor
 
                                 if cross_long:
+                                    opp_ok, opp_wick_ratio = opp_wick_ok(
+                                        open_val, high_val, low_val, close_price, "long"
+                                    )
                                     passed_strong = (
                                         body > 0
                                         and body_limit < abs(body) < body_limit_max
                                         and wick_filter(open_val, high_val, low_val, close_price)
+                                        and opp_ok
                                     )
                                 else:
+                                    opp_ok, opp_wick_ratio = opp_wick_ok(
+                                        open_val, high_val, low_val, close_price, "short"
+                                    )
                                     passed_strong = (
                                         body < 0
                                         and body_limit < abs(body) < body_limit_max
                                         and wick_filter(open_val, high_val, low_val, close_price)
+                                        and opp_ok
                                     )
+                                self._last_debug.setdefault(sym, {}).update(
+                                    {"opp_wick_ratio": opp_wick_ratio}
+                                )
 
                                 avg_vol_prev = (
                                     sum(self.volume_history.get(sym, []))
