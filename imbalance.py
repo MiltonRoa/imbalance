@@ -166,6 +166,7 @@ async def place_futures_order_async(
             body_ratio_str = (
                 f"{body_ratio:.6f}" if body_ratio is not None else "None"
             )
+            body_ratio_min_str = f"{BODY_RATIO_MIN:.6f}"
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
             pae_norm_5m_str = (
@@ -187,7 +188,7 @@ async def place_futures_order_async(
                                 f"Slope: {slope_str} | FD5m: {fd_vals_5m_str} | "
                                 f"N_PAE5: {pae_norm_5m_str} | Vol: {vol_str}/{avg_vol_str} | "
                                 f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
-                                f"BodyRatio: {body_ratio_str}/{float(BODY_RATIO_MIN):.6f} | "
+                                f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 f"ATR1m: {atr1m_str} | "
                                 f"N_PAE: {pae_norm_str}"
                             ),
@@ -830,7 +831,7 @@ class ImbalanceBot:
             f"PAE5: {pae5_str} (N={EMA_TREND_COUNT_5M}) "
             f"PAE_N5: {pae_norm_5m_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
-            f"BodyRatio: {body_ratio_str}/{float(BODY_RATIO_MIN):.6f} "
+            f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str} "
             f"L1mMin: {low1m_min_str} L1mMax: {low1m_max_str} "
