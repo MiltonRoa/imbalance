@@ -82,6 +82,7 @@ VOLUME_FACTOR = Decimal("1.2")
 # Factor multiplicador de ATR para determinar el límite del cuerpo
 BODY_LIMIT_ATR_FACTOR = Decimal("0.4")
 BODY_LIMIT_ATR_FACTOR_MAX = Decimal("2.8")
+BODY_RATIO_MIN = Decimal("0.40")
 
 # Multiplicadores de ATR para calcular SL y TP
 SL_ATR_FACTOR = Decimal("1")
@@ -90,6 +91,15 @@ TP2_ATR_FACTOR = Decimal("3")
 
 # Intervalo de chequeo para monitorear las órdenes de cierre
 ORDER_CHECK_INTERVAL = 1  # Segundos
+
+
+def wick_filter(open_, high, low, close):
+    body_ratio = (
+        Decimal(abs(close - open_) / (high - low))
+        if high != low
+        else Decimal("0")
+    )
+    return body_ratio >= BODY_RATIO_MIN
 
 
 async def place_futures_order_async(
@@ -110,6 +120,7 @@ async def place_futures_order_async(
     body=None,
     body_limit=None,
     body_limit_max=None,
+    body_ratio=None,
     atr1m=None,
     pae_norm=None,
     pae_norm_5m=None,
@@ -152,6 +163,9 @@ async def place_futures_order_async(
             body_lim_max_str = (
                 f"{body_limit_max:.6f}" if body_limit_max is not None else "None"
             )
+            body_ratio_str = (
+                f"{body_ratio:.6f}" if body_ratio is not None else "None"
+            )
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
             pae_norm_5m_str = (
@@ -172,7 +186,9 @@ async def place_futures_order_async(
                                 f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
                                 f"Slope: {slope_str} | FD5m: {fd_vals_5m_str} | "
                                 f"N_PAE5: {pae_norm_5m_str} | Vol: {vol_str}/{avg_vol_str} | "
-                                f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | ATR1m: {atr1m_str} | "
+                                f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
+                                f"BodyRatio: {body_ratio_str}/{float(BODY_RATIO_MIN):.6f} | "
+                                f"ATR1m: {atr1m_str} | "
                                 f"N_PAE: {pae_norm_str}"
                             ),
                         },
@@ -738,6 +754,7 @@ class ImbalanceBot:
         body = last.get("body")
         body_limit = last.get("body_limit")
         body_limit_max = last.get("body_limit_max")
+        body_ratio = last.get("body_ratio")
         if (
             close_price is not None
             and open_price is not None
@@ -748,6 +765,11 @@ class ImbalanceBot:
             body = close_price - open_price
             body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
             body_limit_max = float(BODY_LIMIT_ATR_FACTOR_MAX) * atr
+            body_ratio = (
+                Decimal(abs(close_price - open_price) / (high_val - low_val))
+                if high_val != low_val
+                else Decimal("0")
+            )
             self._last_debug[sym] = {
                 **last,
                 "close_price": close_price,
@@ -757,6 +779,7 @@ class ImbalanceBot:
                 "body": body,
                 "body_limit": body_limit,
                 "body_limit_max": body_limit_max,
+                "body_ratio": body_ratio,
                 "ema9_1m": ema9_1m,
                 "ema26_1m": ema26_1m,
             }
@@ -765,6 +788,9 @@ class ImbalanceBot:
         body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
         body_lim_max_str = (
             f"{body_limit_max:.6f}" if body_limit_max is not None else "None"
+        )
+        body_ratio_str = (
+            f"{body_ratio:.6f}" if body_ratio is not None else "None"
         )
         pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
         atr_5m = self.atr_values.get(sym, 0)
@@ -804,6 +830,7 @@ class ImbalanceBot:
             f"PAE5: {pae5_str} (N={EMA_TREND_COUNT_5M}) "
             f"PAE_N5: {pae_norm_5m_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
+            f"BodyRatio: {body_ratio_str}/{float(BODY_RATIO_MIN):.6f} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str} "
             f"L1mMin: {low1m_min_str} L1mMax: {low1m_max_str} "
@@ -1580,6 +1607,13 @@ class ImbalanceBot:
                         self.atr_values_1m[sym] = sum(hist1m) / len(hist1m)
                         self.prev_close_1m[sym] = close_price
 
+                        atr = self.atr_values_1m.get(sym, 0)
+                        open_val = float(k.get("o", 0))
+                        body_ratio = (
+                            Decimal(abs(close_price - open_val) / (high_val - low_val))
+                            if high_val != low_val
+                            else Decimal("0")
+                        )
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                             "[DEBUG_reader]   → Vela 1m cerrada para",
@@ -1590,10 +1624,12 @@ class ImbalanceBot:
                             high_val,
                             ", low:",
                             low_val,
+                            ", ratio:",
+                            f"{body_ratio:.6f}",
+                            ", lim:",
+                            f"{float(BODY_RATIO_MIN):.6f}",
                         )
 
-                        atr = self.atr_values_1m.get(sym, 0)
-                        open_val = float(k.get("o", 0))
                         body = close_price - open_val
                         body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
                         body_limit_max = float(BODY_LIMIT_ATR_FACTOR_MAX) * atr
@@ -1606,11 +1642,13 @@ class ImbalanceBot:
                                 "body": body,
                                 "body_limit": body_limit,
                                 "body_limit_max": body_limit_max,
+                                "body_ratio": body_ratio,
                             }
                         )
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                            f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}/{body_limit_max:.6f}",
+                            f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}/{body_limit_max:.6f} "
+                            f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f}",
                         )
 
                         fd_long = fd_short = False
@@ -1650,11 +1688,13 @@ class ImbalanceBot:
                                     passed_strong = (
                                         body > 0
                                         and body_limit < abs(body) < body_limit_max
+                                        and wick_filter(open_val, high_val, low_val, close_price)
                                     )
                                 else:
                                     passed_strong = (
                                         body < 0
                                         and body_limit < abs(body) < body_limit_max
+                                        and wick_filter(open_val, high_val, low_val, close_price)
                                     )
 
                                 avg_vol_prev = (
@@ -1759,6 +1799,7 @@ class ImbalanceBot:
                                                 body=body,
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
+                                                body_ratio=body_ratio,
                                                 atr1m=atr,
                                                 pae_norm=pae_norm,
                                                 pae_norm_5m=pae_norm_5m,
@@ -1795,6 +1836,7 @@ class ImbalanceBot:
                                                 body=body,
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
+                                                body_ratio=body_ratio,
                                                 atr1m=atr,
                                                 pae_norm=pae_norm,
                                                 pae_norm_5m=pae_norm_5m,
