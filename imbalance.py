@@ -95,18 +95,34 @@ ORDER_CHECK_INTERVAL = 1  # Segundos
 
 
 def wick_filter(open_, high, low, close):
+    """Return True if the candle's body is large enough.
+
+    The body ratio is computed against the full candle range.  We take the
+    absolute difference between ``high`` and ``low`` to guard against any
+    malformed data where the values might be inverted.  This avoids negative
+    denominators that could lead to incorrect sign results.
+    """
+
+    rng = abs(high - low)
     body_ratio = (
-        Decimal(abs(close - open_) / (high - low))
-        if high != low
+        Decimal(abs(close - open_) / rng)
+        if rng > 0
         else Decimal("0")
     )
     return body_ratio >= BODY_RATIO_MIN
 
 
 def opp_wick_ok(open_, high, low, close, side):
-    rng = max(high - low, 1e-12)
-    upper_wick = high - max(open_, close)
-    lower_wick = min(open_, close) - low
+    """Check if the wick opposite to ``side`` is within the allowed ratio.
+
+    Uses absolute differences to make the computation robust against any
+    inverted ``high``/``low`` values.  Wick lengths are clipped at zero to
+    avoid propagating negative values that could pass the filter incorrectly.
+    """
+
+    rng = max(abs(high - low), 1e-12)
+    upper_wick = max(high - max(open_, close), 0)
+    lower_wick = max(min(open_, close) - low, 0)
     if side == "long":
         ratio = Decimal(upper_wick / rng)
     else:
