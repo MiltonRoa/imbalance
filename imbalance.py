@@ -133,6 +133,7 @@ async def place_futures_order_async(
     body_limit=None,
     body_limit_max=None,
     body_ratio=None,
+    opp_wick_ratio=None,
     atr1m=None,
     pae_norm=None,
     pae_norm_5m=None,
@@ -179,6 +180,10 @@ async def place_futures_order_async(
                 f"{body_ratio:.6f}" if body_ratio is not None else "None"
             )
             body_ratio_min_str = f"{BODY_RATIO_MIN:.6f}"
+            opp_wick_ratio_str = (
+                f"{opp_wick_ratio:.6f}" if opp_wick_ratio is not None else "None"
+            )
+            opp_wick_max_ratio_str = f"{float(OPP_WICK_MAX_RATIO):.6f}"
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
             pae_norm_5m_str = (
@@ -201,6 +206,7 @@ async def place_futures_order_async(
                                 f"N_PAE5: {pae_norm_5m_str} | Vol: {vol_str}/{avg_vol_str} | "
                                 f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
+                                f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
                                 f"ATR1m: {atr1m_str} | "
                                 f"N_PAE: {pae_norm_str}"
                             ),
@@ -1842,6 +1848,7 @@ class ImbalanceBot:
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
                                                 body_ratio=body_ratio,
+                                                opp_wick_ratio=opp_wick_ratio,
                                                 atr1m=atr,
                                                 pae_norm=pae_norm,
                                                 pae_norm_5m=pae_norm_5m,
@@ -1879,6 +1886,7 @@ class ImbalanceBot:
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
                                                 body_ratio=body_ratio,
+                                                opp_wick_ratio=opp_wick_ratio,
                                                 atr1m=atr,
                                                 pae_norm=pae_norm,
                                                 pae_norm_5m=pae_norm_5m,
