@@ -8,6 +8,7 @@ from imbalance import (
     ImbalanceBot,
     EMA_TREND_COUNT_5M,
     place_futures_order_async,
+    OPP_WICK_MAX_RATIO,
 )
 
 
@@ -104,6 +105,7 @@ class DebugStateTests(unittest.TestCase):
                             tp2=1.3,
                             fd_vals=[0.1],
                             fd_vals_5m=[0.2, 0.3],
+                            opp_wick_ratio=0.2,
                             pae_norm_5m=0.5,
                         )
                     )
@@ -112,6 +114,9 @@ class DebugStateTests(unittest.TestCase):
         expected_fd5m = ", ".join(f"{v:.6f}" for v in [0.2, 0.3])
         self.assertIn(f"FD5m: {expected_fd5m}", sent_text)
         self.assertIn(f"N_PAE5: {0.5:.6f}", sent_text)
+        self.assertIn(
+            f"OppWick: {0.2:.6f}/{float(OPP_WICK_MAX_RATIO):.6f}", sent_text
+        )
         self.assertIn("TP1:", sent_text)
         self.assertIn("TP2:", sent_text)
 
