@@ -7,6 +7,7 @@ import sys
 import os
 from collections import deque
 from contextlib import ExitStack
+from decimal import Decimal
 
 # Stub external deps
 sys.modules.setdefault('aiohttp', ModuleType('aiohttp'))
@@ -165,6 +166,7 @@ class GatedConditionTests(unittest.TestCase):
         )
         expected_atr1m = bot.atr_values_1m[sym]
         expected_pae_norm = bot.first_deriv_history[sym][-1] / bot.atr_values_1m[sym]
+        expected_body_ratio = Decimal('0.5')
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -183,6 +185,7 @@ class GatedConditionTests(unittest.TestCase):
             body=expected_body,
             body_limit=expected_body_limit,
             body_limit_max=expected_body_limit_max,
+            body_ratio=expected_body_ratio,
             atr1m=expected_atr1m,
             pae_norm=expected_pae_norm,
             pae_norm_5m=expected_pae_norm_5m,
@@ -293,6 +296,7 @@ class GatedConditionTests(unittest.TestCase):
         )
         expected_atr1m = bot.atr_values_1m[sym]
         expected_pae_norm = bot.first_deriv_history[sym][-1] / bot.atr_values_1m[sym]
+        expected_body_ratio = Decimal('0.5')
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -311,6 +315,7 @@ class GatedConditionTests(unittest.TestCase):
             body=expected_body,
             body_limit=expected_body_limit,
             body_limit_max=expected_body_limit_max,
+            body_ratio=expected_body_ratio,
             atr1m=expected_atr1m,
             pae_norm=expected_pae_norm,
             pae_norm_5m=expected_pae_norm_5m,
