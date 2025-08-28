@@ -3,6 +3,7 @@ import unittest
 from collections import deque
 from types import SimpleNamespace
 from unittest.mock import patch, AsyncMock
+from decimal import Decimal
 
 from imbalance import (
     ImbalanceBot,
@@ -40,6 +41,26 @@ class DebugStateTests(unittest.TestCase):
             f"PAE5: {expected_pae5_str} (N={EMA_TREND_COUNT_5M})",
             printed,
         )
+
+    def test_body_ratio_positive_with_reversed_high_low(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+
+        # Ensure ATR values exist to avoid divisions by zero in limits
+        bot.atr_values_1m[sym] = 1.0
+
+        bot._debug_state(
+            sym,
+            close_price=2.0,
+            open_price=1.0,
+            high_val=0.0,
+            low_val=10.0,
+        )
+
+        body_ratio = bot._last_debug[sym]["body_ratio"]
+        expected = Decimal(abs(2.0 - 1.0) / abs(0.0 - 10.0))
+        self.assertEqual(body_ratio, expected)
+        self.assertGreater(body_ratio, Decimal("0"))
 
     def test_place_futures_order_async_formats_fd5m_and_n_pae5(self):
         bot = ImbalanceBot('k', 's')
