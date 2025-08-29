@@ -1969,7 +1969,6 @@ class ImbalanceBot:
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_trend
                                     and passed_wick5
-                                    and (cross_long or cross_short)
                                 ):
                                     if (
                                         cross_long
