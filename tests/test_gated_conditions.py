@@ -202,7 +202,7 @@ class GatedConditionTests(unittest.TestCase):
             pae_norm_5m=expected_pae_norm_5m,
         )
 
-    def test_volume_filter_requires_history(self):
+    def test_volume_filter_skipped_without_history(self):
         bot, sym = self._setup_bot()
         bot.volume_history[sym] = deque([1.0] * (MIN_VOLUME_HISTORY - 2), maxlen=20)
         msg = json.dumps(
@@ -230,8 +230,39 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         c = bot.contadores
-        self.assertEqual(c['volume'], 0)
+        self.assertEqual(c['volume'], 1)
         self.assertFalse(bot._last_debug[sym]['volume_filter_applied'])
+        mock_place.assert_called_once()
+
+    def test_volume_filter_blocks_when_below_limit(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.0', 'x': True}},
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
+            )
+        )
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        c = bot.contadores
+        self.assertEqual(c['volume'], 0)
+        self.assertTrue(bot._last_debug[sym]['volume_filter_applied'])
         mock_place.assert_not_called()
 
     def test_counters_increment_with_cross_no_pae1(self):
