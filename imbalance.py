@@ -1353,6 +1353,7 @@ class ImbalanceBot:
 
         # 5) Precargar historiales, EMAs y ATR(1m)
         valid_symbols = []
+        last_wick_tmp = {}
         for s in self.symbols:
             try:
                 success = False
@@ -1398,6 +1399,16 @@ class ImbalanceBot:
                     for candle5 in klines_5m:
                         self.high_history_5m[s].append(float(candle5[2]))
                         self.low_history_5m[s].append(float(candle5[3]))
+
+                    if klines_5m:
+                        last5 = klines_5m[-1]
+                        open5 = float(last5[1])
+                        high5 = float(last5[2])
+                        low5 = float(last5[3])
+                        close5 = float(last5[4])
+                        _, wick_long = opp_wick_ok(open5, high5, low5, close5, "long")
+                        _, wick_short = opp_wick_ok(open5, high5, low5, close5, "short")
+                        last_wick_tmp[s] = {"long": wick_long, "short": wick_short}
 
                     if len(self.high_history[s]) >= 5 and len(self.low_history[s]) >= 5:
                         success = True
@@ -1527,7 +1538,8 @@ class ImbalanceBot:
             s: {"long": Decimal("0"), "short": Decimal("0")} for s in self.symbols
         }
         self.last_wick_5m = {
-            s: {"long": Decimal("0"), "short": Decimal("0")} for s in self.symbols
+            s: last_wick_tmp.get(s, {"long": Decimal("0"), "short": Decimal("0")})
+            for s in self.symbols
         }
 
         print(
@@ -1558,6 +1570,15 @@ class ImbalanceBot:
                     for c5 in kl_5m:
                         self.high_history_5m[s].append(float(c5[2]))
                         self.low_history_5m[s].append(float(c5[3]))
+                    if kl_5m:
+                        last5 = kl_5m[-1]
+                        open5 = float(last5[1])
+                        high5 = float(last5[2])
+                        low5 = float(last5[3])
+                        close5 = float(last5[4])
+                        _, wick_long = opp_wick_ok(open5, high5, low5, close5, "long")
+                        _, wick_short = opp_wick_ok(open5, high5, low5, close5, "short")
+                        self.last_wick_5m[s] = {"long": wick_long, "short": wick_short}
             # ⚡ ADDED: cerrar el WebSocket para reconectar
             if self.ws:
                 await self.ws.close()  # ⚡ ADDED
