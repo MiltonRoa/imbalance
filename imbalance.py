@@ -121,6 +121,9 @@ def opp_wick_ok(open_, high, low, close, side):
     avoid propagating negative values that could pass the filter incorrectly.
     """
 
+    if side not in {"long", "short"}:
+        raise ValueError("side must be 'long' or 'short'")
+
     rng = max(abs(high - low), 1e-12)
     upper_wick = max(high - max(open_, close), 0)
     lower_wick = max(min(open_, close) - low, 0)
