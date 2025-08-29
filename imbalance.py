@@ -661,7 +661,7 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"PAE1: {c['pae1']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"Trend5: {c['trend5']} | Cross: {c['cross']}"
+            f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | Cross: {c['cross']}"
         )
         print("-" * 40)
         self.reset_counters(["timestamp"])
@@ -743,6 +743,7 @@ class ImbalanceBot:
         pae_lim = last.get("pae_lim")
         pae_norm = last.get("pae_norm")
         opp_wick_ratio = last.get("opp_wick_ratio")
+        wick5_ratio = last.get("wick5_ratio")
 
         fd_hist = self.first_deriv_history.get(sym)
         if pae_lim is None:
@@ -839,6 +840,9 @@ class ImbalanceBot:
         opp_wick_ratio_str = (
             f"{opp_wick_ratio:.6f}" if opp_wick_ratio is not None else "None"
         )
+        wick5_ratio_str = (
+            f"{wick5_ratio:.6f}" if wick5_ratio is not None else "None"
+        )
         pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
         atr_5m = self.atr_values.get(sym, 0)
         pae_norm_5m = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
@@ -879,6 +883,7 @@ class ImbalanceBot:
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"OppWick: {opp_wick_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
+            f"Wick5m: {wick5_ratio_str}/{float(WICK_5M_MAX_RATIO):.6f} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str} "
             f"L1mMin: {low1m_min_str} L1mMax: {low1m_max_str} "
@@ -1142,6 +1147,7 @@ class ImbalanceBot:
             "volume": 0,
             "cross": 0,
             "trend5": 0,
+            "wick5": 0,
             "timestamp": 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
@@ -1725,6 +1731,21 @@ class ImbalanceBot:
                             if passed_pae1:
                                 self.contadores["pae1"] += 1
 
+                            last_wicks = self.last_wick_5m.get(sym, {})
+                            upper = last_wicks.get("long", Decimal("0"))
+                            lower = last_wicks.get("short", Decimal("0"))
+                            wick5_ratio = upper if cross_long else lower
+                            passed_wick5 = wick5_ratio <= WICK_5M_MAX_RATIO
+                            if passed_wick5:
+                                self.contadores["wick5"] += 1
+                            print(
+                                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                                f"[DEBUG_reader] {sym} Wick5m: {float(wick5_ratio):.6f} Lim: {float(WICK_5M_MAX_RATIO):.6f}",
+                            )
+                            self._last_debug.setdefault(sym, {}).update(
+                                {"wick5_ratio": wick5_ratio}
+                            )
+
                             atr_5m = self.atr_values.get(sym, 0)
                             ema9_5 = self.ema9_5m.get(sym)
                             ema26_5 = self.ema26_5m.get(sym)
@@ -1837,6 +1858,7 @@ class ImbalanceBot:
                                     and passed_strong
                                     and passed_volume
                                     and passed_trend
+                                    and passed_wick5
                                     and (cross_long or cross_short)
                                 ):
                                     if (
