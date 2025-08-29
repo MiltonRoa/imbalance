@@ -1894,7 +1894,7 @@ class ImbalanceBot:
                                     )
                                     volume_filter_applied = True
                                 else:
-                                    passed_volume = False
+                                    passed_volume = True
                                     volume_filter_applied = False
                                 debug_data = {
                                     "volume_filter_applied": volume_filter_applied
@@ -1966,7 +1966,7 @@ class ImbalanceBot:
                                     passed_pae1
                                     and passed_diff
                                     and passed_strong
-                                    and passed_volume
+                                    and (not volume_filter_applied or passed_volume)
                                     and passed_trend
                                     and passed_wick5
                                     and (cross_long or cross_short)
