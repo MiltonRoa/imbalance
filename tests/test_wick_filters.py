@@ -37,3 +37,8 @@ def test_opp_wick_ok_short_pass():
 def test_opp_wick_ok_handles_reversed_high_low():
     ok, ratio = opp_wick_ok(2, 1, 6, 5, "long")
     assert ok and ratio >= 0
+
+
+def test_opp_wick_ok_invalid_side():
+    with pytest.raises(ValueError):
+        opp_wick_ok(2, 6, 1, 5, "invalid")
