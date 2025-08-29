@@ -84,6 +84,7 @@ BODY_LIMIT_ATR_FACTOR = Decimal("0.4")
 BODY_LIMIT_ATR_FACTOR_MAX = Decimal("2.8")
 BODY_RATIO_MIN = Decimal("0.40")
 OPP_WICK_MAX_RATIO = Decimal("0.35")
+WICK_5M_MAX_RATIO = Decimal("0.30")
 
 # Multiplicadores de ATR para calcular SL y TP
 SL_ATR_FACTOR = Decimal("1")
@@ -551,6 +552,8 @@ class ImbalanceBot:
         self.low_history_5m = {}
         self.volume_history = {}
         self.last_volume = {}
+        # Últimas razones de mecha (5m) por símbolo
+        self.last_wick_5m = {}
 
         # EMAs para las señales por cruce
         self.ema9 = {}
@@ -597,6 +600,7 @@ class ImbalanceBot:
             "volume": 0,
             "cross": 0,
             "trend5": 0,
+            "wick5": 0,
             "timestamp": 0,
         }
 
