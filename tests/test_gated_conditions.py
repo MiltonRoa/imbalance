@@ -34,6 +34,7 @@ from imbalance import (
     BODY_LIMIT_ATR_FACTOR_MAX,
     PAE_MIN_FACTOR,
     BODY_RATIO_MIN,
+    WICK_5M_MAX_RATIO,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -78,6 +79,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.prev_close_5m[sym] = 1.0
         bot.volume_history[sym] = deque([1.0]*20, maxlen=20)
         bot.last_volume[sym] = 1.2
+        bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -117,6 +119,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
         self.assertEqual(c['trend5'], 0)
+        self.assertEqual(c['wick5'], 0)
 
     def test_counters_increment_with_cross(self):
         bot, sym = self._setup_bot()
@@ -146,6 +149,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['trend5'], 1)
+        self.assertEqual(c['wick5'], 1)
         expected_sl = 1.5 - bot.atr_values[sym] * float(SL_ATR_FACTOR)
         expected_tp1 = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
         expected_tp2 = 1.5 + bot.atr_values[sym] * float(TP2_ATR_FACTOR)
@@ -222,6 +226,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['trend5'], 1)
+        self.assertEqual(c['wick5'], 1)
         mock_place.assert_not_called()
 
     def test_long_rejected_on_downtrend(self):
@@ -399,6 +404,32 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['strong'], 0)
+        mock_place.assert_not_called()
+
+    def test_long_fails_when_wick5_ratio_above_max(self):
+        bot, sym = self._setup_bot()
+        bot.last_wick_5m[sym]['long'] = WICK_5M_MAX_RATIO + Decimal('0.01')
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
+            )
+        )
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        self.assertEqual(bot.contadores['wick5'], 0)
+        self.assertEqual(bot._last_debug[sym]['wick5_ratio'], bot.last_wick_5m[sym]['long'])
         mock_place.assert_not_called()
 
     def test_long_allows_when_body_ratio_above_min(self):
