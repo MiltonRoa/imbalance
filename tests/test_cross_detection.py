@@ -30,10 +30,19 @@ def test_detect_cross_short():
     assert cross_short is True
     assert cross_long is False
 
-def test_detect_cross_equal_no_signal():
+def test_detect_cross_equal_to_long():
     curr_dir, cross_long, cross_short = ImbalanceBot._detect_cross(
         None, 1, 1, 2, 1
     )
     assert curr_dir == "above"
-    assert cross_long is False
+    assert cross_long is True
     assert cross_short is False
+
+
+def test_detect_cross_equal_to_short():
+    curr_dir, cross_long, cross_short = ImbalanceBot._detect_cross(
+        None, 1, 1, 1, 2
+    )
+    assert curr_dir == "below"
+    assert cross_short is True
+    assert cross_long is False
