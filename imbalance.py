@@ -104,12 +104,16 @@ def wick_filter(open_, high, low, close):
     denominators that could lead to incorrect sign results.
     """
 
+    open_ = Decimal(str(open_))
+    high = Decimal(str(high))
+    low = Decimal(str(low))
+    close = Decimal(str(close))
+
     rng = abs(high - low)
-    body_ratio = (
-        Decimal(abs(close - open_) / rng)
-        if rng > 0
-        else Decimal("0")
-    )
+    if rng > Decimal("0"):
+        body_ratio = abs(close - open_) / rng
+    else:
+        body_ratio = Decimal("0")
     return body_ratio >= BODY_RATIO_MIN
 
 
@@ -121,16 +125,21 @@ def opp_wick_ok(open_, high, low, close, side):
     avoid propagating negative values that could pass the filter incorrectly.
     """
 
+    open_ = Decimal(str(open_))
+    high = Decimal(str(high))
+    low = Decimal(str(low))
+    close = Decimal(str(close))
+
     if side not in {"long", "short"}:
         raise ValueError("side must be 'long' or 'short'")
 
-    rng = max(abs(high - low), 1e-12)
-    upper_wick = max(high - max(open_, close), 0)
-    lower_wick = max(min(open_, close) - low, 0)
+    rng = max(abs(high - low), Decimal("1e-12"))
+    upper_wick = max(high - max(open_, close), Decimal("0"))
+    lower_wick = max(min(open_, close) - low, Decimal("0"))
     if side == "long":
-        ratio = Decimal(upper_wick / rng)
+        ratio = upper_wick / rng
     else:
-        ratio = Decimal(lower_wick / rng)
+        ratio = lower_wick / rng
     return ratio <= OPP_WICK_MAX_RATIO, ratio
 
 
