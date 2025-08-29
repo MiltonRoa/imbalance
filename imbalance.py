@@ -964,7 +964,7 @@ class ImbalanceBot:
 
     @staticmethod
     def _detect_cross(prev_dir, prev_ema9, prev_ema26, ema9_tmp, ema26_tmp):
-        if prev_dir is None:
+        if prev_dir is None or prev_dir == "equal":
             if prev_ema9 > prev_ema26:
                 prev_dir = "above"
             elif prev_ema9 < prev_ema26:
@@ -979,8 +979,8 @@ class ImbalanceBot:
         else:
             curr_dir = "equal"
 
-        cross_long = prev_dir == "below" and curr_dir == "above"
-        cross_short = prev_dir == "above" and curr_dir == "below"
+        cross_long = prev_dir in {"below", "equal"} and curr_dir == "above"
+        cross_short = prev_dir in {"above", "equal"} and curr_dir == "below"
         return curr_dir, cross_long, cross_short
 
     async def _monitor_trade(self, sym):
