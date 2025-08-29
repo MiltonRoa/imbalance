@@ -95,6 +95,18 @@ TP2_ATR_FACTOR = Decimal("3")
 ORDER_CHECK_INTERVAL = 1  # Segundos
 
 
+def count_decimal_places(value: str) -> int:
+    """Return the number of decimal places for a numeric string.
+
+    Trailing zeros are ignored so that values like ``"0.0500"`` yield ``2``.
+    Using :class:`~decimal.Decimal` ensures the precision is computed
+    directly from the original string without floating point artifacts.
+    """
+
+    d = Decimal(value)
+    return max(0, -d.normalize().as_tuple().exponent)
+
+
 def wick_filter(open_, high, low, close):
     """Return True if the candle's body is large enough.
 
@@ -1064,14 +1076,16 @@ class ImbalanceBot:
                 else:
                     min_notional = 0.0
 
-                step = float(lot["stepSize"])
-                tick = float(price["tickSize"])
+                step_str = lot["stepSize"]
+                tick_str = price["tickSize"]
+                step = float(step_str)
+                tick = float(tick_str)
                 self.symbol_filters[s["symbol"]] = {
                     "step_size": step,
                     "min_qty": float(lot["minQty"]),
-                    "precision_qty": int(round(-math.log(step, 10), 0)),
+                    "precision_qty": count_decimal_places(step_str),
                     "tick_size": tick,
-                    "precision_price": int(round(-math.log(tick, 10), 0)),
+                    "precision_price": count_decimal_places(tick_str),
                     "min_notional": min_notional,
                 }
             except Exception as e:
