@@ -79,6 +79,10 @@ SLOPE_THRESHOLD = 0.04
 # Factor multiplicador para validar el volumen respecto al promedio
 VOLUME_FACTOR = Decimal("1.2")
 
+# Mínimo de valores de historial de volumen requeridos antes de aplicar
+# el filtro de volumen
+MIN_VOLUME_HISTORY = 5
+
 # Factor multiplicador de ATR para determinar el límite del cuerpo
 BODY_LIMIT_ATR_FACTOR = Decimal("0.4")
 BODY_LIMIT_ATR_FACTOR_MAX = Decimal("2.8")
@@ -1874,15 +1878,23 @@ class ImbalanceBot:
                                     {"opp_wick_ratio": opp_wick_ratio}
                                 )
 
-                                avg_vol_prev = (
-                                    sum(self.volume_history.get(sym, []))
-                                    / len(self.volume_history.get(sym, []))
-                                    if self.volume_history.get(sym)
-                                    else 0
-                                )
-                                passed_volume = volume >= avg_vol_prev * float(
-                                    VOLUME_FACTOR
-                                )
+                                vol_hist = self.volume_history.get(sym, [])
+                                avg_vol_prev = None
+                                if len(vol_hist) >= MIN_VOLUME_HISTORY:
+                                    avg_vol_prev = sum(vol_hist) / len(vol_hist)
+                                    passed_volume = volume >= avg_vol_prev * float(
+                                        VOLUME_FACTOR
+                                    )
+                                    volume_filter_applied = True
+                                else:
+                                    passed_volume = False
+                                    volume_filter_applied = False
+                                debug_data = {
+                                    "volume_filter_applied": volume_filter_applied
+                                }
+                                if avg_vol_prev is not None:
+                                    debug_data["avg_volume"] = avg_vol_prev
+                                self._last_debug.setdefault(sym, {}).update(debug_data)
 
                                 ema9_d1_hist = self.ema9_5m_d1_hist.get(sym)
                                 pae_norm_5m = self._calc_ema9_slope_5m(ema9_d1_hist, atr_5m)
@@ -1913,9 +1925,14 @@ class ImbalanceBot:
                                 if passed_trend:
                                     self.contadores["trend5"] += 1
 
+                                vol_limit = (
+                                    avg_vol_prev * float(VOLUME_FACTOR)
+                                    if avg_vol_prev is not None
+                                    else 0
+                                )
                                 print(
                                     datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                    f"[DEBUG_volume] {sym} Vol: {volume:.6f} Lim: {(avg_vol_prev * float(VOLUME_FACTOR)):.6f}",
+                                    f"[DEBUG_volume] {sym} Vol: {volume:.6f} Lim: {vol_limit:.6f}",
                                 )
 
                                 self.volume_history[sym].append(volume)
