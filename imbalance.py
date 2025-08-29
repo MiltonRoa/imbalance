@@ -1922,8 +1922,32 @@ class ImbalanceBot:
                 close_5m = float(k5.get("c", 0))
                 high_5m = float(k5.get("h", 0))
                 low_5m = float(k5.get("l", 0))
+                open_5m = float(k5.get("o", 0))
                 is_closed_5m = k5.get("x", False)
                 if is_closed_5m:
+                    _, wick_long = opp_wick_ok(
+                        open_5m, high_5m, low_5m, close_5m, "long"
+                    )
+                    _, wick_short = opp_wick_ok(
+                        open_5m, high_5m, low_5m, close_5m, "short"
+                    )
+                    self.last_wick_5m[sym] = {
+                        "long": wick_long,
+                        "short": wick_short,
+                    }
+                    print(
+                        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                        "[DEBUG_wick5]   → Vela 5m cerrada para",
+                        sym,
+                        ", close:",
+                        close_5m,
+                        ", wick_long:",
+                        f"{wick_long:.6f}",
+                        ", wick_short:",
+                        f"{wick_short:.6f}",
+                        ", lim:",
+                        f"{float(WICK_5M_MAX_RATIO):.6f}",
+                    )
                     self.high_history_5m.setdefault(
                         sym, deque(maxlen=INIT_CANDLES)
                     ).append(high_5m)
