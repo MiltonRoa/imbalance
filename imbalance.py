@@ -67,6 +67,9 @@ PAE_MIN_FACTOR = 0.50   # |PAE_now| ≥ 0.50 × ATR_1m
 # Cantidad de valores de la primera derivada a considerar
 FIRST_DERIV_COUNT_1M = 3
 
+# Margen para comparar diferencias mínimas en derivadas
+EPS = 1e-8
+
 # Cantidad de valores de la primera derivada de EMA9 (5m) para evaluar la tendencia
 EMA_TREND_COUNT_5M = 2
 
@@ -742,11 +745,15 @@ class ImbalanceBot:
 
         recent = d_vals[-FIRST_DERIV_COUNT_1M:]
 
+        eps = EPS
+        if recent and isinstance(recent[0], Decimal):
+            eps = Decimal(str(EPS))
+
         inc_long = all(v > 0 for v in recent) and all(
-            x > y for x, y in zip(recent[1:], recent[:-1])
+            (x - y) > eps for x, y in zip(recent[1:], recent[:-1])
         )
         inc_short = all(v < 0 for v in recent) and all(
-            x < y for x, y in zip(recent[1:], recent[:-1])
+            (x - y) < -eps for x, y in zip(recent[1:], recent[:-1])
         )
 
         long_ok = inc_long and pae_norm >= PAE_MIN_FACTOR
