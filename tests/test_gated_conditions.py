@@ -115,6 +115,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['volume'], 0)
         self.assertEqual(c['trend5'], 0)
         self.assertEqual(c['wick5'], 0)
+        self.assertEqual(c['close_ema'], 0)
 
     def test_counters_increment_with_cross(self):
         bot, sym = self._setup_bot()
@@ -139,6 +140,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['trend5'], 1)
         self.assertEqual(c['wick5'], 1)
+        self.assertEqual(c['close_ema'], 1)
         expected_sl = 1.5 - bot.atr_values[sym] * float(SL_ATR_FACTOR)
         expected_tp1 = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
         expected_tp2 = 1.5 + bot.atr_values[sym] * float(TP2_ATR_FACTOR)
@@ -270,6 +272,7 @@ class GatedConditionTests(unittest.TestCase):
         diff = bot._last_debug[sym]['close_ema_diff']
         limit = bot._last_debug[sym]['close_ema_limit']
         self.assertGreater(diff, limit)
+        self.assertEqual(bot.contadores['close_ema'], 0)
 
     def test_long_rejected_on_downtrend(self):
         bot, sym = self._setup_bot()
@@ -489,10 +492,11 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['strong'], 0)
         mock_place.assert_not_called()
 
-    def test_log_counters_includes_trend5(self):
+    def test_log_counters_includes_trend5_and_close_ema(self):
         bot, sym = self._setup_bot()
         bot.contadores['trend5'] = 7
         bot.contadores['cross'] = 2
+        bot.contadores['close_ema'] = 3
         bot.contadores['timestamp'] = 123
         with unittest.mock.patch('builtins.print') as mock_print:
             bot._log_counters(sym)
@@ -500,6 +504,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['timestamp'], 0)
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertIn('Trend5: 7', printed_line)
+        self.assertIn('CloseEMA: 3', printed_line)
         self.assertIn('Cross: 2', printed_line)
 
     def test_reader_body_ratio_positive_with_inverted_high_low(self):
