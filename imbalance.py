@@ -208,6 +208,17 @@ async def place_futures_order_async(
             trend_strength_str = (
                 f"{trend_strength:.6f}" if trend_strength is not None else "None"
             )
+            atr_5m = (
+                diff5 / trend_strength
+                if diff5 is not None and trend_strength not in (None, 0)
+                else None
+            )
+            diff5_limit = (
+                atr_5m * float(DIFF_FACTOR) if atr_5m is not None else None
+            )
+            diff5_lim_str = (
+                f"{diff5_limit:.6f}" if diff5_limit is not None else "None"
+            )
             vol_str = f"{volume:.6f}" if volume is not None else "None"
             avg_vol_str = (
                 f"{avg_volume:.6f}" if avg_volume is not None else "None"
@@ -243,6 +254,7 @@ async def place_futures_order_async(
             pae_norm_5m_str = (
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
             )
+            pae_limit_str = f"{SLOPE_THRESHOLD:.6f}"
 
             max_retries = 3
             delay = 1
@@ -259,7 +271,7 @@ async def place_futures_order_async(
                                     if tp2 is not None
                                     else f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
-                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str} | N_PAE5: {pae_norm_5m_str} | "
+                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
                                 + f"Vol: {vol_str}/{avg_vol_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
