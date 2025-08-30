@@ -38,11 +38,6 @@ The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ t
 exceed a configurable minimum. This threshold is controlled by
 `DIFF_FACTOR` (default `0.6`).
 
-Two additional filters normalise the Price Action Expectancy (PAE) against
-the 1‑minute ATR. `PAE_MIN_FACTOR` defines the minimum absolute PAE
-required, while `PAE_DELTA_FACTOR` sets the minimum change between
-consecutive PAE values. Tuning these constants allows you to calibrate the
-strategy's sensitivity.
 
 Al abrir una operación se programa un `STOP_MARKET` por debajo (o por
 encima) del mínimo o máximo de la vela de entrada ajustado con un 5 % del
