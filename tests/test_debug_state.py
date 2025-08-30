@@ -161,6 +161,7 @@ class DebugStateTests(unittest.TestCase):
             f"OppWick: {0.2:.6f}/{float(OPP_WICK_MAX_RATIO):.6f}", sent_text
         )
         self.assertIn("Wick5m: 0.100000/0.500000", sent_text)
+        self.assertIn("CloseEMA: None/None", sent_text)
         self.assertIn("TP1:", sent_text)
         self.assertIn("TP2:", sent_text)
 
