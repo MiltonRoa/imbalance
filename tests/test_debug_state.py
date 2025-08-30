@@ -10,6 +10,8 @@ from imbalance import (
     EMA_TREND_COUNT_5M,
     place_futures_order_async,
     OPP_WICK_MAX_RATIO,
+    DIFF_FACTOR,
+    SLOPE_THRESHOLD,
 )
 
 
@@ -161,6 +163,7 @@ class DebugStateTests(unittest.TestCase):
                             tp1=1.2,
                             tp2=1.3,
                             trend_strength=0.5,
+                            diff5=0.3,
                             opp_wick_ratio=0.2,
                             wick5_ratio=0.1,
                             wick5_limit=0.5,
@@ -169,7 +172,13 @@ class DebugStateTests(unittest.TestCase):
                     )
 
         sent_text = mock_session.data["text"]
-        self.assertIn(f"N_PAE5: {0.5:.6f}", sent_text)
+        expected_diff5_lim = (0.3 / 0.5) * float(DIFF_FACTOR)
+        self.assertIn(
+            f"Diff5: {0.3:.6f}/{expected_diff5_lim:.6f}", sent_text
+        )
+        self.assertIn(
+            f"N_PAE5: {0.5:.6f}/{SLOPE_THRESHOLD:.6f}", sent_text
+        )
         self.assertIn(
             f"OppWick: {0.2:.6f}/{float(OPP_WICK_MAX_RATIO):.6f}", sent_text
         )
