@@ -82,7 +82,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("Wick1m: 0.100000", printed)
         self.assertIn("Wick5m: 0.200000", printed)
 
-    def test_place_futures_order_async_formats_fd5m_and_n_pae5(self):
+    def test_place_futures_order_async_formats_n_pae5(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
 
@@ -144,8 +144,6 @@ class DebugStateTests(unittest.TestCase):
                             sl=0.9,
                             tp1=1.2,
                             tp2=1.3,
-                            fd_vals=[0.1],
-                            fd_vals_5m=[0.2, 0.3],
                             opp_wick_ratio=0.2,
                             wick5_ratio=0.1,
                             wick5_limit=0.5,
@@ -154,8 +152,6 @@ class DebugStateTests(unittest.TestCase):
                     )
 
         sent_text = mock_session.data["text"]
-        expected_fd5m = ", ".join(f"{v:.6f}" for v in [0.2, 0.3])
-        self.assertIn(f"FD5m: {expected_fd5m}", sent_text)
         self.assertIn(f"N_PAE5: {0.5:.6f}", sent_text)
         self.assertIn(
             f"OppWick: {0.2:.6f}/{float(OPP_WICK_MAX_RATIO):.6f}", sent_text
@@ -164,6 +160,8 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("CloseEMA: None/None", sent_text)
         self.assertIn("TP1:", sent_text)
         self.assertIn("TP2:", sent_text)
+        self.assertNotIn("FD1m", sent_text)
+        self.assertNotIn("FD5m", sent_text)
 
 
 if __name__ == '__main__':

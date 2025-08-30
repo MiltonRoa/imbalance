@@ -170,9 +170,6 @@ async def place_futures_order_async(
     tp1,
     tp2,
     diff5=None,
-    fd_vals=None,
-    fd_vals_5m=None,
-    slope=None,
     volume=None,
     avg_volume=None,
     body=None,
@@ -202,18 +199,7 @@ async def place_futures_order_async(
     # 1) Notificar a Telegram (si falla, se ignora)
     try:
         async with aiohttp.ClientSession() as session:
-            fd_vals_str = (
-                ", ".join(f"{v:.6f}" for v in fd_vals)
-                if fd_vals is not None
-                else "None"
-            )
-            fd_vals_5m_str = (
-                ", ".join(f"{v:.6f}" for v in fd_vals_5m)
-                if fd_vals_5m is not None
-                else "None"
-            )
             diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
-            slope_str = f"{slope:.6f}" if slope is not None else "None"
             vol_str = f"{volume:.6f}" if volume is not None else "None"
             avg_vol_str = (
                 f"{avg_volume:.6f}" if avg_volume is not None else "None"
@@ -261,9 +247,8 @@ async def place_futures_order_async(
                             "text": (
                                 f"🔔 {signal.upper()} {sym}\n"
                                 f"Entry: {entry:.6f}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
-                                f"Diff5: {diff5_str} | FD1m: {fd_vals_str} | "
-                                f"Slope: {slope_str} | FD5m: {fd_vals_5m_str} | "
-                                f"N_PAE5: {pae_norm_5m_str} | Vol: {vol_str}/{avg_vol_str} | "
+                                f"Diff5: {diff5_str} | N_PAE5: {pae_norm_5m_str} | "
+                                f"Vol: {vol_str}/{avg_vol_str} | "
                                 f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
@@ -1929,11 +1914,6 @@ class ImbalanceBot:
                                                 tp1,
                                                 tp2,
                                                 diff5=diff5,
-                                                fd_vals=list(fd_hist)[-FIRST_DERIV_COUNT_1M:],
-                                                fd_vals_5m=list(ema9_d1_hist)
-                                                if ema9_d1_hist is not None
-                                                else None,
-                                                slope=pae_norm_5m,
                                                 volume=volume,
                                                 avg_volume=avg_vol_prev,
                                                 body=body,
@@ -1970,11 +1950,6 @@ class ImbalanceBot:
                                                 tp1,
                                                 tp2,
                                                 diff5=diff5,
-                                                fd_vals=list(fd_hist)[-FIRST_DERIV_COUNT_1M:],
-                                                fd_vals_5m=list(ema9_d1_hist)
-                                                if ema9_d1_hist is not None
-                                                else None,
-                                                slope=pae_norm_5m,
                                                 volume=volume,
                                                 avg_volume=avg_vol_prev,
                                                 body=body,
