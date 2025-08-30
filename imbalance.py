@@ -58,11 +58,6 @@ EMA_PERIOD = 9
 ATR_PERIOD = 14
 
 
-# Factores para validar el PAE frente al ATR de 1 minuto.
-# Ajustar estos valores permite calibrar la sensibilidad de la estrategia.
-# Factor para validar el PAE frente al ATR de 1 minuto.
-# Ajustar este valor permite calibrar la sensibilidad de la estrategia.
-PAE_MIN_FACTOR = 0.50   # |PAE_now| ≥ 0.50 × ATR_1m
 
 # Cantidad de valores de la primera derivada a considerar
 FIRST_DERIV_COUNT_1M = 3
@@ -185,7 +180,6 @@ async def place_futures_order_async(
     wick5_ratio=None,
     wick5_limit=None,
     atr1m=None,
-    pae_norm=None,
     pae_norm_5m=None,
 ):
     """
@@ -241,7 +235,6 @@ async def place_futures_order_async(
                 f"{wick5_limit:.6f}" if wick5_limit is not None else "None"
             )
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
-            pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
             pae_norm_5m_str = (
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
             )
@@ -264,8 +257,7 @@ async def place_futures_order_async(
                                 f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
                                 f"Wick5m: {wick5_ratio_str}/{wick5_limit_str} | "
-                                f"ATR1m: {atr1m_str} | "
-                                f"N_PAE: {pae_norm_str}"
+                                f"ATR1m: {atr1m_str}"
                             ),
                         },
                     )
@@ -634,7 +626,6 @@ class ImbalanceBot:
         # Contadores de condiciones para depurar señales
         self.contadores = {
             "diff": 0,
-            "pae1": 0,
             "strong": 0,
             "volume": 0,
             "cross": 0,
@@ -698,7 +689,6 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
-            f"PAE1: {c['pae1']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | Cross: {c['cross']}"
         )
@@ -725,38 +715,6 @@ class ImbalanceBot:
             return True
         return False
 
-    def _should_trigger_first_deriv(self, d1_hist, atr_1m):
-        """Valida la primera derivada del PAE frente al ATR de 1m.
-
-        La validación se hace de forma independiente del cruce de medias.
-        Devuelve dos booleanos que indican si las condiciones para operar en
-        largo o corto se cumplen únicamente considerando la derivada y el ATR.
-        """
-
-        d_vals = list(d1_hist)
-        if len(d_vals) < FIRST_DERIV_COUNT_1M:
-            return False, False
-
-        pae_now = d_vals[-1]
-        pae_norm = pae_now / atr_1m if atr_1m else 0
-
-        recent = d_vals[-FIRST_DERIV_COUNT_1M:]
-
-        eps = EPS
-        if recent and isinstance(recent[0], Decimal):
-            eps = Decimal(str(EPS))
-
-        inc_long = all(v > 0 for v in recent) and all(
-            (x - y) > eps for x, y in zip(recent[1:], recent[:-1])
-        )
-        inc_short = all(v < 0 for v in recent) and all(
-            (x - y) < -eps for x, y in zip(recent[1:], recent[:-1])
-        )
-
-        long_ok = inc_long and pae_norm >= PAE_MIN_FACTOR
-        short_ok = inc_short and pae_norm <= -PAE_MIN_FACTOR
-
-        return long_ok, short_ok
 
     def _debug_state(
         self,
@@ -783,9 +741,6 @@ class ImbalanceBot:
         if ema26_1m is None:
             ema26_1m = last.get("ema26_1m")
 
-        pae_lim = last.get("pae_lim")
-        pae_norm = last.get("pae_norm")
-
         side = None
         if close_price is not None and open_price is not None:
             side = "long" if close_price >= open_price else "short"
@@ -806,18 +761,7 @@ class ImbalanceBot:
             wick5_ratio = self.last_wick_5m.get(sym, {}).get(side)
 
         fd_hist = self.first_deriv_history.get(sym)
-        if pae_lim is None:
-            atr = self.atr_values_1m.get(sym, 0)
-            pae_lim = float(PAE_MIN_FACTOR) * atr
-            self._last_debug[sym] = {**last, "pae_lim": pae_lim}
-            last = self._last_debug[sym]
-
         if fd_hist:
-            atr = self.atr_values_1m.get(sym, 0)
-            if atr:
-                pae_norm = fd_hist[-1] / atr
-                self._last_debug[sym] = {**last, "pae_norm": pae_norm}
-                last = self._last_debug[sym]
             fd_str = ", ".join(
                 f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
             )
@@ -903,7 +847,6 @@ class ImbalanceBot:
         wick5_ratio_str = (
             f"{wick5_ratio:.6f}" if wick5_ratio is not None else "None"
         )
-        pae_norm_str = f"{pae_norm:.6f}" if pae_norm is not None else "None"
         atr_5m = self.atr_values.get(sym, 0)
         pae_norm_5m = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         pae_norm_5m_str = (
@@ -936,7 +879,6 @@ class ImbalanceBot:
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] FD1m: {fd_str} "
             f"Closes: {closes_str} "
-            f"PAE_N: {pae_norm_str} "
             f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"PAE5: {pae5_str} (N={EMA_TREND_COUNT_5M}) "
             f"PAE_N5: {pae_norm_5m_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
@@ -1189,7 +1131,6 @@ class ImbalanceBot:
         # Reiniciar contadores cada vez que se filtran símbolos
         self.contadores = {
             "diff": 0,
-            "pae1": 0,
             "strong": 0,
             "volume": 0,
             "cross": 0,
@@ -1767,12 +1708,10 @@ class ImbalanceBot:
                         body = close_price - open_val
                         body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
                         body_limit_max = float(BODY_LIMIT_ATR_FACTOR_MAX) * atr
-                        # Precompute threshold limit early so the bot has it
+                        # Store thresholds early so the bot has them
                         # available from the first candle.
-                        pae_lim = PAE_MIN_FACTOR * atr
                         self._last_debug.setdefault(sym, {}).update(
                             {
-                                "pae_lim": pae_lim,
                                 "body": body,
                                 "body_limit": body_limit,
                                 "body_limit_max": body_limit_max,
@@ -1787,21 +1726,8 @@ class ImbalanceBot:
                             f"OppWick: {opp_wick_ratio:.6f} LimOpp: {float(OPP_WICK_MAX_RATIO):.6f}",
                         )
 
-                        fd_long = fd_short = False
+                        passed_pae1 = True
                         if cross_long or cross_short:
-                            fd_long, fd_short = self._should_trigger_first_deriv(
-                                fd_hist, atr
-                            )
-                            pae_norm = fd_hist[-1] / atr if atr else 0
-                            self._last_debug.setdefault(sym, {}).update(
-                                {"pae_norm": pae_norm}
-                            )
-                            passed_pae1 = (cross_long and fd_long) or (
-                                cross_short and fd_short
-                            )
-                            if passed_pae1:
-                                self.contadores["pae1"] += 1
-
                             last_wicks = self.last_wick_5m.get(sym, {})
                             upper = last_wicks.get("long", Decimal("0"))
                             lower = last_wicks.get("short", Decimal("0"))
@@ -1979,7 +1905,6 @@ class ImbalanceBot:
                                                 wick5_ratio=wick5_ratio,
                                                 wick5_limit=WICK_5M_MAX_RATIO,
                                                 atr1m=atr,
-                                                pae_norm=pae_norm,
                                                 pae_norm_5m=pae_norm_5m,
                                             )
                                         )
@@ -2019,7 +1944,6 @@ class ImbalanceBot:
                                                 wick5_ratio=wick5_ratio,
                                                 wick5_limit=WICK_5M_MAX_RATIO,
                                                 atr1m=atr,
-                                                pae_norm=pae_norm,
                                                 pae_norm_5m=pae_norm_5m,
                                             )
                                         )
