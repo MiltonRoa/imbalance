@@ -93,7 +93,7 @@ class GatedConditionTests(unittest.TestCase):
     def test_counters_skip_without_cross(self):
         bot, sym = self._setup_bot()
         bot.ema9[sym] = 1.21
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.3', 'c': '1.4', 'h': '1.5', 'l': '1.3', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
         mock_fd = unittest.mock.Mock(side_effect=lambda hist, atr: (True, False))

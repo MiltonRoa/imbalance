@@ -609,9 +609,6 @@ class ImbalanceBot:
         # Historial de primera derivada de EMA9 en 5m
         self.ema9_5m_d1_hist = {}
 
-        # Estado previo de la relación EMA9-EMA26
-        self.prev_cross_dir = {}
-
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m = {}
         self.prev_close_5m = {}
@@ -963,25 +960,10 @@ class ImbalanceBot:
         return fd_hist[-1] / atr_5m
 
     @staticmethod
-    def _detect_cross(prev_dir, prev_ema9, prev_ema26, ema9_tmp, ema26_tmp):
-        if prev_dir is None or prev_dir == "equal":
-            if prev_ema9 > prev_ema26:
-                prev_dir = "above"
-            elif prev_ema9 < prev_ema26:
-                prev_dir = "below"
-            else:
-                prev_dir = "equal"
-
-        if ema9_tmp > ema26_tmp:
-            curr_dir = "above"
-        elif ema9_tmp < ema26_tmp:
-            curr_dir = "below"
-        else:
-            curr_dir = "equal"
-
-        cross_long = prev_dir in {"below", "equal"} and curr_dir == "above"
-        cross_short = prev_dir in {"above", "equal"} and curr_dir == "below"
-        return curr_dir, cross_long, cross_short
+    def _detect_cross(low, high, close, ema9, ema26):
+        cross_long = low < ema9 and close > ema9 and ema9 > ema26
+        cross_short = high > ema9 and close < ema9 and ema9 < ema26
+        return cross_long, cross_short
 
     async def _monitor_trade(self, sym):
         """Monitorea la posición y cancela las órdenes de cierre cuando se cierra."""
@@ -1698,20 +1680,10 @@ class ImbalanceBot:
                         self.last_candle_low[sym] = low_val
 
                         cross_long = cross_short = False
-                        if (
-                            prev_ema9 is not None
-                            and prev_ema26 is not None
-                            and ema9_tmp is not None
-                            and ema26_tmp is not None
-                        ):
-                            curr_dir, cross_long, cross_short = self._detect_cross(
-                                self.prev_cross_dir.get(sym),
-                                prev_ema9,
-                                prev_ema26,
-                                ema9_tmp,
-                                ema26_tmp,
+                        if ema9_tmp is not None and ema26_tmp is not None:
+                            cross_long, cross_short = self._detect_cross(
+                                low_val, high_val, close_price, ema9_tmp, ema26_tmp
                             )
-                            self.prev_cross_dir[sym] = curr_dir
                             if cross_long or cross_short:
                                 self.contadores["cross"] += 1
 
@@ -1780,6 +1752,8 @@ class ImbalanceBot:
                             high_val,
                             ", low:",
                             low_val,
+                            ", ema9:",
+                            f"{ema9_tmp:.6f}",
                             ", ratio:",
                             f"{body_ratio:.6f}",
                             ", lim:",
