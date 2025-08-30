@@ -32,7 +32,6 @@ from imbalance import (
     TP2_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR_MAX,
-    PAE_MIN_FACTOR,
     BODY_RATIO_MIN,
     WICK_5M_MAX_RATIO,
     MIN_VOLUME_HISTORY,
@@ -96,10 +95,6 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.3', 'c': '1.4', 'h': '1.5', 'l': '1.3', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        mock_fd = unittest.mock.Mock(side_effect=lambda hist, atr: (True, False))
-        patches.enter_context(
-            unittest.mock.patch.object(bot, '_should_trigger_first_deriv', mock_fd)
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -111,11 +106,9 @@ class GatedConditionTests(unittest.TestCase):
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
-        mock_fd.assert_not_called()
         mock_place.assert_not_called()
         c = bot.contadores
         self.assertEqual(c['cross'], 0)
-        self.assertEqual(c['pae1'], 0)
         self.assertEqual(c['diff'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
@@ -127,11 +120,6 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -145,7 +133,6 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         c = bot.contadores
         self.assertEqual(c['cross'], 1)
-        self.assertEqual(c['pae1'], 1)
         self.assertEqual(c['diff'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
@@ -171,7 +158,6 @@ class GatedConditionTests(unittest.TestCase):
             float(BODY_LIMIT_ATR_FACTOR_MAX) * bot.atr_values_1m[sym]
         )
         expected_atr1m = bot.atr_values_1m[sym]
-        expected_pae_norm = bot.first_deriv_history[sym][-1] / bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
@@ -198,7 +184,6 @@ class GatedConditionTests(unittest.TestCase):
              wick5_ratio=expected_wick5_ratio,
              wick5_limit=WICK_5M_MAX_RATIO,
             atr1m=expected_atr1m,
-            pae_norm=expected_pae_norm,
             pae_norm_5m=expected_pae_norm_5m,
         )
 
@@ -213,11 +198,6 @@ class GatedConditionTests(unittest.TestCase):
         )
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -244,11 +224,6 @@ class GatedConditionTests(unittest.TestCase):
         )
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -265,37 +240,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertTrue(bot._last_debug[sym]['volume_filter_applied'])
         mock_place.assert_not_called()
 
-    def test_counters_increment_with_cross_no_pae1(self):
-        bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (False, False)
-            )
-        )
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot,
-                '_debug_state',
-                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-            )
-        )
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        self._run_reader(bot, ws, patches)
-        c = bot.contadores
-        self.assertEqual(c['cross'], 1)
-        self.assertEqual(c['pae1'], 0)
-        self.assertEqual(c['diff'], 1)
-        self.assertEqual(c['strong'], 1)
-        self.assertEqual(c['volume'], 1)
-        self.assertEqual(c['trend5'], 1)
-        self.assertEqual(c['wick5'], 1)
-        mock_place.assert_not_called()
-
     def test_long_rejected_on_downtrend(self):
         bot, sym = self._setup_bot()
         bot.ema9_5m_hist[sym] = deque([1.5, 1.0], maxlen=2)
@@ -305,11 +249,6 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -333,11 +272,6 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -370,7 +304,6 @@ class GatedConditionTests(unittest.TestCase):
             float(BODY_LIMIT_ATR_FACTOR_MAX) * bot.atr_values_1m[sym]
         )
         expected_atr1m = bot.atr_values_1m[sym]
-        expected_pae_norm = bot.first_deriv_history[sym][-1] / bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
@@ -397,7 +330,6 @@ class GatedConditionTests(unittest.TestCase):
             wick5_ratio=expected_wick5_ratio,
             wick5_limit=WICK_5M_MAX_RATIO,
             atr1m=expected_atr1m,
-            pae_norm=expected_pae_norm,
             pae_norm_5m=expected_pae_norm_5m,
         )
 
@@ -406,11 +338,6 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.27', 'c': '1.3', 'h': '1.3', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -431,11 +358,6 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.5', 'c': '1.3', 'h': '1.5', 'l': '0.4', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -457,11 +379,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertLess(body_ratio, BODY_RATIO_MIN)
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -482,11 +399,6 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -509,11 +421,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertGreaterEqual(body_ratio, BODY_RATIO_MIN)
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -533,11 +440,6 @@ class GatedConditionTests(unittest.TestCase):
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.6', 'h': '2.0', 'l': '0.9', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -571,11 +473,6 @@ class GatedConditionTests(unittest.TestCase):
                           'data': {'k': {'o': '1.0', 'c': '2.0', 'h': '0.0', 'l': '10.0', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot, '_should_trigger_first_deriv', lambda hist, atr: (True, False)
-            )
-        )
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(
             unittest.mock.patch.object(
@@ -598,9 +495,6 @@ class GatedConditionTests(unittest.TestCase):
                           'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.9', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
-        patches.enter_context(unittest.mock.patch.object(
-            bot, '_should_trigger_first_deriv', lambda hist, atr: (False, False)
-        ))
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(
             bot,
