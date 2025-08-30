@@ -47,8 +47,8 @@ TOP_VOLATILITY = 25  # Número de pares a seleccionar por volatilidad
 # Número de velas iniciales para precargar datos
 INIT_CANDLES = 30
 
-# Factor para la distancia máxima entre EMA9 y EMA26 en 5 minutos
-# antes de permitir una entrada (Diff5 <= ATR5 × DIFF_FACTOR)
+# Factor para la distancia mínima entre EMA9 y EMA26 en 5 minutos
+# antes de permitir una entrada (Diff5 >= ATR5 × DIFF_FACTOR)
 DIFF_FACTOR = Decimal("0.6")
 
 # Periodo de la EMA utilizada para el PAE de 1 minuto
@@ -1759,7 +1759,7 @@ class ImbalanceBot:
                                 and ema9_5 is not None
                                 and ema26_5 is not None
                             ):
-                                passed_diff = diff5 <= atr_factor
+                                passed_diff = diff5 >= atr_factor
 
                                 if cross_long:
                                     opp_ok, opp_wick_ratio = opp_wick_ok(
