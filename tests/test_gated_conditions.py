@@ -66,7 +66,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema9[sym] = 1.19
         bot.ema26[sym] = 5.0
         bot.ema9_5m[sym] = 1.2
-        bot.ema26_5m[sym] = 1.0
+        bot.ema26_5m[sym] = 0.8
         bot.ema9_5m_hist[sym] = deque([1.0, 1.2], maxlen=2)
         bot.ema9_5m_d1_hist[sym] = deque(
             [0.2, 0.2], maxlen=EMA_TREND_COUNT_5M
