@@ -38,11 +38,11 @@ The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ t
 exceed a configurable minimum. This threshold is controlled by
 `DIFF_FACTOR` (default `0.6`).
 
-Two additional filters normalise the Price Action Expectancy (PAE) against
-the 1‑minute ATR. `PAE_MIN_FACTOR` defines the minimum absolute PAE
-required, while `PAE_DELTA_FACTOR` sets the minimum change between
-consecutive PAE values. Tuning these constants allows you to calibrate the
-strategy's sensitivity.
+The previous 1‑minute PAE filters have been removed. The strategy now relies
+solely on the 5‑minute PAE slope and its trend counter. A trade signal remains
+valid only when the 5‑minute PAE slope stays above `SLOPE_THRESHOLD` for
+`EMA_TREND_COUNT_5M` consecutive periods (or below for shorts), ensuring that
+only sustained momentum passes the filter.
 
 Al abrir una operación se programa un `STOP_MARKET` por debajo (o por
 encima) del mínimo o máximo de la vela de entrada ajustado con un 5 % del
