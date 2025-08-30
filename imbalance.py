@@ -903,8 +903,8 @@ class ImbalanceBot:
 
     @staticmethod
     def _detect_cross(low, high, close, ema9, ema26):
-        cross_long = low < ema9 and close > ema9 and ema9 > ema26
-        cross_short = high > ema9 and close < ema9 and ema9 < ema26
+        cross_long = low < ema9 and close > ema9
+        cross_short = high > ema9 and close < ema9
         return cross_long, cross_short
 
     async def _monitor_trade(self, sym):
