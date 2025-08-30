@@ -761,16 +761,6 @@ class ImbalanceBot:
         close_ema_diff = last.get("close_ema_diff")
         close_ema_limit = last.get("close_ema_limit")
 
-        fd_hist = self.first_deriv_history.get(sym)
-        if fd_hist:
-            fd_str = ", ".join(
-                f"{v:.6f}" for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
-            )
-        else:
-            fd_str = "None"
-        closes = self.closes_history.get(sym, [])
-        # Mostrar los últimos 3 cierres (incluyendo el actual)
-        closes_str = ", ".join(f"{c:.6f}" for c in list(closes)[-3:])
         ema9_5 = self.ema9_5m.get(sym)
         ema26_5 = self.ema26_5m.get(sym)
         diff5 = (
@@ -782,11 +772,6 @@ class ImbalanceBot:
         atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
 
         pae_hist_5m = self.ema9_5m_d1_hist.get(sym)
-        if pae_hist_5m:
-            pae5_vals = list(pae_hist_5m)[-EMA_TREND_COUNT_5M:]
-            pae5_str = ", ".join(f"{v:.6f}" for v in pae5_vals)
-        else:
-            pae5_str = "None"
 
         vol_hist = self.volume_history.get(sym, [])
         avg_vol = sum(vol_hist) / len(vol_hist) if vol_hist else 0
@@ -860,46 +845,16 @@ class ImbalanceBot:
             f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
         )
 
-        lows1m = list(self.low_history.get(sym, []))[-5:]
-        highs1m = list(self.high_history.get(sym, []))[-5:]
-        lows5m = list(self.low_history_5m.get(sym, []))[-3:]
-        highs5m = list(self.high_history_5m.get(sym, []))[-3:]
-
-        low1m_min = min(lows1m) if lows1m else None
-        low1m_max = max(lows1m) if lows1m else None
-        high1m_min = min(highs1m) if highs1m else None
-        high1m_max = max(highs1m) if highs1m else None
-        low5m_min = min(lows5m) if lows5m else None
-        low5m_max = max(lows5m) if lows5m else None
-        high5m_min = min(highs5m) if highs5m else None
-        high5m_max = max(highs5m) if highs5m else None
-
-        low1m_min_str = f"{low1m_min:.6f}" if low1m_min is not None else "None"
-        low1m_max_str = f"{low1m_max:.6f}" if low1m_max is not None else "None"
-        high1m_min_str = f"{high1m_min:.6f}" if high1m_min is not None else "None"
-        high1m_max_str = f"{high1m_max:.6f}" if high1m_max is not None else "None"
-        low5m_min_str = f"{low5m_min:.6f}" if low5m_min is not None else "None"
-        low5m_max_str = f"{low5m_max:.6f}" if low5m_max is not None else "None"
-        high5m_min_str = f"{high5m_min:.6f}" if high5m_min is not None else "None"
-        high5m_max_str = f"{high5m_max:.6f}" if high5m_max is not None else "None"
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            f"[DEBUG_reader] FD1m: {fd_str} "
-            f"Closes: {closes_str} "
-            f"Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
-            f"PAE5: {pae5_str} (N={EMA_TREND_COUNT_5M}) "
+            f"[DEBUG_reader] Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
             f"PAE_N5: {pae_norm_5m_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"Wick1m: {wick1_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
             f"Wick5m: {wick5_ratio_str}/{float(WICK_5M_MAX_RATIO):.6f} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
-            f"Close: {close_price if close_price is not None else 'None'} "
-            f"Vol: {vol_str} T_Vol: {vol_lim_str} "
-            f"L1mMin: {low1m_min_str} L1mMax: {low1m_max_str} "
-            f"H1mMin: {high1m_min_str} H1mMax: {high1m_max_str} "
-            f"L5mMin: {low5m_min_str} L5mMax: {low5m_max_str} "
-            f"H5mMin: {high5m_min_str} H5mMax: {high5m_max_str}",
+            f"Vol: {vol_str} T_Vol: {vol_lim_str}",
         )
 
     @staticmethod
