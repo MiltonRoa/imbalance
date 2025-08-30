@@ -27,9 +27,6 @@ from imbalance import (
     FIRST_DERIV_COUNT_1M,
     ATR_PERIOD,
     EMA_TREND_COUNT_5M,
-    SL_ATR_FACTOR,
-    TP_ATR_FACTOR,
-    TP2_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR_MAX,
     BODY_RATIO_MIN,
@@ -141,10 +138,17 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['trend5'], 1)
         self.assertEqual(c['wick5'], 1)
         self.assertEqual(c['close_ema'], 1)
-        expected_sl = 1.5 - bot.atr_values[sym] * float(SL_ATR_FACTOR)
-        expected_tp1 = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
-        expected_tp2 = 1.5 + bot.atr_values[sym] * float(TP2_ATR_FACTOR)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
+        atr = bot.atr_values[sym]
+        expected_trend_strength = expected_diff5 / atr if atr else 0.0
+        if expected_trend_strength >= 0.8:
+            expected_sl = 1.5 - atr * 1.0
+            expected_tp1 = 1.5 + atr * 1.2
+            expected_tp2 = 1.5 + atr * 1.8
+        else:
+            expected_sl = 1.5 - atr * 0.9
+            expected_tp1 = 1.5 + atr * 0.9
+            expected_tp2 = None
         expected_pae_norm_5m = ImbalanceBot._calc_ema9_slope_5m(
             bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
         )
@@ -172,6 +176,7 @@ class GatedConditionTests(unittest.TestCase):
             expected_sl,
             expected_tp1,
             expected_tp2,
+            trend_strength=expected_trend_strength,
             diff5=expected_diff5,
             volume=expected_volume,
             avg_volume=expected_avg_vol,
@@ -312,10 +317,17 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['trend5'], 1)
-        expected_sl = 1.5 - bot.atr_values[sym] * float(SL_ATR_FACTOR)
-        expected_tp1 = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
-        expected_tp2 = 1.5 + bot.atr_values[sym] * float(TP2_ATR_FACTOR)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
+        atr = bot.atr_values[sym]
+        expected_trend_strength = expected_diff5 / atr if atr else 0.0
+        if expected_trend_strength >= 0.8:
+            expected_sl = 1.5 - atr * 1.0
+            expected_tp1 = 1.5 + atr * 1.2
+            expected_tp2 = 1.5 + atr * 1.8
+        else:
+            expected_sl = 1.5 - atr * 0.9
+            expected_tp1 = 1.5 + atr * 0.9
+            expected_tp2 = None
         expected_pae_norm_5m = ImbalanceBot._calc_ema9_slope_5m(
             bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
         )
@@ -343,6 +355,7 @@ class GatedConditionTests(unittest.TestCase):
             expected_sl,
             expected_tp1,
             expected_tp2,
+            trend_strength=expected_trend_strength,
             diff5=expected_diff5,
             volume=expected_volume,
             avg_volume=expected_avg_vol,

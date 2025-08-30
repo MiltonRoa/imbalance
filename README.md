@@ -39,13 +39,22 @@ exceed a configurable minimum. This threshold is controlled by
 `DIFF_FACTOR` (default `0.6`).
 
 
-Al abrir una operación se programa un `STOP_MARKET` por debajo (o por
-encima) del mínimo o máximo de la vela de entrada ajustado con un 5 % del
-ATR. El riesgo se define como la distancia entre el precio de entrada y el
-SL, y el `TAKE_PROFIT_MARKET` se coloca automáticamente usando una relación
-riesgo/recompensa fija (por defecto `1.5`). No se utilizan trailing stops;
-el SL y el TP se fijan al entrar. Cuando la posición se cierra por
-cualquier motivo se cancelan las órdenes restantes para liberar margen.
+Al abrir una operación se calculan el `STOP_MARKET` y los objetivos de
+beneficio en función de la fortaleza de la tendencia:
+
+```
+trend_strength = abs(EMA9_5m - EMA26_5m) / ATR14_5m
+```
+
+- Si `trend_strength ≥ 0.8` (mercado fuerte) se fija `SL = 1.0 × ATR5m` y se
+  programan dos `TAKE_PROFIT_MARKET`: `TP1 = 1.2 × ATR5m` y `TP2 = 1.8 × ATR5m`
+  repartiendo la posición en partes iguales.
+- Si `trend_strength < 0.8` (mercado débil/rango) se utiliza `SL = 0.9 × ATR5m`
+  con un único `TP = 0.9 × ATR5m` para el 100% de la posición.
+
+No se utilizan trailing stops; el SL y los TP se fijan al entrar. Cuando la
+posición se cierra por cualquier motivo se cancelan las órdenes restantes
+para liberar margen.
 
 ## Debug Dashboard
 
