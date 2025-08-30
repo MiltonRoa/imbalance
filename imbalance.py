@@ -798,10 +798,20 @@ class ImbalanceBot:
             if ema9_5 is not None and ema26_5 is not None
             else None
         )
+        atr_5m = self.atr_values.get(sym, 0)
+        trend_strength = (
+            diff5 / atr_5m if diff5 is not None and atr_5m > 0 else None
+        )
+        trend_strength_str = (
+            f"{trend_strength:.6f}" if trend_strength is not None else "None"
+        )
         diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
-        atr_factor = self.atr_values.get(sym, 0) * float(DIFF_FACTOR)
+        atr_factor = atr_5m * float(DIFF_FACTOR)
 
         pae_hist_5m = self.ema9_5m_d1_hist.get(sym)
+
+        last = {**last, "trend_strength": trend_strength}
+        self._last_debug[sym] = last
 
         vol_hist = self.volume_history.get(sym, [])
         avg_vol = sum(vol_hist) / len(vol_hist) if vol_hist else 0
@@ -869,7 +879,6 @@ class ImbalanceBot:
         close_ema_limit_str = (
             f"{close_ema_limit:.6f}" if close_ema_limit is not None else "None"
         )
-        atr_5m = self.atr_values.get(sym, 0)
         pae_norm_5m = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         pae_norm_5m_str = (
             f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
@@ -878,7 +887,8 @@ class ImbalanceBot:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
-            f"PAE_N5: {pae_norm_5m_str} LimSlope: {SLOPE_THRESHOLD:.6f} "
+            f"PAE_N5: {pae_norm_5m_str} Trend: {trend_strength_str} "
+            f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"Wick1m: {wick1_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
