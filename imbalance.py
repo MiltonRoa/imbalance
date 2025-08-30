@@ -88,6 +88,9 @@ BODY_RATIO_MIN = Decimal("0.40")
 OPP_WICK_MAX_RATIO = Decimal("0.35")
 WICK_5M_MAX_RATIO = Decimal("0.30")
 
+# Máxima distancia permitida entre el cierre y la EMA9 en 1 minuto
+CLOSE_EMA_ATR_FACTOR = Decimal("0.5")
+
 # Multiplicadores de ATR para calcular SL y TP
 SL_ATR_FACTOR = Decimal("1")
 TP_ATR_FACTOR = Decimal("2")
@@ -180,6 +183,8 @@ async def place_futures_order_async(
     wick5_ratio=None,
     wick5_limit=None,
     atr1m=None,
+    close_ema_diff=None,
+    close_ema_limit=None,
     pae_norm_5m=None,
 ):
     """
@@ -235,6 +240,12 @@ async def place_futures_order_async(
                 f"{wick5_limit:.6f}" if wick5_limit is not None else "None"
             )
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
+            close_ema_diff_str = (
+                f"{close_ema_diff:.6f}" if close_ema_diff is not None else "None"
+            )
+            close_ema_limit_str = (
+                f"{close_ema_limit:.6f}" if close_ema_limit is not None else "None"
+            )
             pae_norm_5m_str = (
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
             )
@@ -257,6 +268,7 @@ async def place_futures_order_async(
                                 f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
                                 f"Wick5m: {wick5_ratio_str}/{wick5_limit_str} | "
+                                f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 f"ATR1m: {atr1m_str}"
                             ),
                         },
@@ -760,6 +772,9 @@ class ImbalanceBot:
         if wick5_ratio is None and side is not None:
             wick5_ratio = self.last_wick_5m.get(sym, {}).get(side)
 
+        close_ema_diff = last.get("close_ema_diff")
+        close_ema_limit = last.get("close_ema_limit")
+
         fd_hist = self.first_deriv_history.get(sym)
         if fd_hist:
             fd_str = ", ".join(
@@ -847,6 +862,12 @@ class ImbalanceBot:
         wick5_ratio_str = (
             f"{wick5_ratio:.6f}" if wick5_ratio is not None else "None"
         )
+        close_ema_diff_str = (
+            f"{close_ema_diff:.6f}" if close_ema_diff is not None else "None"
+        )
+        close_ema_limit_str = (
+            f"{close_ema_limit:.6f}" if close_ema_limit is not None else "None"
+        )
         atr_5m = self.atr_values.get(sym, 0)
         pae_norm_5m = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         pae_norm_5m_str = (
@@ -886,6 +907,7 @@ class ImbalanceBot:
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"Wick1m: {wick1_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
             f"Wick5m: {wick5_ratio_str}/{float(WICK_5M_MAX_RATIO):.6f} "
+            f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
             f"Close: {close_price if close_price is not None else 'None'} "
             f"Vol: {vol_str} T_Vol: {vol_lim_str} "
             f"L1mMin: {low1m_min_str} L1mMax: {low1m_max_str} "
@@ -1668,6 +1690,13 @@ class ImbalanceBot:
                         self.prev_close_1m[sym] = close_price
 
                         atr = self.atr_values_1m.get(sym, 0)
+                        close_ema_diff = abs(close_price - ema9_tmp)
+                        close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * atr
+                        print(
+                            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                            f"[DEBUG_close_ema] {sym} Diff: {close_ema_diff:.6f} Lim: {close_ema_limit:.6f}",
+                        )
+                        passed_close_ema = close_ema_diff <= close_ema_limit
                         open_val = float(k.get("o", 0))
                         rng = abs(high_val - low_val)
                         body_ratio = (
@@ -1717,6 +1746,8 @@ class ImbalanceBot:
                                 "body_limit_max": body_limit_max,
                                 "body_ratio": body_ratio,
                                 "opp_wick_ratio": opp_wick_ratio,
+                                "close_ema_diff": close_ema_diff,
+                                "close_ema_limit": close_ema_limit,
                             }
                         )
                         print(
@@ -1857,6 +1888,9 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – trend5 ok? {passed_trend} (total trend5: {self.contadores['trend5']})",
                                 )
+                                print(
+                                    f"{sym} – closeEMA ok? {passed_close_ema}"
+                                )
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
 
@@ -1869,6 +1903,7 @@ class ImbalanceBot:
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_trend
                                     and passed_wick5
+                                    and passed_close_ema
                                 ):
                                     if (
                                         cross_long
@@ -1905,6 +1940,8 @@ class ImbalanceBot:
                                                 wick5_ratio=wick5_ratio,
                                                 wick5_limit=WICK_5M_MAX_RATIO,
                                                 atr1m=atr,
+                                                close_ema_diff=close_ema_diff,
+                                                close_ema_limit=close_ema_limit,
                                                 pae_norm_5m=pae_norm_5m,
                                             )
                                         )
@@ -1944,6 +1981,8 @@ class ImbalanceBot:
                                                 wick5_ratio=wick5_ratio,
                                                 wick5_limit=WICK_5M_MAX_RATIO,
                                                 atr1m=atr,
+                                                close_ema_diff=close_ema_diff,
+                                                close_ema_limit=close_ema_limit,
                                                 pae_norm_5m=pae_norm_5m,
                                             )
                                         )
