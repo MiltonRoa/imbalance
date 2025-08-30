@@ -223,6 +223,14 @@ async def place_futures_order_async(
             avg_vol_str = (
                 f"{avg_volume:.6f}" if avg_volume is not None else "None"
             )
+            vol_limit = (
+                avg_volume * float(VOLUME_FACTOR)
+                if avg_volume is not None
+                else None
+            )
+            vol_lim_str = (
+                f"{vol_limit:.6f}" if vol_limit is not None else "None"
+            )
             body_str = f"{body:.6f}" if body is not None else "None"
             body_lim_str = (
                 f"{body_limit:.6f}" if body_limit is not None else "None"
@@ -272,7 +280,7 @@ async def place_futures_order_async(
                                     else f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
                                 + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
-                                + f"Vol: {vol_str}/{avg_vol_str} | "
+                                + f"Vol: {vol_str}/{vol_lim_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
