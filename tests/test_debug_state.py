@@ -35,6 +35,29 @@ class DebugStateTests(unittest.TestCase):
             printed,
         )
 
+    def test_trend_strength_calculated_and_logged(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+
+        bot.ema9_5m[sym] = 5.0
+        bot.ema26_5m[sym] = 4.0
+        bot.atr_values[sym] = 0.5
+
+        expected_trend_strength = abs(5.0 - 4.0) / 0.5
+
+        with patch('builtins.print') as mock_print:
+            bot._debug_state(sym)
+
+        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
+        self.assertIn(
+            f"Trend: {expected_trend_strength:.6f}",
+            printed,
+        )
+        self.assertEqual(
+            bot._last_debug[sym]['trend_strength'],
+            expected_trend_strength,
+        )
+
     def test_body_ratio_positive_with_reversed_high_low(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
