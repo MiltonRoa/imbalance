@@ -145,12 +145,9 @@ class GatedConditionTests(unittest.TestCase):
         expected_tp1 = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
         expected_tp2 = 1.5 + bot.atr_values[sym] * float(TP2_ATR_FACTOR)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
-        expected_fd = list(bot.first_deriv_history[sym])[-FIRST_DERIV_COUNT_1M:]
-        expected_slope = ImbalanceBot._calc_ema9_slope_5m(
+        expected_pae_norm_5m = ImbalanceBot._calc_ema9_slope_5m(
             bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
         )
-        expected_fd_5m = list(bot.ema9_5m_d1_hist[sym])
-        expected_pae_norm_5m = expected_slope
         expected_avg_vol = (
             sum(bot.volume_history[sym]) - bot.last_volume[sym]
         ) / (len(bot.volume_history[sym]) - 1)
@@ -176,9 +173,6 @@ class GatedConditionTests(unittest.TestCase):
             expected_tp1,
             expected_tp2,
             diff5=expected_diff5,
-            fd_vals=expected_fd,
-            fd_vals_5m=expected_fd_5m,
-            slope=expected_slope,
             volume=expected_volume,
             avg_volume=expected_avg_vol,
             body=expected_body,
@@ -322,12 +316,9 @@ class GatedConditionTests(unittest.TestCase):
         expected_tp1 = 1.5 + bot.atr_values[sym] * float(TP_ATR_FACTOR)
         expected_tp2 = 1.5 + bot.atr_values[sym] * float(TP2_ATR_FACTOR)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
-        expected_fd = list(bot.first_deriv_history[sym])[-FIRST_DERIV_COUNT_1M:]
-        expected_slope = ImbalanceBot._calc_ema9_slope_5m(
+        expected_pae_norm_5m = ImbalanceBot._calc_ema9_slope_5m(
             bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
         )
-        expected_fd_5m = list(bot.ema9_5m_d1_hist[sym])
-        expected_pae_norm_5m = expected_slope
         expected_avg_vol = (
             sum(bot.volume_history[sym]) - bot.last_volume[sym]
         ) / (len(bot.volume_history[sym]) - 1)
@@ -353,9 +344,6 @@ class GatedConditionTests(unittest.TestCase):
             expected_tp1,
             expected_tp2,
             diff5=expected_diff5,
-            fd_vals=expected_fd,
-            fd_vals_5m=expected_fd_5m,
-            slope=expected_slope,
             volume=expected_volume,
             avg_volume=expected_avg_vol,
             body=expected_body,
