@@ -35,6 +35,7 @@ from imbalance import (
     BODY_RATIO_MIN,
     WICK_5M_MAX_RATIO,
     MIN_VOLUME_HISTORY,
+    CLOSE_EMA_ATR_FACTOR,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -161,6 +162,8 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
+        expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
+        expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -181,9 +184,11 @@ class GatedConditionTests(unittest.TestCase):
             body_limit_max=expected_body_limit_max,
             body_ratio=expected_body_ratio,
             opp_wick_ratio=expected_opp_wick_ratio,
-             wick5_ratio=expected_wick5_ratio,
-             wick5_limit=WICK_5M_MAX_RATIO,
+            wick5_ratio=expected_wick5_ratio,
+            wick5_limit=WICK_5M_MAX_RATIO,
             atr1m=expected_atr1m,
+            close_ema_diff=expected_close_ema_diff,
+            close_ema_limit=expected_close_ema_limit,
             pae_norm_5m=expected_pae_norm_5m,
         )
 
@@ -239,6 +244,32 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['volume'], 0)
         self.assertTrue(bot._last_debug[sym]['volume_filter_applied'])
         mock_place.assert_not_called()
+
+    def test_close_far_from_ema_blocks_entry(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {'k': {'o': '1.0', 'c': '2.5', 'h': '2.6', 'l': '0.5', 'v': '1.2', 'x': True}},
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        mock_place.assert_not_called()
+        diff = bot._last_debug[sym]['close_ema_diff']
+        limit = bot._last_debug[sym]['close_ema_limit']
+        self.assertGreater(diff, limit)
 
     def test_long_rejected_on_downtrend(self):
         bot, sym = self._setup_bot()
@@ -307,6 +338,8 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
+        expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
+        expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -330,6 +363,8 @@ class GatedConditionTests(unittest.TestCase):
             wick5_ratio=expected_wick5_ratio,
             wick5_limit=WICK_5M_MAX_RATIO,
             atr1m=expected_atr1m,
+            close_ema_diff=expected_close_ema_diff,
+            close_ema_limit=expected_close_ema_limit,
             pae_norm_5m=expected_pae_norm_5m,
         )
 
