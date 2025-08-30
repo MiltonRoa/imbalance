@@ -91,10 +91,9 @@ WICK_5M_MAX_RATIO = Decimal("0.30")
 # Máxima distancia permitida entre el cierre y la EMA9 en 1 minuto
 CLOSE_EMA_ATR_FACTOR = Decimal("0.5")
 
-# Multiplicadores de ATR para calcular SL y TP
-SL_ATR_FACTOR = Decimal("1")
-TP_ATR_FACTOR = Decimal("2")
-TP2_ATR_FACTOR = Decimal("3")
+# Umbral de fortaleza de tendencia utilizado para seleccionar el modo de
+# gestión de SL/TP basado en la diferencia de EMAs en 5 minutos.
+TREND_STRENGTH_THRESHOLD = Decimal("0.8")
 
 # Intervalo de chequeo para monitorear las órdenes de cierre
 ORDER_CHECK_INTERVAL = 1  # Segundos
@@ -168,7 +167,8 @@ async def place_futures_order_async(
     entry,
     sl,
     tp1,
-    tp2,
+    tp2=None,
+    trend_strength=None,
     diff5=None,
     volume=None,
     avg_volume=None,
@@ -196,10 +196,18 @@ async def place_futures_order_async(
     """
     now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
 
+    ts_str = (
+        f"{trend_strength:.6f}" if trend_strength is not None else "None"
+    )
+    print(now_str, "– trend_strength:", ts_str)
+
     # 1) Notificar a Telegram (si falla, se ignora)
     try:
         async with aiohttp.ClientSession() as session:
             diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
+            trend_strength_str = (
+                f"{trend_strength:.6f}" if trend_strength is not None else "None"
+            )
             vol_str = f"{volume:.6f}" if volume is not None else "None"
             avg_vol_str = (
                 f"{avg_volume:.6f}" if avg_volume is not None else "None"
@@ -246,15 +254,19 @@ async def place_futures_order_async(
                             "chat_id": TELEGRAM_CHAT_ID,
                             "text": (
                                 f"🔔 {signal.upper()} {sym}\n"
-                                f"Entry: {entry:.6f}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
-                                f"Diff5: {diff5_str} | N_PAE5: {pae_norm_5m_str} | "
-                                f"Vol: {vol_str}/{avg_vol_str} | "
-                                f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
-                                f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
-                                f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
-                                f"Wick5m: {wick5_ratio_str}/{wick5_limit_str} | "
-                                f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
-                                f"ATR1m: {atr1m_str}"
+                                + (
+                                    f"Entry: {entry:.6f}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
+                                    if tp2 is not None
+                                    else f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
+                                )
+                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str} | N_PAE5: {pae_norm_5m_str} | "
+                                + f"Vol: {vol_str}/{avg_vol_str} | "
+                                + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
+                                + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
+                                + f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
+                                + f"Wick5m: {wick5_ratio_str}/{wick5_limit_str} | "
+                                + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
+                                + f"ATR1m: {atr1m_str}"
                             ),
                         },
                     )
@@ -410,25 +422,40 @@ async def place_futures_order_async(
             )
 
     # 11) Calcular cantidades parciales para TP1 y TP2
-    qty_tp1 = math.floor((quantity / 2) / step_size) * step_size
-    qty_tp2 = quantity - qty_tp1
-    qty_tp2 = math.floor(qty_tp2 / step_size) * step_size
+    if tp2 is not None:
+        qty_tp1 = math.floor((quantity / 2) / step_size) * step_size
+        qty_tp2 = quantity - qty_tp1
+        qty_tp2 = math.floor(qty_tp2 / step_size) * step_size
+    else:
+        qty_tp1 = math.floor(quantity / step_size) * step_size
+        qty_tp2 = 0.0
     qty_tp1 = float(f"{qty_tp1:.{precision_qty}f}")
     qty_tp2 = float(f"{qty_tp2:.{precision_qty}f}")
 
     # 12) Formatear SL y TPs al tickSize correspondiente
     sl_price = float(f"{sl:.{precision_price}f}")
     tp1_price = float(f"{tp1:.{precision_price}f}")
-    tp2_price = float(f"{tp2:.{precision_price}f}")
-    print(
-        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-        "– SL formateado:",
-        sl_price,
-        "TP1:",
-        tp1_price,
-        "TP2:",
-        tp2_price,
+    tp2_price = (
+        float(f"{tp2:.{precision_price}f}") if tp2 is not None else None
     )
+    if tp2 is not None:
+        print(
+            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+            "– SL formateado:",
+            sl_price,
+            "TP1:",
+            tp1_price,
+            "TP2:",
+            tp2_price,
+        )
+    else:
+        print(
+            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+            "– SL formateado:",
+            sl_price,
+            "TP:",
+            tp1_price,
+        )
 
     # 13) Enviar orden de mercado (MARKET)
     side_order = Client.SIDE_BUY if signal == "long" else Client.SIDE_SELL
@@ -500,27 +527,30 @@ async def place_futures_order_async(
             quantity=f"{qty_tp1:.{precision_qty}f}",
             reduceOnly=True,
         )
-        tp_order2 = await client.futures_create_order(
-            symbol=sym,
-            side=opposite,
-            type="TAKE_PROFIT_MARKET",
-            stopPrice=f"{tp2_price}",
-            quantity=f"{qty_tp2:.{precision_qty}f}",
-            reduceOnly=True,
-        )
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"– TP1 programado a {tp1_price} qty={qty_tp1}"
         )
-        print(
-            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            f"– TP2 programado a {tp2_price} qty={qty_tp2}"
-        )
+        tp_ids = [tp_order1["orderId"]]
+        if tp2 is not None:
+            tp_order2 = await client.futures_create_order(
+                symbol=sym,
+                side=opposite,
+                type="TAKE_PROFIT_MARKET",
+                stopPrice=f"{tp2_price}",
+                quantity=f"{qty_tp2:.{precision_qty}f}",
+                reduceOnly=True,
+            )
+            print(
+                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                f"– TP2 programado a {tp2_price} qty={qty_tp2}"
+            )
+            tp_ids.append(tp_order2["orderId"])
         if hasattr(bot, "active_trades"):
             trade_info = {
                 "close_side": opposite,
                 "stop_order_id": sl_order["orderId"],
-                "tp_order_ids": [tp_order1["orderId"], tp_order2["orderId"]],
+                "tp_order_ids": tp_ids,
             }
             bot.active_trades[sym] = trade_info
     except BinanceAPIException as e:
@@ -1855,9 +1885,20 @@ class ImbalanceBot:
                                         and self.puede_entrar(sym, close_time)
                                     ):
                                         atr_5m = self.atr_values.get(sym, 0)
-                                        sl = close_price - atr_5m * float(SL_ATR_FACTOR)
-                                        tp1 = close_price + atr_5m * float(TP_ATR_FACTOR)
-                                        tp2 = close_price + atr_5m * float(TP2_ATR_FACTOR)
+                                        trend_strength = (
+                                            diff5 / atr_5m if atr_5m else 0.0
+                                        )
+                                        print(
+                                            f"{sym} – trend_strength: {trend_strength:.6f}"
+                                        )
+                                        if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
+                                            sl = close_price - atr_5m * 1.0
+                                            tp1 = close_price + atr_5m * 1.2
+                                            tp2 = close_price + atr_5m * 1.8
+                                        else:
+                                            sl = close_price - atr_5m * 0.9
+                                            tp1 = close_price + atr_5m * 0.9
+                                            tp2 = None
                                         task = asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
@@ -1868,6 +1909,7 @@ class ImbalanceBot:
                                                 sl,
                                                 tp1,
                                                 tp2,
+                                                trend_strength=trend_strength,
                                                 diff5=diff5,
                                                 volume=volume,
                                                 avg_volume=avg_vol_prev,
@@ -1891,9 +1933,20 @@ class ImbalanceBot:
                                         and self.puede_entrar(sym, close_time)
                                     ):
                                         atr_5m = self.atr_values.get(sym, 0)
-                                        sl = close_price + atr_5m * float(SL_ATR_FACTOR)
-                                        tp1 = close_price - atr_5m * float(TP_ATR_FACTOR)
-                                        tp2 = close_price - atr_5m * float(TP2_ATR_FACTOR)
+                                        trend_strength = (
+                                            diff5 / atr_5m if atr_5m else 0.0
+                                        )
+                                        print(
+                                            f"{sym} – trend_strength: {trend_strength:.6f}"
+                                        )
+                                        if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
+                                            sl = close_price + atr_5m * 1.0
+                                            tp1 = close_price - atr_5m * 1.2
+                                            tp2 = close_price - atr_5m * 1.8
+                                        else:
+                                            sl = close_price + atr_5m * 0.9
+                                            tp1 = close_price - atr_5m * 0.9
+                                            tp2 = None
                                         task = asyncio.create_task(
                                             place_futures_order_async(
                                                 self.client,
@@ -1904,6 +1957,7 @@ class ImbalanceBot:
                                                 sl,
                                                 tp1,
                                                 tp2,
+                                                trend_strength=trend_strength,
                                                 diff5=diff5,
                                                 volume=volume,
                                                 avg_volume=avg_vol_prev,
