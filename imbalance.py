@@ -643,6 +643,7 @@ class ImbalanceBot:
             "cross": 0,
             "trend5": 0,
             "wick5": 0,
+            "close_ema": 0,
             "timestamp": 0,
         }
 
@@ -702,7 +703,7 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | Cross: {c['cross']}"
+            f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | CloseEMA: {c['close_ema']} | Cross: {c['cross']}"
         )
         print("-" * 40)
         self.reset_counters(["timestamp"])
@@ -1862,6 +1863,8 @@ class ImbalanceBot:
                                     self.contadores["volume"] += 1
                                 if passed_trend:
                                     self.contadores["trend5"] += 1
+                                if passed_close_ema:
+                                    self.contadores["close_ema"] += 1
 
                                 vol_limit = (
                                     avg_vol_prev * float(VOLUME_FACTOR)
