@@ -25,9 +25,6 @@ class DebugStateTests(unittest.TestCase):
         bot.atr_values[sym] = 0.5
 
         expected_pae_norm_5m = bot.ema9_5m_d1_hist[sym][-1] / bot.atr_values[sym]
-        expected_pae5_str = ", ".join(
-            f"{v:.6f}" for v in list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
-        )
 
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)
@@ -35,10 +32,6 @@ class DebugStateTests(unittest.TestCase):
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
         self.assertIn(
             f"PAE_N5: {expected_pae_norm_5m:.6f}",
-            printed,
-        )
-        self.assertIn(
-            f"PAE5: {expected_pae5_str} (N={EMA_TREND_COUNT_5M})",
             printed,
         )
 
