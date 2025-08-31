@@ -50,6 +50,7 @@ INIT_CANDLES = 30
 # Factor para la distancia mínima entre EMA9 y EMA26 en 5 minutos
 # antes de permitir una entrada (Diff5 >= ATR5 × DIFF_FACTOR)
 DIFF_FACTOR = Decimal("0.6")
+DIFF_FACTOR_MAX = Decimal("1.8")
 
 # Periodo de la EMA utilizada para el PAE de 1 minuto
 EMA_PERIOD = 9
@@ -841,10 +842,16 @@ class ImbalanceBot:
         )
         diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
         atr_factor = atr_5m * float(DIFF_FACTOR)
+        atr_factor_max = atr_5m * float(DIFF_FACTOR_MAX)
 
         pae_hist_5m = self.ema9_5m_d1_hist.get(sym)
 
-        last = {**last, "trend_strength": trend_strength}
+        last = {
+            **last,
+            "trend_strength": trend_strength,
+            "atr_factor": atr_factor,
+            "atr_factor_max": atr_factor_max,
+        }
         self._last_debug[sym] = last
 
         threshold = self.volume_threshold.get(sym, 0)
@@ -918,7 +925,7 @@ class ImbalanceBot:
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            f"[DEBUG_reader] Diff5: {diff5_str} T_Diff: {atr_factor:.6f} "
+            f"[DEBUG_reader] Diff5: {diff5_str} T_Diff: {atr_factor:.6f}/{atr_factor_max:.6f} "
             f"PAE_N5: {pae_norm_5m_str} Trend: {trend_strength_str} "
             f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
@@ -1809,6 +1816,7 @@ class ImbalanceBot:
                                 else 0
                             )
                             atr_factor = atr_5m * float(DIFF_FACTOR)
+                            atr_factor_max = atr_5m * float(DIFF_FACTOR_MAX)
 
                             if (
                                 now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
@@ -1816,7 +1824,7 @@ class ImbalanceBot:
                                 and ema9_5 is not None
                                 and ema26_5 is not None
                             ):
-                                passed_diff = diff5 >= atr_factor
+                                passed_diff = atr_factor <= diff5 <= atr_factor_max
 
                                 if cross_long:
                                     opp_ok, opp_wick_ratio = opp_wick_ok(
@@ -2119,11 +2127,12 @@ class ImbalanceBot:
 
                     diff5 = abs(ema9_new - ema26_new)
                     atr_factor = atr * float(DIFF_FACTOR)
+                    atr_factor_max = atr * float(DIFF_FACTOR_MAX)
                     print(
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
                         f"EMA50_5m: {ema50_new:.6f} Diff5: {diff5:.6f} ATR5: {atr:.6f} "
-                        f"ATRxF: {atr_factor:.6f}",
+                        f"ATRxF: {atr_factor:.6f}/{atr_factor_max:.6f}",
                     )
             else:
                 self._debug_state(sym)
