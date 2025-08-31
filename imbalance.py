@@ -241,6 +241,12 @@ async def place_futures_order_async(
             diff5_lim_str = (
                 f"{diff5_limit:.6f}" if diff5_limit is not None else "None"
             )
+            diff5_limit_max = (
+                atr_5m * float(DIFF_FACTOR_MAX) if atr_5m is not None else None
+            )
+            diff5_lim_max_str = (
+                f"{diff5_limit_max:.6f}" if diff5_limit_max is not None else "None"
+            )
             vol_str = f"{volume:.6f}" if volume is not None else "None"
             threshold_str = (
                 f"{volume_threshold:.6f}" if volume_threshold is not None else "None"
@@ -293,7 +299,7 @@ async def place_futures_order_async(
                                     if tp2 is not None
                                     else f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
-                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
+                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str}/{diff5_lim_max_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
                                 + f"Vol: {vol_str} volume_threshold: {threshold_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
@@ -923,9 +929,11 @@ class ImbalanceBot:
             f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
         )
 
+        t_diff_str = f"{atr_factor:.6f}/{atr_factor_max:.6f}"
+
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            f"[DEBUG_reader] Diff5: {diff5_str} T_Diff: {atr_factor:.6f}/{atr_factor_max:.6f} "
+            f"[DEBUG_reader] Diff5: {diff5_str} T_Diff: {t_diff_str} "
             f"PAE_N5: {pae_norm_5m_str} Trend: {trend_strength_str} "
             f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
