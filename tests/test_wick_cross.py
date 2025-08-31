@@ -13,6 +13,7 @@ from imbalance import (
     FIRST_DERIV_COUNT_1M,
     INIT_CANDLES,
     ATR_PERIOD,
+    VOLUME_WINDOW,
 )
 
 
@@ -62,7 +63,7 @@ class WickCrossTests(unittest.TestCase):
         bot.tr_history_5m[sym] = deque([0.5]*ATR_PERIOD, maxlen=ATR_PERIOD)
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
-        bot.volume_history[sym] = deque([1.0]*20, maxlen=20)
+        bot.volume_history[sym] = deque([1.0]*VOLUME_WINDOW, maxlen=VOLUME_WINDOW)
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
 
