@@ -463,7 +463,7 @@ async def place_futures_order_async(
 
     # 11) Calcular cantidades parciales para TP1 y TP2
     if tp2 is not None:
-        qty_tp1 = math.floor((quantity / 2) / step_size) * step_size
+        qty_tp1 = math.floor((quantity * 0.6) / step_size) * step_size
         qty_tp2 = quantity - qty_tp1
         qty_tp2 = math.floor(qty_tp2 / step_size) * step_size
     else:
@@ -572,6 +572,7 @@ async def place_futures_order_async(
             f"– TP1 programado a {tp1_price} qty={qty_tp1}"
         )
         tp_ids = [tp_order1["orderId"]]
+        tp1_id = tp_order1["orderId"]
         if tp2 is not None:
             tp_order2 = await client.futures_create_order(
                 symbol=sym,
@@ -591,6 +592,10 @@ async def place_futures_order_async(
                 "close_side": opposite,
                 "stop_order_id": sl_order["orderId"],
                 "tp_order_ids": tp_ids,
+                "tp1_order_id": tp1_id,
+                "entry_price": float(f"{entry:.{precision_price}f}"),
+                "precision_price": precision_price,
+                "moved_be": False,
             }
             bot.active_trades[sym] = trade_info
     except BinanceAPIException as e:
@@ -964,6 +969,54 @@ class ImbalanceBot:
             await asyncio.sleep(ORDER_CHECK_INTERVAL)
             if trade is None:
                 continue
+
+            # Verificar si se debe mover el SL a break-even
+            tp1_id = trade.get("tp1_order_id")
+            if tp1_id and not trade.get("moved_be"):
+                try:
+                    tp1_info = await self.client.futures_get_order(symbol=sym, orderId=tp1_id)
+                    if tp1_info and tp1_info.get("status") == "FILLED":
+                        # Cancelar el SL anterior
+                        stop_id = trade.get("stop_order_id")
+                        if stop_id:
+                            try:
+                                await self.client.futures_cancel_order(symbol=sym, orderId=stop_id)
+                            except Exception as e:
+                                print(
+                                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                                    f"[ERROR monitor] Cancelando SL previo de {sym}:",
+                                    e,
+                                )
+                        # Programar nuevo SL en break-even
+                        be_price = float(
+                            f"{trade['entry_price']:.{trade.get('precision_price', 8)}f}"
+                        )
+                        try:
+                            new_sl = await self.client.futures_create_order(
+                                symbol=sym,
+                                side=trade.get("close_side"),
+                                type="STOP_MARKET",
+                                stopPrice=f"{be_price}",
+                                closePosition=True,
+                            )
+                            trade["stop_order_id"] = new_sl.get("orderId")
+                            trade["moved_be"] = True
+                            print(
+                                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                                f"[INFO] SL movido a BE {be_price} para {sym}",
+                            )
+                        except Exception as e:
+                            print(
+                                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                                f"[ERROR monitor] No se pudo mover SL a BE para {sym}:",
+                                e,
+                            )
+                except Exception as e:
+                    print(
+                        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                        f"[ERROR monitor] No se pudo obtener estado de TP1 {sym}:",
+                        e,
+                    )
 
             # Verificar si la posición sigue abierta
             try:
@@ -1964,12 +2017,12 @@ class ImbalanceBot:
                                             f"{sym} – trend_strength: {trend_strength:.6f}"
                                         )
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
-                                            sl = close_price - atr_5m * 1.0
-                                            tp1 = close_price + atr_5m * 1.2
-                                            tp2 = close_price + atr_5m * 1.8
+                                            sl = close_price - atr_5m * 1.2
+                                            tp1 = close_price + atr_5m * 1.0
+                                            tp2 = close_price + atr_5m * 1.4
                                         else:
-                                            sl = close_price - atr_5m * 0.9
-                                            tp1 = close_price + atr_5m * 0.9
+                                            sl = close_price - atr_5m * 1.0
+                                            tp1 = close_price + atr_5m * 1.0
                                             tp2 = None
                                         task = asyncio.create_task(
                                             place_futures_order_async(
@@ -2012,12 +2065,12 @@ class ImbalanceBot:
                                             f"{sym} – trend_strength: {trend_strength:.6f}"
                                         )
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
-                                            sl = close_price + atr_5m * 1.0
-                                            tp1 = close_price - atr_5m * 1.2
-                                            tp2 = close_price - atr_5m * 1.8
+                                            sl = close_price + atr_5m * 1.2
+                                            tp1 = close_price - atr_5m * 1.0
+                                            tp2 = close_price - atr_5m * 1.4
                                         else:
-                                            sl = close_price + atr_5m * 0.9
-                                            tp1 = close_price - atr_5m * 0.9
+                                            sl = close_price + atr_5m * 1.0
+                                            tp1 = close_price - atr_5m * 1.0
                                             tp2 = None
                                         task = asyncio.create_task(
                                             place_futures_order_async(

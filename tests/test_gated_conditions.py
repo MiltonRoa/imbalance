@@ -149,12 +149,12 @@ class GatedConditionTests(unittest.TestCase):
         atr = bot.atr_values[sym]
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
         if expected_trend_strength >= 0.8:
-            expected_sl = 1.5 - atr * 1.0
-            expected_tp1 = 1.5 + atr * 1.2
-            expected_tp2 = 1.5 + atr * 1.8
+            expected_sl = 1.5 - atr * 1.2
+            expected_tp1 = 1.5 + atr * 1.0
+            expected_tp2 = 1.5 + atr * 1.4
         else:
-            expected_sl = 1.5 - atr * 0.9
-            expected_tp1 = 1.5 + atr * 0.9
+            expected_sl = 1.5 - atr * 1.0
+            expected_tp1 = 1.5 + atr * 1.0
             expected_tp2 = None
         expected_pae_norm_5m = ImbalanceBot._calc_ema9_slope_5m(
             bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
@@ -378,12 +378,12 @@ class GatedConditionTests(unittest.TestCase):
         atr = bot.atr_values[sym]
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
         if expected_trend_strength >= 0.8:
-            expected_sl = 1.5 - atr * 1.0
-            expected_tp1 = 1.5 + atr * 1.2
-            expected_tp2 = 1.5 + atr * 1.8
+            expected_sl = 1.5 - atr * 1.2
+            expected_tp1 = 1.5 + atr * 1.0
+            expected_tp2 = 1.5 + atr * 1.4
         else:
-            expected_sl = 1.5 - atr * 0.9
-            expected_tp1 = 1.5 + atr * 0.9
+            expected_sl = 1.5 - atr * 1.0
+            expected_tp1 = 1.5 + atr * 1.0
             expected_tp2 = None
         expected_pae_norm_5m = ImbalanceBot._calc_ema9_slope_5m(
             bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
