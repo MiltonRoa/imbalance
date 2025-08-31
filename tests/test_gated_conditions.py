@@ -173,6 +173,8 @@ class GatedConditionTests(unittest.TestCase):
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
+        self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
+        self.assertGreaterEqual(expected_volume, expected_threshold)
         mock_place.assert_called_once_with(
             bot.client,
             bot,
@@ -226,9 +228,15 @@ class GatedConditionTests(unittest.TestCase):
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
+        expected_threshold = _calc_percentile(
+            list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
+        )
+        expected_volume = bot.last_volume[sym]
         c = bot.contadores
         self.assertEqual(c['volume'], 1)
         self.assertFalse(bot._last_debug[sym]['volume_filter_applied'])
+        self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
+        self.assertGreater(expected_volume, expected_threshold)
         mock_place.assert_called_once()
 
     def test_volume_filter_blocks_when_below_limit(self):
@@ -256,9 +264,15 @@ class GatedConditionTests(unittest.TestCase):
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
+        expected_threshold = _calc_percentile(
+            list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
+        )
+        expected_volume = bot.last_volume[sym]
         c = bot.contadores
         self.assertEqual(c['volume'], 0)
         self.assertTrue(bot._last_debug[sym]['volume_filter_applied'])
+        self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
+        self.assertLess(expected_volume, expected_threshold)
         mock_place.assert_not_called()
 
     def test_close_far_from_ema_blocks_entry(self):
@@ -361,6 +375,8 @@ class GatedConditionTests(unittest.TestCase):
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
+        self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
+        self.assertGreaterEqual(expected_volume, expected_threshold)
         mock_place.assert_called_once_with(
             bot.client,
             bot,
