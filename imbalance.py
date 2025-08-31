@@ -74,8 +74,9 @@ SLOPE_THRESHOLD = 0.04
 # Número de velas consecutivas para el filtro direccional
 # (se usaba para el filtro direccional, pero se eliminó)
 
-# Factor multiplicador para validar el volumen respecto al promedio
-VOLUME_FACTOR = Decimal("1.2")
+# Parámetros para el filtro de volumen basados en percentiles
+VOLUME_PERCENTILE = 60  # percentil requerido
+VOLUME_WINDOW = 50  # cantidad de velas para el cálculo
 
 # Mínimo de valores de historial de volumen requeridos antes de aplicar
 # el filtro de volumen
@@ -159,6 +160,26 @@ def opp_wick_ok(open_, high, low, close, side):
     return ratio <= OPP_WICK_MAX_RATIO, ratio
 
 
+def _calc_percentile(values, p):
+    """Return the pth percentile of ``values``.
+
+    Uses linear interpolation between closest ranks and requires no
+    external libraries. ``p`` must be between 0 and 100.
+    """
+    if not values:
+        raise ValueError("values must be non-empty")
+    if not 0 <= p <= 100:
+        raise ValueError("p must be between 0 and 100")
+
+    sorted_vals = sorted(values)
+    k = (len(sorted_vals) - 1) * p / 100
+    f = math.floor(k)
+    c = math.ceil(k)
+    if f == c:
+        return sorted_vals[int(k)]
+    return sorted_vals[f] + (sorted_vals[c] - sorted_vals[f]) * (k - f)
+
+
 async def place_futures_order_async(
     client,
     bot,
@@ -171,7 +192,7 @@ async def place_futures_order_async(
     trend_strength=None,
     diff5=None,
     volume=None,
-    avg_volume=None,
+    volume_limit=None,
     body=None,
     body_limit=None,
     body_limit_max=None,
@@ -220,16 +241,8 @@ async def place_futures_order_async(
                 f"{diff5_limit:.6f}" if diff5_limit is not None else "None"
             )
             vol_str = f"{volume:.6f}" if volume is not None else "None"
-            avg_vol_str = (
-                f"{avg_volume:.6f}" if avg_volume is not None else "None"
-            )
-            vol_limit = (
-                avg_volume * float(VOLUME_FACTOR)
-                if avg_volume is not None
-                else None
-            )
             vol_lim_str = (
-                f"{vol_limit:.6f}" if vol_limit is not None else "None"
+                f"{volume_limit:.6f}" if volume_limit is not None else "None"
             )
             body_str = f"{body:.6f}" if body is not None else "None"
             body_lim_str = (
@@ -834,8 +847,9 @@ class ImbalanceBot:
         self._last_debug[sym] = last
 
         vol_hist = self.volume_history.get(sym, [])
-        avg_vol = sum(vol_hist) / len(vol_hist) if vol_hist else 0
-        vol_limit = avg_vol * float(VOLUME_FACTOR)
+        vol_limit = (
+            _calc_percentile(list(vol_hist), VOLUME_PERCENTILE) if vol_hist else 0
+        )
         last_vol = self.last_volume.get(sym)
         vol_str = f"{last_vol:.6f}" if last_vol is not None else "None"
         vol_lim_str = f"{vol_limit:.6f}"
@@ -1315,7 +1329,7 @@ class ImbalanceBot:
             self.low_history[s] = deque(maxlen=INIT_CANDLES)
             self.high_history_5m[s] = deque(maxlen=INIT_CANDLES)
             self.low_history_5m[s] = deque(maxlen=INIT_CANDLES)
-            self.volume_history[s] = deque(maxlen=20)
+            self.volume_history[s] = deque(maxlen=VOLUME_WINDOW)
             self.last_volume[s] = None
             self.ema9[s] = None
             self.ema26[s] = None
@@ -1448,7 +1462,9 @@ class ImbalanceBot:
                 self.ema50[s] = ema50_tmp
                 self.ema_history[s] = ema_hist
                 self.first_deriv_history[s] = fd_hist
-                volume_history_tmp[s] = deque(vols_1m[-20:], maxlen=20)
+                volume_history_tmp[s] = deque(
+                    vols_1m[-VOLUME_WINDOW:], maxlen=VOLUME_WINDOW
+                )
                 valid_symbols.append(s)
 
             except Exception as e:
@@ -1502,7 +1518,8 @@ class ImbalanceBot:
         self.prev_close_1m = {s: prev_close_1m_tmp.get(s) for s in self.symbols}
         self.atr_values_1m = {s: atr_1m_tmp.get(s, 0.0) for s in self.symbols}
         self.volume_history = {
-            s: volume_history_tmp.get(s, deque(maxlen=20)) for s in self.symbols
+            s: volume_history_tmp.get(s, deque(maxlen=VOLUME_WINDOW))
+            for s in self.symbols
         }
         self.last_volume = {s: last_volume_tmp.get(s) for s in self.symbols}
 
@@ -1819,12 +1836,12 @@ class ImbalanceBot:
                                 )
 
                                 vol_hist = self.volume_history.get(sym, [])
-                                avg_vol_prev = None
+                                vol_limit = None
                                 if len(vol_hist) >= MIN_VOLUME_HISTORY:
-                                    avg_vol_prev = sum(vol_hist) / len(vol_hist)
-                                    passed_volume = volume >= avg_vol_prev * float(
-                                        VOLUME_FACTOR
+                                    vol_limit = _calc_percentile(
+                                        list(vol_hist), VOLUME_PERCENTILE
                                     )
+                                    passed_volume = volume >= vol_limit
                                     volume_filter_applied = True
                                 else:
                                     passed_volume = True
@@ -1832,8 +1849,8 @@ class ImbalanceBot:
                                 debug_data = {
                                     "volume_filter_applied": volume_filter_applied
                                 }
-                                if avg_vol_prev is not None:
-                                    debug_data["avg_volume"] = avg_vol_prev
+                                if vol_limit is not None:
+                                    debug_data["volume_limit"] = vol_limit
                                 self._last_debug.setdefault(sym, {}).update(debug_data)
 
                                 ema9_d1_hist = self.ema9_5m_d1_hist.get(sym)
@@ -1867,14 +1884,12 @@ class ImbalanceBot:
                                 if passed_close_ema:
                                     self.contadores["close_ema"] += 1
 
-                                vol_limit = (
-                                    avg_vol_prev * float(VOLUME_FACTOR)
-                                    if avg_vol_prev is not None
-                                    else 0
+                                lim_str = (
+                                    f"{vol_limit:.6f}" if vol_limit is not None else "None"
                                 )
                                 print(
                                     datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                    f"[DEBUG_volume] {sym} Vol: {volume:.6f} Lim: {vol_limit:.6f}",
+                                    f"[DEBUG_volume] {sym} Vol: {volume:.6f} Lim: {lim_str}",
                                 )
 
                                 self.volume_history[sym].append(volume)
@@ -1942,7 +1957,7 @@ class ImbalanceBot:
                                                 trend_strength=trend_strength,
                                                 diff5=diff5,
                                                 volume=volume,
-                                                avg_volume=avg_vol_prev,
+                                                volume_limit=vol_limit,
                                                 body=body,
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
@@ -1990,7 +2005,7 @@ class ImbalanceBot:
                                                 trend_strength=trend_strength,
                                                 diff5=diff5,
                                                 volume=volume,
-                                                avg_volume=avg_vol_prev,
+                                                volume_limit=vol_limit,
                                                 body=body,
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
