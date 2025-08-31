@@ -79,6 +79,9 @@ class GatedConditionTests(unittest.TestCase):
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
         bot.volume_history[sym] = deque([1.0]*VOLUME_WINDOW, maxlen=VOLUME_WINDOW)
+        bot.volume_threshold[sym] = _calc_percentile(
+            bot.volume_history[sym], VOLUME_PERCENTILE
+        )
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
         bot.client = SimpleNamespace()
@@ -155,7 +158,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_pae_norm_5m = ImbalanceBot._calc_ema9_slope_5m(
             bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
         )
-        expected_vol_limit = _calc_percentile(
+        expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
         expected_body = 1.5 - 1.0
@@ -182,7 +185,7 @@ class GatedConditionTests(unittest.TestCase):
             trend_strength=expected_trend_strength,
             diff5=expected_diff5,
             volume=expected_volume,
-            volume_limit=expected_vol_limit,
+            volume_threshold=expected_threshold,
             body=expected_body,
             body_limit=expected_body_limit,
             body_limit_max=expected_body_limit_max,
@@ -200,6 +203,9 @@ class GatedConditionTests(unittest.TestCase):
         bot, sym = self._setup_bot()
         bot.volume_history[sym] = deque(
             [1.0] * (MIN_VOLUME_HISTORY - 2), maxlen=VOLUME_WINDOW
+        )
+        bot.volume_threshold[sym] = _calc_percentile(
+            bot.volume_history[sym], VOLUME_PERCENTILE
         )
         msg = json.dumps(
             {
@@ -228,6 +234,9 @@ class GatedConditionTests(unittest.TestCase):
     def test_volume_filter_blocks_when_below_limit(self):
         bot, sym = self._setup_bot()
         bot.volume_history[sym] = deque([2.0] * VOLUME_WINDOW, maxlen=VOLUME_WINDOW)
+        bot.volume_threshold[sym] = _calc_percentile(
+            bot.volume_history[sym], VOLUME_PERCENTILE
+        )
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
@@ -337,7 +346,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_pae_norm_5m = ImbalanceBot._calc_ema9_slope_5m(
             bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
         )
-        expected_vol_limit = _calc_percentile(
+        expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
         expected_body = 1.5 - 1.0
@@ -364,7 +373,7 @@ class GatedConditionTests(unittest.TestCase):
             trend_strength=expected_trend_strength,
             diff5=expected_diff5,
             volume=expected_volume,
-            volume_limit=expected_vol_limit,
+            volume_threshold=expected_threshold,
             body=expected_body,
             body_limit=expected_body_limit,
             body_limit_max=expected_body_limit_max,
