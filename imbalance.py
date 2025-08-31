@@ -293,7 +293,7 @@ async def place_futures_order_async(
                                     else f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
                                 + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
-                                + f"Vol: {vol_str}/{threshold_str} | "
+                                + f"Vol: {vol_str} volume_threshold: {threshold_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
@@ -926,7 +926,7 @@ class ImbalanceBot:
             f"Wick1m: {wick1_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
             f"Wick5m: {wick5_ratio_str}/{float(WICK_5M_MAX_RATIO):.6f} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
-            f"Vol: {vol_str} Thr: {threshold_str}",
+            f"Vol: {vol_str} volume_threshold: {threshold_str}",
         )
 
     @staticmethod
@@ -1896,7 +1896,7 @@ class ImbalanceBot:
                                 )
                                 print(
                                     datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                    f"[DEBUG_volume] {sym} Vol: {volume:.6f} Thr: {lim_str}",
+                                    f"[DEBUG_volume] {sym} Vol: {volume:.6f} volume_threshold: {lim_str}",
                                 )
 
                                 self.volume_history[sym].append(volume)
