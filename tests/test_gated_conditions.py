@@ -31,6 +31,7 @@ from imbalance import (
     BODY_LIMIT_ATR_FACTOR_MAX,
     BODY_RATIO_MIN,
     WICK_5M_MAX_RATIO,
+    DIFF_FACTOR_MAX,
     MIN_VOLUME_HISTORY,
     CLOSE_EMA_ATR_FACTOR,
     VOLUME_WINDOW,
@@ -200,6 +201,33 @@ class GatedConditionTests(unittest.TestCase):
             close_ema_limit=expected_close_ema_limit,
             pae_norm_5m=expected_pae_norm_5m,
         )
+
+    def test_diff_exceeds_upper_limit_blocks_entry(self):
+        bot, sym = self._setup_bot()
+        atr5 = bot.atr_values[sym]
+        diff_exceeds = atr5 * float(DIFF_FACTOR_MAX) + 0.1
+        bot.ema9_5m[sym] = bot.ema26_5m[sym] + diff_exceeds
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}},
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        mock_place.assert_not_called()
+        self.assertEqual(bot.contadores['diff'], 0)
 
     def test_volume_filter_skipped_without_history(self):
         bot, sym = self._setup_bot()
