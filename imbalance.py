@@ -1853,7 +1853,6 @@ class ImbalanceBot:
                             f"OppWick: {opp_wick_ratio:.6f} LimOpp: {float(OPP_WICK_MAX_RATIO):.6f}",
                         )
 
-                        passed_pae1 = True
                         if cross_long or cross_short:
                             last_wicks = self.last_wick_5m.get(sym, {})
                             upper = last_wicks.get("long", Decimal("0"))
@@ -2005,8 +2004,7 @@ class ImbalanceBot:
                                 self.limpiar_entradas_antiguas(close_time)
 
                                 if (
-                                    passed_pae1
-                                    and passed_diff
+                                    passed_diff
                                     and passed_strong
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_trend
