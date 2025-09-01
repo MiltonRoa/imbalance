@@ -85,8 +85,9 @@ class GatedConditionTests(unittest.TestCase):
         )
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
-        bot.last_candle_dir_5m[sym] = direction
-        bot.last_body_5m[sym] = 0.5
+        bot.last_body_5m[sym] = (
+            0.5 if direction == "bullish" else -0.5 if direction == "bearish" else 0
+        )
         bot.client = SimpleNamespace()
         return bot, sym
 
