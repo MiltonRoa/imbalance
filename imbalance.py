@@ -661,6 +661,8 @@ class ImbalanceBot:
         self.last_wick_cross = {}
         # Últimas razones de mecha (5m) por símbolo
         self.last_wick_5m = {}
+        # Dirección de la última vela 5m por símbolo
+        self.last_candle_dir_5m = {}
 
         # EMAs para las señales por cruce
         self.ema9 = {}
@@ -1857,7 +1859,14 @@ class ImbalanceBot:
                             upper = last_wicks.get("long", Decimal("0"))
                             lower = last_wicks.get("short", Decimal("0"))
                             wick5_ratio = upper if cross_long else lower
-                            passed_wick5 = wick5_ratio <= WICK_5M_MAX_RATIO
+                            dir5 = self.last_candle_dir_5m.get(sym)
+                            passed_wick5 = (
+                                wick5_ratio <= WICK_5M_MAX_RATIO
+                                and (
+                                    (cross_long and dir5 == "bullish")
+                                    or (cross_short and dir5 == "bearish")
+                                )
+                            )
                             if passed_wick5:
                                 self.contadores["wick5"] += 1
                             print(
@@ -1865,7 +1874,7 @@ class ImbalanceBot:
                                 f"[DEBUG_reader] {sym} Wick5m: {float(wick5_ratio):.6f} Lim: {float(WICK_5M_MAX_RATIO):.6f}",
                             )
                             self._last_debug.setdefault(sym, {}).update(
-                                {"wick5_ratio": wick5_ratio}
+                                {"wick5_ratio": wick5_ratio, "candle_dir_5m": dir5}
                             )
 
                             atr_5m = self.atr_values.get(sym, 0)
@@ -2116,10 +2125,25 @@ class ImbalanceBot:
                     _, wick_short = opp_wick_ok(
                         open_5m, high_5m, low_5m, close_5m, "short"
                     )
+                    direction = (
+                        "bullish"
+                        if close_5m > open_5m
+                        else "bearish"
+                        if close_5m < open_5m
+                        else "neutral"
+                    )
+                    self.last_candle_dir_5m[sym] = direction
                     self.last_wick_5m[sym] = {
                         "long": wick_long,
                         "short": wick_short,
                     }
+                    self._last_debug.setdefault(sym, {}).update(
+                        {
+                            "candle_dir_5m": direction,
+                            "wick_long": wick_long,
+                            "wick_short": wick_short,
+                        }
+                    )
                     print(
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                         "[DEBUG_wick5]   → Vela 5m cerrada para",
@@ -2130,6 +2154,8 @@ class ImbalanceBot:
                         f"{wick_long:.6f}",
                         ", wick_short:",
                         f"{wick_short:.6f}",
+                        ", direction:",
+                        direction,
                         ", lim:",
                         f"{float(WICK_5M_MAX_RATIO):.6f}",
                     )
