@@ -664,8 +664,6 @@ class ImbalanceBot:
         self.last_wick_cross = {}
         # Últimas razones de mecha (5m) por símbolo
         self.last_wick_5m = {}
-        # Dirección de la última vela 5m por símbolo
-        self.last_candle_dir_5m = {}
         # Último cuerpo de la vela 5m por símbolo
         self.last_body_5m = {}
 
@@ -1879,10 +1877,10 @@ class ImbalanceBot:
                             upper = last_wicks.get("long", Decimal("0"))
                             lower = last_wicks.get("short", Decimal("0"))
                             wick5_ratio = upper if cross_long else lower
-                            dir5 = self.last_candle_dir_5m.get(sym)
+                            body_5m = self.last_body_5m.get(sym, 0)
                             dir_ok = (
-                                (cross_long and dir5 == "bullish")
-                                or (cross_short and dir5 == "bearish")
+                                (cross_long and body_5m > 0)
+                                or (cross_short and body_5m < 0)
                             )
                             if dir_ok:
                                 self.contadores["dir5"] += 1
@@ -1896,7 +1894,7 @@ class ImbalanceBot:
                                 f"[DEBUG_reader] {sym} Wick5m: {float(wick5_ratio):.6f} Lim: {float(WICK_5M_MAX_RATIO):.6f}",
                             )
                             self._last_debug.setdefault(sym, {}).update(
-                                {"wick5_ratio": wick5_ratio, "candle_dir_5m": dir5}
+                                {"wick5_ratio": wick5_ratio, "body_5m": body_5m}
                             )
 
                             atr_5m = self.atr_values.get(sym, 0)
@@ -2159,7 +2157,6 @@ class ImbalanceBot:
                         else "neutral"
                     )
                     body_5m = close_5m - open_5m
-                    self.last_candle_dir_5m[sym] = direction
                     self.last_wick_5m[sym] = {
                         "long": wick_long,
                         "short": wick_short,
