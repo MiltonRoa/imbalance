@@ -86,6 +86,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
         bot.last_candle_dir_5m[sym] = direction
+        bot.last_body_5m[sym] = 0.5
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -175,6 +176,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
+        expected_body_5m = bot.last_body_5m[sym]
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
@@ -196,6 +198,7 @@ class GatedConditionTests(unittest.TestCase):
             body_limit=expected_body_limit,
             body_limit_max=expected_body_limit_max,
             body_ratio=expected_body_ratio,
+            body_5m=expected_body_5m,
             opp_wick_ratio=expected_opp_wick_ratio,
             wick5_ratio=expected_wick5_ratio,
             wick5_limit=WICK_5M_MAX_RATIO,
@@ -404,6 +407,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
+        expected_body_5m = bot.last_body_5m[sym]
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
@@ -425,6 +429,7 @@ class GatedConditionTests(unittest.TestCase):
             body_limit=expected_body_limit,
             body_limit_max=expected_body_limit_max,
             body_ratio=expected_body_ratio,
+            body_5m=expected_body_5m,
             opp_wick_ratio=expected_opp_wick_ratio,
             wick5_ratio=expected_wick5_ratio,
             wick5_limit=WICK_5M_MAX_RATIO,
