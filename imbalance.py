@@ -1879,11 +1879,18 @@ class ImbalanceBot:
                             upper = last_wicks.get("long", Decimal("0"))
                             lower = last_wicks.get("short", Decimal("0"))
                             wick5_ratio = upper if cross_long else lower
-                            body_5m = self.last_body_5m.get(sym, 0)
-                            dir_ok = (
-                                (cross_long and body_5m > 0)
-                                or (cross_short and body_5m < 0)
-                            )
+                            body_5m = self.last_body_5m.get(sym)
+                            if body_5m is None:
+                                dir_ok = True
+                                logger.warning(
+                                    "Missing body_5m for %s; skipping directional check",
+                                    sym,
+                                )
+                            else:
+                                dir_ok = (
+                                    (cross_long and body_5m > 0)
+                                    or (cross_short and body_5m < 0)
+                                )
                             if dir_ok:
                                 self.contadores["dir5"] += 1
                             wick5_ok = wick5_ratio <= WICK_5M_MAX_RATIO

@@ -561,6 +561,27 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['wick5'], 1)
         self.assertEqual(bot.contadores['dir5'], 0)
 
+    def test_long_allows_when_body_5m_missing(self):
+        bot, sym = self._setup_bot()
+        del bot.last_body_5m[sym]
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m',
+                          'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(unittest.mock.patch.object(
+            bot,
+            '_debug_state',
+            lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+        ))
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        with self.assertLogs('imbalance', level='WARNING') as log:
+            self._run_reader(bot, ws, patches)
+        self.assertTrue(any('Missing body_5m' in m for m in log.output))
+        self.assertEqual(bot.contadores['dir5'], 1)
+        mock_place.assert_called_once()
+
     def test_long_allows_when_body_ratio_above_min(self):
         bot, sym = self._setup_bot()
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.6', 'h': '1.65', 'l': '0.6', 'v': '1.2', 'x': True}}})
