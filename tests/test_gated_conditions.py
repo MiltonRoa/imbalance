@@ -124,6 +124,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['wick5'], 0)
         self.assertEqual(c['close_ema'], 0)
         self.assertEqual(c['dir5'], 0)
+        self.assertEqual(c['all_ok'], 0)
 
     def test_counters_increment_with_cross(self):
         bot, sym = self._setup_bot()
@@ -150,6 +151,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['wick5'], 1)
         self.assertEqual(c['close_ema'], 1)
         self.assertEqual(c['dir5'], 1)
+        self.assertEqual(c['all_ok'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
@@ -605,6 +607,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.contadores['cross'] = 2
         bot.contadores['close_ema'] = 3
         bot.contadores['dir5'] = 5
+        bot.contadores['all_ok'] = 4
         bot.contadores['timestamp'] = 123
         with unittest.mock.patch('builtins.print') as mock_print:
             bot._log_counters(sym)
@@ -614,6 +617,7 @@ class GatedConditionTests(unittest.TestCase):
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
+        self.assertIn('AllOk: 4', printed_line)
         self.assertIn('Dir5: 5', printed_line)
         self.assertIn('Cross: 2', printed_line)
 
