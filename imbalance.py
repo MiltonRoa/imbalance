@@ -706,6 +706,7 @@ class ImbalanceBot:
             "cross": 0,
             "trend5": 0,
             "wick5": 0,
+            "dir5": 0,
             "close_ema": 0,
             "timestamp": 0,
         }
@@ -766,7 +767,8 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | CloseEMA: {c['close_ema']} | Cross: {c['cross']}"
+            f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | Dir5: {c['dir5']} | "
+            f"CloseEMA: {c['close_ema']} | Cross: {c['cross']}"
         )
         print("-" * 40)
         self.reset_counters(["timestamp"])
@@ -1241,6 +1243,7 @@ class ImbalanceBot:
             "cross": 0,
             "trend5": 0,
             "wick5": 0,
+            "dir5": 0,
             "close_ema": 0,
             "timestamp": 0,
         }
@@ -1859,12 +1862,14 @@ class ImbalanceBot:
                             lower = last_wicks.get("short", Decimal("0"))
                             wick5_ratio = upper if cross_long else lower
                             dir5 = self.last_candle_dir_5m.get(sym)
+                            dir_ok = (
+                                (cross_long and dir5 == "bullish")
+                                or (cross_short and dir5 == "bearish")
+                            )
+                            if dir_ok:
+                                self.contadores["dir5"] += 1
                             passed_wick5 = (
-                                wick5_ratio <= WICK_5M_MAX_RATIO
-                                and (
-                                    (cross_long and dir5 == "bullish")
-                                    or (cross_short and dir5 == "bearish")
-                                )
+                                wick5_ratio <= WICK_5M_MAX_RATIO and dir_ok
                             )
                             if passed_wick5:
                                 self.contadores["wick5"] += 1
@@ -1994,6 +1999,9 @@ class ImbalanceBot:
                                 )
                                 print(
                                     f"{sym} – trend5 ok? {passed_trend} (total trend5: {self.contadores['trend5']})",
+                                )
+                                print(
+                                    f"{sym} – dir5 ok? {dir_ok} (total dir5: {self.contadores['dir5']})",
                                 )
                                 print(
                                     f"{sym} – closeEMA ok? {passed_close_ema}"
