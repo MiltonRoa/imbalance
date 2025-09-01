@@ -711,6 +711,7 @@ class ImbalanceBot:
             "wick5": 0,
             "dir5": 0,
             "close_ema": 0,
+            "all_ok": 0,
             "timestamp": 0,
         }
 
@@ -771,7 +772,7 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | Dir5: {c['dir5']} | "
-            f"CloseEMA: {c['close_ema']} | Cross: {c['cross']}"
+            f"CloseEMA: {c['close_ema']} | AllOk: {c['all_ok']} | Cross: {c['cross']}"
         )
         print("-" * 40)
         self.reset_counters(["timestamp"])
@@ -1251,6 +1252,7 @@ class ImbalanceBot:
             "wick5": 0,
             "dir5": 0,
             "close_ema": 0,
+            "all_ok": 0,
             "timestamp": 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
@@ -1991,6 +1993,17 @@ class ImbalanceBot:
                                     self.contadores["trend5"] += 1
                                 if passed_close_ema:
                                     self.contadores["close_ema"] += 1
+
+                                if (
+                                    passed_diff
+                                    and passed_strong
+                                    and passed_volume
+                                    and passed_trend
+                                    and wick5_ok
+                                    and dir_ok
+                                    and passed_close_ema
+                                ):
+                                    self.contadores["all_ok"] += 1
 
                                 lim_str = (
                                     f"{threshold:.6f}" if threshold is not None else "None"
