@@ -86,6 +86,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
         bot.last_candle_dir_5m[sym] = direction
+        bot.last_body_5m[sym] = 0.5
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -121,6 +122,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['trend5'], 0)
         self.assertEqual(c['wick5'], 0)
         self.assertEqual(c['close_ema'], 0)
+        self.assertEqual(c['dir5'], 0)
 
     def test_counters_increment_with_cross(self):
         bot, sym = self._setup_bot()
@@ -146,6 +148,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['trend5'], 1)
         self.assertEqual(c['wick5'], 1)
         self.assertEqual(c['close_ema'], 1)
+        self.assertEqual(c['dir5'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
@@ -173,6 +176,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
+        expected_body_5m = bot.last_body_5m[sym]
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
@@ -194,6 +198,7 @@ class GatedConditionTests(unittest.TestCase):
             body_limit=expected_body_limit,
             body_limit_max=expected_body_limit_max,
             body_ratio=expected_body_ratio,
+            body_5m=expected_body_5m,
             opp_wick_ratio=expected_opp_wick_ratio,
             wick5_ratio=expected_wick5_ratio,
             wick5_limit=WICK_5M_MAX_RATIO,
@@ -402,6 +407,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
+        expected_body_5m = bot.last_body_5m[sym]
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
@@ -423,6 +429,7 @@ class GatedConditionTests(unittest.TestCase):
             body_limit=expected_body_limit,
             body_limit_max=expected_body_limit_max,
             body_ratio=expected_body_ratio,
+            body_5m=expected_body_5m,
             opp_wick_ratio=expected_opp_wick_ratio,
             wick5_ratio=expected_wick5_ratio,
             wick5_limit=WICK_5M_MAX_RATIO,
@@ -594,14 +601,17 @@ class GatedConditionTests(unittest.TestCase):
         bot.contadores['trend5'] = 7
         bot.contadores['cross'] = 2
         bot.contadores['close_ema'] = 3
+        bot.contadores['dir5'] = 5
         bot.contadores['timestamp'] = 123
         with unittest.mock.patch('builtins.print') as mock_print:
             bot._log_counters(sym)
         self.assertEqual(bot.contadores['cross'], 2)
         self.assertEqual(bot.contadores['timestamp'], 0)
+        self.assertEqual(bot.contadores['dir5'], 5)
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
+        self.assertIn('Dir5: 5', printed_line)
         self.assertIn('Cross: 2', printed_line)
 
     def test_reader_body_ratio_positive_with_inverted_high_low(self):
