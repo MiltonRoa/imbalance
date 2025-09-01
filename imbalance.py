@@ -1420,6 +1420,7 @@ class ImbalanceBot:
         # 5) Precargar historiales, EMAs y ATR(1m)
         valid_symbols = []
         last_wick_tmp = {}
+        last_body_tmp = {}
         for s in self.symbols:
             try:
                 success = False
@@ -1472,9 +1473,11 @@ class ImbalanceBot:
                         high5 = float(last5[2])
                         low5 = float(last5[3])
                         close5 = float(last5[4])
+                        body5 = close5 - open5
                         _, wick_long = opp_wick_ok(open5, high5, low5, close5, "long")
                         _, wick_short = opp_wick_ok(open5, high5, low5, close5, "short")
                         last_wick_tmp[s] = {"long": wick_long, "short": wick_short}
+                        last_body_tmp[s] = body5
 
                     if len(self.high_history[s]) >= 5 and len(self.low_history[s]) >= 5:
                         success = True
@@ -1618,6 +1621,11 @@ class ImbalanceBot:
             s: last_wick_tmp.get(s, {"long": Decimal("0"), "short": Decimal("0")})
             for s in self.symbols
         }
+        self.last_body_5m = {
+            s: last_body_tmp.get(s, 0.0) for s in self.symbols
+        }
+        for s, body in self.last_body_5m.items():
+            self._last_debug.setdefault(s, {}).update({"body_5m": body})
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -1653,9 +1661,11 @@ class ImbalanceBot:
                         high5 = float(last5[2])
                         low5 = float(last5[3])
                         close5 = float(last5[4])
+                        body5 = close5 - open5
                         _, wick_long = opp_wick_ok(open5, high5, low5, close5, "long")
                         _, wick_short = opp_wick_ok(open5, high5, low5, close5, "short")
                         self.last_wick_5m[s] = {"long": wick_long, "short": wick_short}
+                        self.last_body_5m[s] = body5
             # ⚡ ADDED: cerrar el WebSocket para reconectar
             if self.ws:
                 await self.ws.close()  # ⚡ ADDED
