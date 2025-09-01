@@ -56,7 +56,7 @@ class DummyWS:
         raise StopAsyncIteration
 
 class GatedConditionTests(unittest.TestCase):
-    def _setup_bot(self):
+    def _setup_bot(self, direction="bullish"):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
         req = EMA_PERIOD + FIRST_DERIV_COUNT_1M + 1
@@ -85,6 +85,7 @@ class GatedConditionTests(unittest.TestCase):
         )
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
+        bot.last_candle_dir_5m[sym] = direction
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -511,6 +512,42 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['wick5'], 0)
         self.assertEqual(bot._last_debug[sym]['wick5_ratio'], bot.last_wick_5m[sym]['long'])
         mock_place.assert_not_called()
+
+    def test_long_blocked_when_last_5m_bearish(self):
+        bot, sym = self._setup_bot(direction="bearish")
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m',
+                          'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(unittest.mock.patch.object(
+            bot,
+            '_debug_state',
+            lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+        ))
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        mock_place.assert_not_called()
+        self.assertEqual(bot.contadores['wick5'], 0)
+
+    def test_short_blocked_when_last_5m_bullish(self):
+        bot, sym = self._setup_bot(direction="bullish")
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m',
+                          'data': {'k': {'o': '1.5', 'c': '1.0', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(unittest.mock.patch.object(
+            bot,
+            '_debug_state',
+            lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+        ))
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        mock_place.assert_not_called()
+        self.assertEqual(bot.contadores['wick5'], 0)
 
     def test_long_allows_when_body_ratio_above_min(self):
         bot, sym = self._setup_bot()
