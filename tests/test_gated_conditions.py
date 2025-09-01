@@ -537,7 +537,8 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         mock_place.assert_not_called()
-        self.assertEqual(bot.contadores['wick5'], 0)
+        self.assertEqual(bot.contadores['wick5'], 1)
+        self.assertEqual(bot.contadores['dir5'], 0)
 
     def test_short_blocked_when_last_5m_bullish(self):
         bot, sym = self._setup_bot(direction="bullish")
@@ -555,7 +556,8 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         mock_place.assert_not_called()
-        self.assertEqual(bot.contadores['wick5'], 0)
+        self.assertEqual(bot.contadores['wick5'], 1)
+        self.assertEqual(bot.contadores['dir5'], 0)
 
     def test_long_allows_when_body_ratio_above_min(self):
         bot, sym = self._setup_bot()

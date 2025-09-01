@@ -1884,17 +1884,20 @@ class ImbalanceBot:
                             )
                             if dir_ok:
                                 self.contadores["dir5"] += 1
-                            passed_wick5 = (
-                                wick5_ratio <= WICK_5M_MAX_RATIO and dir_ok
-                            )
-                            if passed_wick5:
+                            wick5_ok = wick5_ratio <= WICK_5M_MAX_RATIO
+                            if wick5_ok:
                                 self.contadores["wick5"] += 1
                             print(
                                 datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                                 f"[DEBUG_reader] {sym} Wick5m: {float(wick5_ratio):.6f} Lim: {float(WICK_5M_MAX_RATIO):.6f}",
                             )
                             self._last_debug.setdefault(sym, {}).update(
-                                {"wick5_ratio": wick5_ratio, "body_5m": body_5m}
+                                {
+                                    "wick5_ratio": wick5_ratio,
+                                    "body_5m": body_5m,
+                                    "dir_ok": dir_ok,
+                                    "wick5_ok": wick5_ok,
+                                }
                             )
 
                             atr_5m = self.atr_values.get(sym, 0)
@@ -2017,6 +2020,9 @@ class ImbalanceBot:
                                     f"{sym} – trend5 ok? {passed_trend} (total trend5: {self.contadores['trend5']})",
                                 )
                                 print(
+                                    f"{sym} – wick5 ok? {wick5_ok} (total wick5: {self.contadores['wick5']})",
+                                )
+                                print(
                                     f"{sym} – dir5 ok? {dir_ok} (total dir5: {self.contadores['dir5']})",
                                 )
                                 print(
@@ -2032,7 +2038,8 @@ class ImbalanceBot:
                                     and passed_strong
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_trend
-                                    and passed_wick5
+                                    and wick5_ok
+                                    and dir_ok
                                     and passed_close_ema
                                 ):
                                     if (
