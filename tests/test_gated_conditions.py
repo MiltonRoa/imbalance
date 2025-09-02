@@ -56,7 +56,7 @@ class DummyWS:
         raise StopAsyncIteration
 
 class GatedConditionTests(unittest.TestCase):
-    def _setup_bot(self, direction="bullish"):
+    def _setup_bot(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
         req = EMA_PERIOD + FIRST_DERIV_COUNT_1M + 1
@@ -85,9 +85,6 @@ class GatedConditionTests(unittest.TestCase):
         )
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
-        bot.last_body_5m[sym] = (
-            0.5 if direction == "bullish" else -0.5 if direction == "bearish" else 0
-        )
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -123,7 +120,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['trend5'], 0)
         self.assertEqual(c['wick5'], 0)
         self.assertEqual(c['close_ema'], 0)
-        self.assertEqual(c['dir5'], 0)
         self.assertEqual(c['all_ok'], 0)
 
     def test_counters_increment_with_cross(self):
@@ -150,7 +146,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['trend5'], 1)
         self.assertEqual(c['wick5'], 1)
         self.assertEqual(c['close_ema'], 1)
-        self.assertEqual(c['dir5'], 1)
         self.assertEqual(c['all_ok'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
@@ -179,7 +174,6 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
-        expected_body_5m = bot.last_body_5m[sym]
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
@@ -201,7 +195,6 @@ class GatedConditionTests(unittest.TestCase):
             body_limit=expected_body_limit,
             body_limit_max=expected_body_limit_max,
             body_ratio=expected_body_ratio,
-            body_5m=expected_body_5m,
             opp_wick_ratio=expected_opp_wick_ratio,
             wick5_ratio=expected_wick5_ratio,
             wick5_limit=WICK_5M_MAX_RATIO,
@@ -410,7 +403,6 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
         expected_wick5_ratio = bot.last_wick_5m[sym]['long']
-        expected_body_5m = bot.last_body_5m[sym]
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
@@ -432,7 +424,6 @@ class GatedConditionTests(unittest.TestCase):
             body_limit=expected_body_limit,
             body_limit_max=expected_body_limit_max,
             body_ratio=expected_body_ratio,
-            body_5m=expected_body_5m,
             opp_wick_ratio=expected_opp_wick_ratio,
             wick5_ratio=expected_wick5_ratio,
             wick5_limit=WICK_5M_MAX_RATIO,
@@ -523,65 +514,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot._last_debug[sym]['wick5_ratio'], bot.last_wick_5m[sym]['long'])
         mock_place.assert_not_called()
 
-    def test_long_blocked_when_last_5m_bearish(self):
-        bot, sym = self._setup_bot(direction="bearish")
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m',
-                          'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(unittest.mock.patch.object(
-            bot,
-            '_debug_state',
-            lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-        ))
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        self._run_reader(bot, ws, patches)
-        mock_place.assert_not_called()
-        self.assertEqual(bot.contadores['wick5'], 1)
-        self.assertEqual(bot.contadores['dir5'], 0)
-
-    def test_short_blocked_when_last_5m_bullish(self):
-        bot, sym = self._setup_bot(direction="bullish")
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m',
-                          'data': {'k': {'o': '1.5', 'c': '1.0', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(unittest.mock.patch.object(
-            bot,
-            '_debug_state',
-            lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-        ))
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        self._run_reader(bot, ws, patches)
-        mock_place.assert_not_called()
-        self.assertEqual(bot.contadores['wick5'], 1)
-        self.assertEqual(bot.contadores['dir5'], 0)
-
-    def test_long_allows_when_body_5m_missing(self):
-        bot, sym = self._setup_bot()
-        del bot.last_body_5m[sym]
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m',
-                          'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(unittest.mock.patch.object(
-            bot,
-            '_debug_state',
-            lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-        ))
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        with self.assertLogs('imbalance', level='WARNING') as log:
-            self._run_reader(bot, ws, patches)
-        self.assertTrue(any('Missing body_5m' in m for m in log.output))
-        self.assertEqual(bot.contadores['dir5'], 1)
-        mock_place.assert_called_once()
-
     def test_long_allows_when_body_ratio_above_min(self):
         bot, sym = self._setup_bot()
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.6', 'h': '1.65', 'l': '0.6', 'v': '1.2', 'x': True}}})
@@ -627,19 +559,16 @@ class GatedConditionTests(unittest.TestCase):
         bot.contadores['trend5'] = 7
         bot.contadores['cross'] = 2
         bot.contadores['close_ema'] = 3
-        bot.contadores['dir5'] = 5
         bot.contadores['all_ok'] = 4
         bot.contadores['timestamp'] = 123
         with unittest.mock.patch('builtins.print') as mock_print:
             bot._log_counters(sym)
         self.assertEqual(bot.contadores['cross'], 2)
         self.assertEqual(bot.contadores['timestamp'], 0)
-        self.assertEqual(bot.contadores['dir5'], 5)
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
         self.assertIn('AllOk: 4', printed_line)
-        self.assertIn('Dir5: 5', printed_line)
         self.assertIn('Cross: 2', printed_line)
 
     def test_reader_body_ratio_positive_with_inverted_high_low(self):

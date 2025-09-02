@@ -60,7 +60,6 @@ class Wick5mTests(unittest.TestCase):
         self.assertIn(f"{exp_long:.6f}", printed)
         self.assertIn(f"{exp_short:.6f}", printed)
         self.assertIn(f"{float(WICK_5M_MAX_RATIO):.6f}", printed)
-        self.assertIn('bullish', printed)
 
 
 if __name__ == '__main__':
