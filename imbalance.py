@@ -198,7 +198,6 @@ async def place_futures_order_async(
     body_limit=None,
     body_limit_max=None,
     body_ratio=None,
-    body_5m=None,
     opp_wick_ratio=None,
     wick5_ratio=None,
     wick5_limit=None,
@@ -263,7 +262,6 @@ async def place_futures_order_async(
                 f"{body_ratio:.6f}" if body_ratio is not None else "None"
             )
             body_ratio_min_str = f"{BODY_RATIO_MIN:.6f}"
-            body5_str = f"{body_5m:.6f}" if body_5m is not None else "None"
             opp_wick_ratio_str = (
                 f"{opp_wick_ratio:.6f}" if opp_wick_ratio is not None else "None"
             )
@@ -305,7 +303,6 @@ async def place_futures_order_async(
                                 + f"Vol: {vol_str} volume_threshold: {threshold_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
-                                + f"Body5m: {body5_str} | "
                                 + f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
                                 + f"Wick5m: {wick5_ratio_str}/{wick5_limit_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
@@ -664,8 +661,6 @@ class ImbalanceBot:
         self.last_wick_cross = {}
         # Últimas razones de mecha (5m) por símbolo
         self.last_wick_5m = {}
-        # Último cuerpo de la vela 5m por símbolo
-        self.last_body_5m = {}
 
         # EMAs para las señales por cruce
         self.ema9 = {}
@@ -709,7 +704,6 @@ class ImbalanceBot:
             "cross": 0,
             "trend5": 0,
             "wick5": 0,
-            "dir5": 0,
             "close_ema": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -771,7 +765,7 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | Dir5: {c['dir5']} | "
+            f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | "
             f"CloseEMA: {c['close_ema']} | AllOk: {c['all_ok']} | Cross: {c['cross']}"
         )
         print("-" * 40)
@@ -884,7 +878,6 @@ class ImbalanceBot:
         body_limit = last.get("body_limit")
         body_limit_max = last.get("body_limit_max")
         body_ratio = last.get("body_ratio")
-        body_5m = last.get("body_5m")
         if (
             close_price is not None
             and open_price is not None
@@ -926,7 +919,6 @@ class ImbalanceBot:
         body_ratio_str = (
             f"{body_ratio:.6f}" if body_ratio is not None else "None"
         )
-        body_5m_str = f"{body_5m:.6f}" if body_5m is not None else "None"
         wick1_ratio_str = (
             f"{wick1_ratio:.6f}" if wick1_ratio is not None else "None"
         )
@@ -953,7 +945,6 @@ class ImbalanceBot:
             f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
-            f"Body5m: {body_5m_str} "
             f"Wick1m: {wick1_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
             f"Wick5m: {wick5_ratio_str}/{float(WICK_5M_MAX_RATIO):.6f} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
@@ -1250,7 +1241,6 @@ class ImbalanceBot:
             "cross": 0,
             "trend5": 0,
             "wick5": 0,
-            "dir5": 0,
             "close_ema": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -1420,7 +1410,6 @@ class ImbalanceBot:
         # 5) Precargar historiales, EMAs y ATR(1m)
         valid_symbols = []
         last_wick_tmp = {}
-        last_body_tmp = {}
         for s in self.symbols:
             try:
                 success = False
@@ -1473,11 +1462,9 @@ class ImbalanceBot:
                         high5 = float(last5[2])
                         low5 = float(last5[3])
                         close5 = float(last5[4])
-                        body5 = close5 - open5
                         _, wick_long = opp_wick_ok(open5, high5, low5, close5, "long")
                         _, wick_short = opp_wick_ok(open5, high5, low5, close5, "short")
                         last_wick_tmp[s] = {"long": wick_long, "short": wick_short}
-                        last_body_tmp[s] = body5
 
                     if len(self.high_history[s]) >= 5 and len(self.low_history[s]) >= 5:
                         success = True
@@ -1621,11 +1608,6 @@ class ImbalanceBot:
             s: last_wick_tmp.get(s, {"long": Decimal("0"), "short": Decimal("0")})
             for s in self.symbols
         }
-        self.last_body_5m = {
-            s: last_body_tmp.get(s, 0.0) for s in self.symbols
-        }
-        for s, body in self.last_body_5m.items():
-            self._last_debug.setdefault(s, {}).update({"body_5m": body})
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -1661,11 +1643,9 @@ class ImbalanceBot:
                         high5 = float(last5[2])
                         low5 = float(last5[3])
                         close5 = float(last5[4])
-                        body5 = close5 - open5
                         _, wick_long = opp_wick_ok(open5, high5, low5, close5, "long")
                         _, wick_short = opp_wick_ok(open5, high5, low5, close5, "short")
                         self.last_wick_5m[s] = {"long": wick_long, "short": wick_short}
-                        self.last_body_5m[s] = body5
             # ⚡ ADDED: cerrar el WebSocket para reconectar
             if self.ws:
                 await self.ws.close()  # ⚡ ADDED
@@ -1879,20 +1859,6 @@ class ImbalanceBot:
                             upper = last_wicks.get("long", Decimal("0"))
                             lower = last_wicks.get("short", Decimal("0"))
                             wick5_ratio = upper if cross_long else lower
-                            body_5m = self.last_body_5m.get(sym)
-                            if body_5m is None:
-                                dir_ok = True
-                                logger.warning(
-                                    "Missing body_5m for %s; skipping directional check",
-                                    sym,
-                                )
-                            else:
-                                dir_ok = (
-                                    (cross_long and body_5m > 0)
-                                    or (cross_short and body_5m < 0)
-                                )
-                            if dir_ok:
-                                self.contadores["dir5"] += 1
                             wick5_ok = wick5_ratio <= WICK_5M_MAX_RATIO
                             if wick5_ok:
                                 self.contadores["wick5"] += 1
@@ -1903,8 +1869,6 @@ class ImbalanceBot:
                             self._last_debug.setdefault(sym, {}).update(
                                 {
                                     "wick5_ratio": wick5_ratio,
-                                    "body_5m": body_5m,
-                                    "dir_ok": dir_ok,
                                     "wick5_ok": wick5_ok,
                                 }
                             )
@@ -2007,7 +1971,6 @@ class ImbalanceBot:
                                     and passed_volume
                                     and passed_trend
                                     and wick5_ok
-                                    and dir_ok
                                     and passed_close_ema
                                 ):
                                     self.contadores["all_ok"] += 1
@@ -2043,9 +2006,6 @@ class ImbalanceBot:
                                     f"{sym} – wick5 ok? {wick5_ok} (total wick5: {self.contadores['wick5']})",
                                 )
                                 print(
-                                    f"{sym} – dir5 ok? {dir_ok} (total dir5: {self.contadores['dir5']})",
-                                )
-                                print(
                                     f"{sym} – closeEMA ok? {passed_close_ema}"
                                 )
                                 self.contadores["timestamp"] += 1
@@ -2059,7 +2019,6 @@ class ImbalanceBot:
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_trend
                                     and wick5_ok
-                                    and dir_ok
                                     and passed_close_ema
                                 ):
                                     if (
@@ -2100,7 +2059,6 @@ class ImbalanceBot:
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
                                                 body_ratio=body_ratio,
-                                                body_5m=self.last_body_5m.get(sym),
                                                 opp_wick_ratio=opp_wick_ratio,
                                                 wick5_ratio=wick5_ratio,
                                                 wick5_limit=WICK_5M_MAX_RATIO,
@@ -2149,7 +2107,6 @@ class ImbalanceBot:
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
                                                 body_ratio=body_ratio,
-                                                body_5m=self.last_body_5m.get(sym),
                                                 opp_wick_ratio=opp_wick_ratio,
                                                 wick5_ratio=wick5_ratio,
                                                 wick5_limit=WICK_5M_MAX_RATIO,
@@ -2176,25 +2133,14 @@ class ImbalanceBot:
                     _, wick_short = opp_wick_ok(
                         open_5m, high_5m, low_5m, close_5m, "short"
                     )
-                    direction = (
-                        "bullish"
-                        if close_5m > open_5m
-                        else "bearish"
-                        if close_5m < open_5m
-                        else "neutral"
-                    )
-                    body_5m = close_5m - open_5m
                     self.last_wick_5m[sym] = {
                         "long": wick_long,
                         "short": wick_short,
                     }
-                    self.last_body_5m[sym] = body_5m
                     self._last_debug.setdefault(sym, {}).update(
                         {
-                            "candle_dir_5m": direction,
                             "wick_long": wick_long,
                             "wick_short": wick_short,
-                            "body_5m": body_5m,
                         }
                     )
                     print(
@@ -2207,8 +2153,6 @@ class ImbalanceBot:
                         f"{wick_long:.6f}",
                         ", wick_short:",
                         f"{wick_short:.6f}",
-                        ", direction:",
-                        direction,
                         ", lim:",
                         f"{float(WICK_5M_MAX_RATIO):.6f}",
                     )
