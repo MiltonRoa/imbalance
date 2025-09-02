@@ -101,15 +101,6 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("Wick1m: 0.100000", printed)
         self.assertIn("Wick5m: 0.200000", printed)
 
-    def test_body5m_logged_from_last_debug(self):
-        bot = ImbalanceBot('k', 's')
-        sym = 'TESTUSDT'
-        bot._last_debug[sym] = {"body_5m": 0.4}
-        with patch('builtins.print') as mock_print:
-            bot._debug_state(sym)
-        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn("Body5m: 0.400000", printed)
-
     def test_place_futures_order_async_formats_n_pae5(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -174,7 +165,6 @@ class DebugStateTests(unittest.TestCase):
                             tp2=1.3,
                             trend_strength=0.5,
                             diff5=0.3,
-                            body_5m=0.4,
                             opp_wick_ratio=0.2,
                             wick5_ratio=0.1,
                             wick5_limit=0.5,
@@ -196,7 +186,6 @@ class DebugStateTests(unittest.TestCase):
             f"OppWick: {0.2:.6f}/{float(OPP_WICK_MAX_RATIO):.6f}", sent_text
         )
         self.assertIn("Wick5m: 0.100000/0.500000", sent_text)
-        self.assertIn("Body5m: 0.400000", sent_text)
         self.assertIn("CloseEMA: None/None", sent_text)
         self.assertIn("Trend: 0.500000", sent_text)
         self.assertIn("TP1:", sent_text)
