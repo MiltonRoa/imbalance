@@ -169,6 +169,8 @@ class DebugStateTests(unittest.TestCase):
                             wick5_ratio=0.1,
                             wick5_limit=0.5,
                             pae_norm_5m=0.5,
+                            open_5m=0.8,
+                            close_5m=1.1,
                         )
                     )
 
@@ -188,6 +190,8 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("Wick5m: 0.100000/0.500000", sent_text)
         self.assertIn("CloseEMA: None/None", sent_text)
         self.assertIn("Trend: 0.500000", sent_text)
+        self.assertIn("Open5m: 0.800000", sent_text)
+        self.assertIn("Close5m: 1.100000", sent_text)
         self.assertIn("TP1:", sent_text)
         self.assertIn("TP2:", sent_text)
         self.assertNotIn("FD1m", sent_text)

@@ -205,6 +205,8 @@ async def place_futures_order_async(
     close_ema_diff=None,
     close_ema_limit=None,
     pae_norm_5m=None,
+    open_5m=None,
+    close_5m=None,
 ):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y dos órdenes
@@ -283,6 +285,8 @@ async def place_futures_order_async(
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
             )
             pae_limit_str = f"{SLOPE_THRESHOLD:.6f}"
+            open_5m_str = f"{open_5m:.6f}" if open_5m is not None else "None"
+            close_5m_str = f"{close_5m:.6f}" if close_5m is not None else "None"
 
             max_retries = 3
             delay = 1
@@ -306,7 +310,8 @@ async def place_futures_order_async(
                                 + f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
                                 + f"Wick5m: {wick5_ratio_str}/{wick5_limit_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
-                                + f"ATR1m: {atr1m_str}"
+                                + f"ATR1m: {atr1m_str} | "
+                                + f"Open5m: {open_5m_str} Close5m: {close_5m_str}"
                             ),
                         },
                     )
@@ -661,6 +666,8 @@ class ImbalanceBot:
         self.last_wick_cross = {}
         # Últimas razones de mecha (5m) por símbolo
         self.last_wick_5m = {}
+        # Últimos valores open/close de vela 5m cerrada
+        self.last_oc_5m = {}
 
         # EMAs para las señales por cruce
         self.ema9 = {}
@@ -706,6 +713,7 @@ class ImbalanceBot:
             "wick5": 0,
             "close_ema": 0,
             "all_ok": 0,
+            "candle5_dir": 0,
             "timestamp": 0,
         }
 
@@ -766,10 +774,11 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | "
-            f"CloseEMA: {c['close_ema']} | AllOk: {c['all_ok']} | Cross: {c['cross']}"
+            f"CloseEMA: {c['close_ema']} | AllOk: {c['all_ok']} | Cross: {c['cross']} | "
+            f"Candle5Dir: {c['candle5_dir']}"
         )
         print("-" * 40)
-        self.reset_counters(["timestamp"])
+        self.reset_counters(["timestamp", "candle5_dir"])
 
     def limpiar_entradas_antiguas(self, timestamp_actual, ventana=180000):
         limite = timestamp_actual - ventana
@@ -1855,6 +1864,28 @@ class ImbalanceBot:
                         )
 
                         if cross_long or cross_short:
+                            oc = self.last_oc_5m.get(sym, {})
+                            open_5m = oc.get("open")
+                            close_5m = oc.get("close")
+                            candle5_dir_ok = False
+                            if open_5m is not None and close_5m is not None:
+                                if cross_long and close_5m > open_5m:
+                                    candle5_dir_ok = True
+                                elif cross_short and close_5m < open_5m:
+                                    candle5_dir_ok = True
+                                if candle5_dir_ok:
+                                    self.contadores["candle5_dir"] += 1
+                            print(
+                                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                                f"[DEBUG_candle5_dir] {sym} open_5m: {open_5m} close_5m: {close_5m} ok?: {candle5_dir_ok}",
+                            )
+                            self._last_debug.setdefault(sym, {}).update(
+                                {
+                                    "open_5m": open_5m,
+                                    "close_5m": close_5m,
+                                }
+                            )
+
                             last_wicks = self.last_wick_5m.get(sym, {})
                             upper = last_wicks.get("long", Decimal("0"))
                             lower = last_wicks.get("short", Decimal("0"))
@@ -1972,6 +2003,7 @@ class ImbalanceBot:
                                     and passed_trend
                                     and wick5_ok
                                     and passed_close_ema
+                                    and candle5_dir_ok
                                 ):
                                     self.contadores["all_ok"] += 1
 
@@ -2020,6 +2052,7 @@ class ImbalanceBot:
                                     and passed_trend
                                     and wick5_ok
                                     and passed_close_ema
+                                    and candle5_dir_ok
                                 ):
                                     if (
                                         cross_long
@@ -2066,6 +2099,8 @@ class ImbalanceBot:
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
                                                 pae_norm_5m=pae_norm_5m,
+                                                open_5m=open_5m,
+                                                close_5m=close_5m,
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
@@ -2114,6 +2149,8 @@ class ImbalanceBot:
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
                                                 pae_norm_5m=pae_norm_5m,
+                                                open_5m=open_5m,
+                                                close_5m=close_5m,
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
@@ -2133,6 +2170,7 @@ class ImbalanceBot:
                     _, wick_short = opp_wick_ok(
                         open_5m, high_5m, low_5m, close_5m, "short"
                     )
+                    self.last_oc_5m[sym] = {"open": open_5m, "close": close_5m}
                     self.last_wick_5m[sym] = {
                         "long": wick_long,
                         "short": wick_short,
@@ -2147,6 +2185,8 @@ class ImbalanceBot:
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                         "[DEBUG_wick5]   → Vela 5m cerrada para",
                         sym,
+                        ", open:",
+                        open_5m,
                         ", close:",
                         close_5m,
                         ", wick_long:",
