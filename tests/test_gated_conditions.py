@@ -85,6 +85,7 @@ class GatedConditionTests(unittest.TestCase):
         )
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
+        bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0}
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -202,6 +203,8 @@ class GatedConditionTests(unittest.TestCase):
             close_ema_diff=expected_close_ema_diff,
             close_ema_limit=expected_close_ema_limit,
             pae_norm_5m=expected_pae_norm_5m,
+            open_5m=bot.last_oc_5m[sym]['open'],
+            close_5m=bot.last_oc_5m[sym]['close'],
         )
 
     def test_diff_exceeds_upper_limit_blocks_entry(self):
@@ -431,6 +434,8 @@ class GatedConditionTests(unittest.TestCase):
             close_ema_diff=expected_close_ema_diff,
             close_ema_limit=expected_close_ema_limit,
             pae_norm_5m=expected_pae_norm_5m,
+            open_5m=bot.last_oc_5m[sym]['open'],
+            close_5m=bot.last_oc_5m[sym]['close'],
         )
 
     def test_long_fails_when_body_below_threshold(self):
@@ -560,16 +565,39 @@ class GatedConditionTests(unittest.TestCase):
         bot.contadores['cross'] = 2
         bot.contadores['close_ema'] = 3
         bot.contadores['all_ok'] = 4
+        bot.contadores['candle5_dir'] = 5
         bot.contadores['timestamp'] = 123
         with unittest.mock.patch('builtins.print') as mock_print:
             bot._log_counters(sym)
         self.assertEqual(bot.contadores['cross'], 2)
         self.assertEqual(bot.contadores['timestamp'], 0)
+        self.assertEqual(bot.contadores['candle5_dir'], 0)
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
         self.assertIn('AllOk: 4', printed_line)
         self.assertIn('Cross: 2', printed_line)
+        self.assertIn('Candle5Dir: 5', printed_line)
+
+    def test_candle5_dir_counter_increments(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m',
+                          'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        patches.enter_context(unittest.mock.patch.object(bot, '_log_counters', lambda *a, **k: None))
+        self._run_reader(bot, ws, patches)
+        self.assertEqual(bot.contadores['candle5_dir'], 1)
 
     def test_reader_body_ratio_positive_with_inverted_high_low(self):
         bot, sym = self._setup_bot()

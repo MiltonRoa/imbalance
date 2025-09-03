@@ -57,6 +57,10 @@ class Wick5mTests(unittest.TestCase):
             ' '.join(map(str, call.args)) for call in mock_print.call_args_list
         )
         self.assertIn('[DEBUG_wick5]', printed)
+        self.assertIn('open:', printed)
+        self.assertIn('close:', printed)
+        self.assertIn('open: 1', printed)
+        self.assertIn('close: 2', printed)
         self.assertIn(f"{exp_long:.6f}", printed)
         self.assertIn(f"{exp_short:.6f}", printed)
         self.assertIn(f"{float(WICK_5M_MAX_RATIO):.6f}", printed)
