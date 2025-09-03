@@ -571,7 +571,9 @@ class GatedConditionTests(unittest.TestCase):
             bot._log_counters(sym)
         self.assertEqual(bot.contadores['cross'], 2)
         self.assertEqual(bot.contadores['timestamp'], 0)
-        self.assertEqual(bot.contadores['candle5_dir'], 0)
+        # ``candle5_dir`` ya no se reinicia, se conserva el valor previo
+        # hasta que el bot se refiltre o se reinicie por completo.
+        self.assertEqual(bot.contadores['candle5_dir'], 5)
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
