@@ -778,7 +778,11 @@ class ImbalanceBot:
             f"Candle5Dir: {c['candle5_dir']}"
         )
         print("-" * 40)
-        self.reset_counters(["timestamp", "candle5_dir"])
+        # Mantener ``candle5_dir`` entre señales permite que el bot recuerde
+        # la dirección de la vela de 5 minutos hasta que ocurra un
+        # refiltrado o se reinicie por completo.  Solo reiniciamos el
+        # contador de ``timestamp`` para marcar la nueva etapa.
+        self.reset_counters(["timestamp"])
 
     def limpiar_entradas_antiguas(self, timestamp_actual, ventana=180000):
         limite = timestamp_actual - ventana
