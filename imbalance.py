@@ -1252,6 +1252,7 @@ class ImbalanceBot:
             "wick5": 0,
             "close_ema": 0,
             "all_ok": 0,
+            "candle5_dir": 0,
             "timestamp": 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
