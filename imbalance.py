@@ -2093,10 +2093,12 @@ class ImbalanceBot:
                                             f"{sym} – trend_strength: {trend_strength:.6f}"
                                         )
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
+                                            # Mercado fuerte: SL=1.2×ATR, TP1=1.0×ATR, TP2=1.4×ATR
                                             sl = close_price - atr_5m * 1.2
                                             tp1 = close_price + atr_5m * 1.0
                                             tp2 = close_price + atr_5m * 1.4
                                         else:
+                                            # Mercado débil/rango: SL=1.0×ATR, TP1=1.0×ATR, sin TP2
                                             sl = close_price - atr_5m * 1.0
                                             tp1 = close_price + atr_5m * 1.0
                                             tp2 = None
@@ -2143,10 +2145,12 @@ class ImbalanceBot:
                                             f"{sym} – trend_strength: {trend_strength:.6f}"
                                         )
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
+                                            # Mercado fuerte: SL=1.2×ATR, TP1=1.0×ATR, TP2=1.4×ATR
                                             sl = close_price + atr_5m * 1.2
                                             tp1 = close_price - atr_5m * 1.0
                                             tp2 = close_price - atr_5m * 1.4
                                         else:
+                                            # Mercado débil/rango: SL=1.0×ATR, TP1=1.0×ATR, sin TP2
                                             sl = close_price + atr_5m * 1.0
                                             tp1 = close_price - atr_5m * 1.0
                                             tp2 = None
