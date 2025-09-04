@@ -46,11 +46,11 @@ beneficio en función de la fortaleza de la tendencia:
 trend_strength = abs(EMA9_5m - EMA26_5m) / ATR14_5m
 ```
 
-- Si `trend_strength ≥ 0.8` (mercado fuerte) se fija `SL = 1.0 × ATR5m` y se
-  programan dos `TAKE_PROFIT_MARKET`: `TP1 = 1.2 × ATR5m` y `TP2 = 1.8 × ATR5m`
-  repartiendo la posición en partes iguales.
-- Si `trend_strength < 0.8` (mercado débil/rango) se utiliza `SL = 0.9 × ATR5m`
-  con un único `TP = 0.9 × ATR5m` para el 100% de la posición.
+ - Si `trend_strength ≥ 0.8` (mercado fuerte) se fija `SL = 1.2 × ATR5m` y se
+   programan dos `TAKE_PROFIT_MARKET`: `TP1 = 1.0 × ATR5m` y `TP2 = 1.4 × ATR5m`,
+   dividiendo la posición en un 60 % y 40 % respectivamente.
+ - Si `trend_strength < 0.8` (mercado débil/rango) se utiliza `SL = 1.0 × ATR5m`
+   con un único `TP = 1.0 × ATR5m` para el 100 % de la posición.
 
 No se utilizan trailing stops; el SL y los TP se fijan al entrar. Cuando la
 posición se cierra por cualquier motivo se cancelan las órdenes restantes
