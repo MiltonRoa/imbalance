@@ -435,7 +435,8 @@ async def place_futures_order_async(
 
     # 8) Calcular quantity base y ajustarla a stepSize
     qty = math.floor(raw_qty / step_size) * step_size
-    quantity = float(f"{qty:.{precision_qty}f}")
+    quantity_num = qty
+    quantity = f"{quantity_num:.{precision_qty}f}"
     print(
         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
         "– Cantidad inicial formateada (quantity):",
@@ -443,8 +444,9 @@ async def place_futures_order_async(
     )
 
     # 9) Asegurar que quantity >= minQty
-    if quantity < min_qty:
-        quantity = min_qty
+    if quantity_num < min_qty:
+        quantity_num = min_qty
+        quantity = f"{quantity_num:.{precision_qty}f}"
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             "– Ajuste quantity a min_qty:",
@@ -453,13 +455,14 @@ async def place_futures_order_async(
 
     # 10) Asegurar que (quantity × entry) >= minNotional
     if min_notional > 0:
-        nominal = quantity * float(entry)
+        nominal = quantity_num * float(entry)
         if nominal < min_notional:
             needed_qty = min_notional / float(entry)
             qty2 = math.floor(needed_qty / step_size) * step_size
             if qty2 < min_qty:
                 qty2 = min_qty
-            quantity = float(f"{qty2:.{precision_qty}f}")
+            quantity_num = qty2
+            quantity = f"{quantity_num:.{precision_qty}f}"
             print(
                 datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                 "– Ajuste quantity por minNotional:",
@@ -468,21 +471,19 @@ async def place_futures_order_async(
 
     # 11) Calcular cantidades parciales para TP1 y TP2
     if tp2 is not None:
-        qty_tp1 = math.floor((quantity * 0.6) / step_size) * step_size
-        qty_tp2 = quantity - qty_tp1
-        qty_tp2 = math.floor(qty_tp2 / step_size) * step_size
+        qty_tp1_num = math.floor((quantity_num * 0.6) / step_size) * step_size
+        qty_tp2_num = quantity_num - qty_tp1_num
+        qty_tp2_num = math.floor(qty_tp2_num / step_size) * step_size
     else:
-        qty_tp1 = math.floor(quantity / step_size) * step_size
-        qty_tp2 = 0.0
-    qty_tp1 = float(f"{qty_tp1:.{precision_qty}f}")
-    qty_tp2 = float(f"{qty_tp2:.{precision_qty}f}")
+        qty_tp1_num = math.floor(quantity_num / step_size) * step_size
+        qty_tp2_num = 0.0
+    qty_tp1 = f"{qty_tp1_num:.{precision_qty}f}"
+    qty_tp2 = f"{qty_tp2_num:.{precision_qty}f}"
 
     # 12) Formatear SL y TPs al tickSize correspondiente
-    sl_price = float(f"{sl:.{precision_price}f}")
-    tp1_price = float(f"{tp1:.{precision_price}f}")
-    tp2_price = (
-        float(f"{tp2:.{precision_price}f}") if tp2 is not None else None
-    )
+    sl_price = f"{sl:.{precision_price}f}"
+    tp1_price = f"{tp1:.{precision_price}f}"
+    tp2_price = f"{tp2:.{precision_price}f}" if tp2 is not None else None
     if tp2 is not None:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -542,7 +543,7 @@ async def place_futures_order_async(
             symbol=sym,
             side=opposite,
             type="STOP_MARKET",
-            stopPrice=f"{sl_price}",
+            stopPrice=sl_price,
             closePosition=True,
         )
         print(
@@ -568,8 +569,8 @@ async def place_futures_order_async(
             symbol=sym,
             side=opposite,
             type="TAKE_PROFIT_MARKET",
-            stopPrice=f"{tp1_price}",
-            quantity=f"{qty_tp1:.{precision_qty}f}",
+            stopPrice=tp1_price,
+            quantity=qty_tp1,
             reduceOnly=True,
         )
         print(
@@ -583,8 +584,8 @@ async def place_futures_order_async(
                 symbol=sym,
                 side=opposite,
                 type="TAKE_PROFIT_MARKET",
-                stopPrice=f"{tp2_price}",
-                quantity=f"{qty_tp2:.{precision_qty}f}",
+                stopPrice=tp2_price,
+                quantity=qty_tp2,
                 reduceOnly=True,
             )
             print(
