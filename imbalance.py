@@ -471,9 +471,22 @@ async def place_futures_order_async(
 
     # 11) Calcular cantidades parciales para TP1 y TP2
     if tp2 is not None:
-        qty_tp1_num = math.floor((quantity_num * 0.6) / step_size) * step_size
-        qty_tp2_num = quantity_num - qty_tp1_num
-        qty_tp2_num = math.floor(qty_tp2_num / step_size) * step_size
+        if quantity_num < 2 * step_size:
+            tp2 = None
+            qty_tp1_num = math.floor(quantity_num / step_size) * step_size
+            qty_tp2_num = 0.0
+        else:
+            qty_tp1_num = math.floor((quantity_num * 0.6) / step_size) * step_size
+            qty_tp2_num = quantity_num - qty_tp1_num
+            qty_tp2_num = math.floor(qty_tp2_num / step_size) * step_size
+            if qty_tp1_num < step_size or qty_tp2_num < step_size:
+                tp2 = None
+                qty_tp1_num = quantity_num
+                qty_tp2_num = 0.0
+            else:
+                remainder = quantity_num - (qty_tp1_num + qty_tp2_num)
+                if remainder > 0:
+                    qty_tp1_num += remainder
     else:
         qty_tp1_num = math.floor(quantity_num / step_size) * step_size
         qty_tp2_num = 0.0
