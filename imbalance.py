@@ -549,8 +549,31 @@ async def place_futures_order_async(
         )
         return False
 
-    # 14) Programar SL (STOP_MARKET)
     opposite = Client.SIDE_SELL if signal == "long" else Client.SIDE_BUY
+
+    async def _close_position():
+        """Cierra inmediatamente la posición abierta y espera confirmación."""
+        try:
+            await client.futures_create_order(
+                symbol=sym,
+                side=opposite,
+                type="MARKET",
+                quantity=quantity,
+                reduceOnly=True,
+            )
+            for _ in range(5):
+                pos = await client.futures_position_information(symbol=sym)
+                if not pos:
+                    break
+                amt = abs(float(pos[0].get("positionAmt", "0")))
+                if amt < 1e-8:
+                    break
+                await asyncio.sleep(ORDER_CHECK_INTERVAL)
+        except Exception as err:
+            logger.exception("Error al cerrar posición para %s", sym, exc_info=err)
+
+    # 14) Programar SL y TP dentro de una transacción lógica
+    trade_info = None
     try:
         sl_order = await client.futures_create_order(
             symbol=sym,
@@ -562,22 +585,7 @@ async def place_futures_order_async(
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), "– SL programado a", sl_price
         )
-    except BinanceAPIException as e:
-        print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), "– ERROR SL (", sym, "):", e)
-        return False
-    except Exception as e:
-        print(
-            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "– ERROR GENÉRICO SL (",
-            sym,
-            "):",
-            e,
-        )
-        return False
 
-    # 15) Programar TAKE_PROFIT_MARKET
-    trade_info = None
-    try:
         tp_order1 = await client.futures_create_order(
             symbol=sym,
             side=opposite,
@@ -617,17 +625,16 @@ async def place_futures_order_async(
                 "moved_be": False,
             }
             bot.active_trades[sym] = trade_info
-    except BinanceAPIException as e:
-        print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), "– ERROR TP (", sym, "):", e)
-        return False
     except Exception as e:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "– ERROR GENÉRICO TP (",
+            "– ERROR al programar SL/TP (",
             sym,
             "):",
             e,
         )
+        logger.error("Fallo al programar SL/TP para %s", sym, exc_info=e)
+        await _close_position()
         return False
 
     if trade_info is not None:
