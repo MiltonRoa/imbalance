@@ -733,6 +733,7 @@ class ImbalanceBot:
             "trend5": 0,
             "wick5": 0,
             "close_ema": 0,
+            "ema_compare": 0,
             "all_ok": 0,
             "candle5_dir": 0,
             "timestamp": 0,
@@ -795,7 +796,7 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Trend5: {c['trend5']} | Wick5: {c['wick5']} | "
-            f"CloseEMA: {c['close_ema']} | AllOk: {c['all_ok']} | Cross: {c['cross']} | "
+            f"CloseEMA: {c['close_ema']} | EmaCmp: {c['ema_compare']} | AllOk: {c['all_ok']} | Cross: {c['cross']} | "
             f"Candle5Dir: {c['candle5_dir']}"
         )
         print("-" * 40)
@@ -1276,6 +1277,7 @@ class ImbalanceBot:
             "trend5": 0,
             "wick5": 0,
             "close_ema": 0,
+            "ema_compare": 0,
             "all_ok": 0,
             "candle5_dir": 0,
             "timestamp": 0,
@@ -1793,9 +1795,23 @@ class ImbalanceBot:
                             sym, deque(maxlen=FIRST_DERIV_COUNT_1M)
                         )
                         ema_hist.append(ema9_tmp)
+                        ema_prev = ema_hist[-2] if len(ema_hist) >= 2 else None
                         if len(ema_hist) >= 2:
                             fd_val = ema_hist[-1] - ema_hist[-2]
                             fd_hist.append(fd_val)
+                        if ema_prev is None:
+                            passed_ema_compare = True
+                        else:
+                            passed_ema_compare = False
+                            if cross_long:
+                                passed_ema_compare = ema9_tmp > ema_prev
+                            elif cross_short:
+                                passed_ema_compare = ema9_tmp < ema_prev
+                            if passed_ema_compare:
+                                self.contadores["ema_compare"] += 1
+                        self._last_debug.setdefault(sym, {}).update(
+                            {"ema_prev": ema_prev, "ema9_tmp": ema9_tmp}
+                        )
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                             f"[DEBUG_PAE] {sym} FD: "
@@ -2029,6 +2045,7 @@ class ImbalanceBot:
                                     and passed_trend
                                     and wick5_ok
                                     and passed_close_ema
+                                    and passed_ema_compare
                                     and candle5_dir_ok
                                 ):
                                     self.contadores["all_ok"] += 1
@@ -2066,6 +2083,9 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – closeEMA ok? {passed_close_ema}"
                                 )
+                                print(
+                                    f"{sym} – emaCompare ok? {passed_ema_compare} (total ema_compare: {self.contadores['ema_compare']})"
+                                )
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
 
@@ -2078,6 +2098,7 @@ class ImbalanceBot:
                                     and passed_trend
                                     and wick5_ok
                                     and passed_close_ema
+                                    and passed_ema_compare
                                     and candle5_dir_ok
                                 ):
                                     if (
