@@ -30,6 +30,7 @@ from imbalance import (
     EMA_TREND_COUNT_5M,
     VOLUME_WINDOW,
     VOLUME_PERCENTILE,
+    VOLUME_MAX_PERCENTILE,
     _calc_percentile,
     EMA_COMPARE_COUNT,
 )
@@ -78,10 +79,13 @@ class EmaCompareCountTests(unittest.TestCase):
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
         bot.volume_history[sym] = deque(
-            [1.0] * VOLUME_WINDOW, maxlen=VOLUME_WINDOW
+            [1.0] * 40 + [2.0] * 10, maxlen=VOLUME_WINDOW
         )
         bot.volume_threshold[sym] = _calc_percentile(
             bot.volume_history[sym], VOLUME_PERCENTILE
+        )
+        bot.volume_max_threshold[sym] = _calc_percentile(
+            bot.volume_history[sym], VOLUME_MAX_PERCENTILE
         )
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
@@ -132,6 +136,18 @@ class EmaCompareCountTests(unittest.TestCase):
             )
             self._run_reader(bot, ws, patches)
             self.assertEqual(bot.contadores["ema_compare"], 1)
+            expected_max = _calc_percentile(
+                list(bot.volume_history[sym])[:-1], VOLUME_MAX_PERCENTILE
+            )
+            self.assertEqual(
+                bot._last_debug[sym]["volume_threshold_max"], expected_max
+            )
+            expected_max = _calc_percentile(
+                list(bot.volume_history[sym])[:-1], VOLUME_MAX_PERCENTILE
+            )
+            self.assertEqual(
+                bot._last_debug[sym]["volume_threshold_max"], expected_max
+            )
 
             # Failing case
             bot, sym = self._setup_bot([1.3, 1.2])
