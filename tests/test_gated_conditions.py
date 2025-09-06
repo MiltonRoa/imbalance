@@ -39,6 +39,7 @@ from imbalance import (
     VOLUME_MAX_PERCENTILE,
     _calc_percentile,
     place_futures_order_async,
+    EMA_COMPARE_COUNT,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -214,9 +215,12 @@ class GatedConditionTests(unittest.TestCase):
                 expected_tp2,
             ),
         )
+        emas_expected = list(
+            reversed(list(bot.ema_history[sym])[-EMA_COMPARE_COUNT:])
+        )
         self.assertEqual(
             kwargs['emas'],
-            [bot._last_debug[sym]['ema_prev'], bot._last_debug[sym]['ema9_tmp']],
+            emas_expected,
         )
         self.assertEqual(
             kwargs,
@@ -239,7 +243,7 @@ class GatedConditionTests(unittest.TestCase):
                 'pae_norm_5m': expected_pae_norm_5m,
                 'open_5m': bot.last_oc_5m[sym]['open'],
                 'close_5m': bot.last_oc_5m[sym]['close'],
-                'emas': [bot._last_debug[sym]['ema_prev'], bot._last_debug[sym]['ema9_tmp']],
+                'emas': emas_expected,
             },
         )
 
@@ -545,9 +549,12 @@ class GatedConditionTests(unittest.TestCase):
                 expected_tp2,
             ),
         )
+        emas_expected = list(
+            reversed(list(bot.ema_history[sym])[-EMA_COMPARE_COUNT:])
+        )
         self.assertEqual(
             kwargs['emas'],
-            [bot._last_debug[sym]['ema_prev'], bot._last_debug[sym]['ema9_tmp']],
+            emas_expected,
         )
         self.assertEqual(
             kwargs,
@@ -570,7 +577,7 @@ class GatedConditionTests(unittest.TestCase):
                 'pae_norm_5m': expected_pae_norm_5m,
                 'open_5m': bot.last_oc_5m[sym]['open'],
                 'close_5m': bot.last_oc_5m[sym]['close'],
-                'emas': [bot._last_debug[sym]['ema_prev'], bot._last_debug[sym]['ema9_tmp']],
+                'emas': emas_expected,
             },
         )
 
@@ -835,6 +842,8 @@ class GatedConditionTests(unittest.TestCase):
 
         mock_session = MockSession()
 
+        bot.ema_history[sym] = deque([1.1, 1.2], maxlen=FIRST_DERIV_COUNT_1M + 1)
+
         def dummy_create_task(coro):
             coro.close()
             return None
@@ -857,12 +866,18 @@ class GatedConditionTests(unittest.TestCase):
                             entry=1.0,
                             sl=0.9,
                             tp1=1.2,
-                            emas=[1.1, 1.2],
+                            emas=list(
+                                reversed(list(bot.ema_history[sym])[-EMA_COMPARE_COUNT:])
+                            ),
                         )
                     )
 
         sent_text = mock_session.data["text"]
-        self.assertIn("EMAs: 1.100000/1.200000", sent_text)
+        emas_expected = "/".join(
+            f"{e:.6f}"
+            for e in list(reversed(list(bot.ema_history[sym])[-EMA_COMPARE_COUNT:]))
+        )
+        self.assertIn(f"EMA1m: {emas_expected}", sent_text)
 
 if __name__ == '__main__':
     unittest.main()
