@@ -301,7 +301,8 @@ async def place_futures_order_async(
             emas_str = "None"
             if emas:
                 emas_str = "/".join(
-                    f"{e:.6f}" for e in list(emas)[:EMA_COMPARE_COUNT]
+                    f"{e:.6f}" if e is not None else "None"
+                    for e in list(emas)[:EMA_COMPARE_COUNT]
                 )
 
             max_retries = 3
@@ -327,7 +328,7 @@ async def place_futures_order_async(
                                 + f"Wick5m: {wick5_ratio_str}/{wick5_limit_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"ATR1m: {atr1m_str} | "
-                                + f"Open5m: {open_5m_str} Close5m: {close_5m_str} | EMAs: {emas_str}"
+                                + f"Open5m: {open_5m_str} Close5m: {close_5m_str} | EMA1m: {emas_str}"
                             ),
                         },
                     )
@@ -2208,7 +2209,11 @@ class ImbalanceBot:
                                                 pae_norm_5m=pae_norm_5m,
                                                 open_5m=open_5m,
                                                 close_5m=close_5m,
-                                                emas=[ema_prev, ema9_tmp],
+                                                emas=list(
+                                                    reversed(
+                                                        list(ema_hist)[-EMA_COMPARE_COUNT:]
+                                                    )
+                                                ),
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
@@ -2262,7 +2267,11 @@ class ImbalanceBot:
                                                 pae_norm_5m=pae_norm_5m,
                                                 open_5m=open_5m,
                                                 close_5m=close_5m,
-                                                emas=[ema_prev, ema9_tmp],
+                                                emas=list(
+                                                    reversed(
+                                                        list(ema_hist)[-EMA_COMPARE_COUNT:]
+                                                    )
+                                                ),
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
