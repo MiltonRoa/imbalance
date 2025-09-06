@@ -69,6 +69,9 @@ EPS = 1e-8
 # Cantidad de valores de la primera derivada de EMA9 (5m) para evaluar la tendencia
 EMA_TREND_COUNT_5M = 2
 
+# Cantidad máxima de valores de EMA para mostrar en mensajes comparativos
+EMA_COMPARE_COUNT = 2
+
 # Umbral para considerar pendiente significativa en la EMA9 (5m)
 SLOPE_THRESHOLD = 0.04
 
@@ -207,6 +210,7 @@ async def place_futures_order_async(
     pae_norm_5m=None,
     open_5m=None,
     close_5m=None,
+    emas=None,
 ):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y dos órdenes
@@ -287,6 +291,11 @@ async def place_futures_order_async(
             pae_limit_str = f"{SLOPE_THRESHOLD:.6f}"
             open_5m_str = f"{open_5m:.6f}" if open_5m is not None else "None"
             close_5m_str = f"{close_5m:.6f}" if close_5m is not None else "None"
+            emas_str = "None"
+            if emas:
+                emas_str = "/".join(
+                    f"{e:.6f}" for e in list(emas)[:EMA_COMPARE_COUNT]
+                )
 
             max_retries = 3
             delay = 1
@@ -311,7 +320,7 @@ async def place_futures_order_async(
                                 + f"Wick5m: {wick5_ratio_str}/{wick5_limit_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"ATR1m: {atr1m_str} | "
-                                + f"Open5m: {open_5m_str} Close5m: {close_5m_str}"
+                                + f"Open5m: {open_5m_str} Close5m: {close_5m_str} | EMAs: {emas_str}"
                             ),
                         },
                     )
@@ -2150,6 +2159,7 @@ class ImbalanceBot:
                                                 pae_norm_5m=pae_norm_5m,
                                                 open_5m=open_5m,
                                                 close_5m=close_5m,
+                                                emas=[ema_prev, ema9_tmp],
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
@@ -2202,6 +2212,7 @@ class ImbalanceBot:
                                                 pae_norm_5m=pae_norm_5m,
                                                 open_5m=open_5m,
                                                 close_5m=close_5m,
+                                                emas=[ema_prev, ema9_tmp],
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
