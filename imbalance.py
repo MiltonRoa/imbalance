@@ -1808,16 +1808,23 @@ class ImbalanceBot:
                         if len(ema_hist) >= 2:
                             fd_val = ema_hist[-1] - ema_hist[-2]
                             fd_hist.append(fd_val)
-                        if ema_prev is None:
+
+                        emas = list(ema_hist)[-EMA_COMPARE_COUNT:]
+                        if len(emas) < EMA_COMPARE_COUNT:
                             passed_ema_compare = True
                         else:
                             passed_ema_compare = False
                             if cross_long:
-                                passed_ema_compare = ema9_tmp > ema_prev
+                                passed_ema_compare = all(
+                                    x < y for x, y in zip(emas, emas[1:])
+                                )
                             elif cross_short:
-                                passed_ema_compare = ema9_tmp < ema_prev
-                            if passed_ema_compare:
-                                self.contadores["ema_compare"] += 1
+                                passed_ema_compare = all(
+                                    x > y for x, y in zip(emas, emas[1:])
+                                )
+                        if passed_ema_compare:
+                            self.contadores["ema_compare"] += 1
+
                         self._last_debug.setdefault(sym, {}).update(
                             {"ema_prev": ema_prev, "ema9_tmp": ema9_tmp}
                         )
