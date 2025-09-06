@@ -37,6 +37,7 @@ from imbalance import (
     VOLUME_WINDOW,
     VOLUME_PERCENTILE,
     _calc_percentile,
+    place_futures_order_async,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -86,6 +87,9 @@ class GatedConditionTests(unittest.TestCase):
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
         bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0}
+        bot.ema_history[sym] = deque(
+            [bot.ema9[sym]], maxlen=FIRST_DERIV_COUNT_1M + 1
+        )
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -148,6 +152,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['wick5'], 1)
         self.assertEqual(c['close_ema'], 1)
         self.assertEqual(c['all_ok'], 1)
+        self.assertEqual(c['ema_compare'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
@@ -179,34 +184,100 @@ class GatedConditionTests(unittest.TestCase):
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
         self.assertGreaterEqual(expected_volume, expected_threshold)
-        mock_place.assert_called_once_with(
-            bot.client,
-            bot,
-            sym,
-            "long",
-            1.5,
-            expected_sl,
-            expected_tp1,
-            expected_tp2,
-            trend_strength=expected_trend_strength,
-            diff5=expected_diff5,
-            volume=expected_volume,
-            volume_threshold=expected_threshold,
-            body=expected_body,
-            body_limit=expected_body_limit,
-            body_limit_max=expected_body_limit_max,
-            body_ratio=expected_body_ratio,
-            opp_wick_ratio=expected_opp_wick_ratio,
-            wick5_ratio=expected_wick5_ratio,
-            wick5_limit=WICK_5M_MAX_RATIO,
-            atr1m=expected_atr1m,
-            close_ema_diff=expected_close_ema_diff,
-            close_ema_limit=expected_close_ema_limit,
-            pae_norm_5m=expected_pae_norm_5m,
-            open_5m=bot.last_oc_5m[sym]['open'],
-            close_5m=bot.last_oc_5m[sym]['close'],
-            emas=unittest.mock.ANY,
+        mock_place.assert_called_once()
+        args, kwargs = mock_place.call_args
+        self.assertEqual(
+            args,
+            (
+                bot.client,
+                bot,
+                sym,
+                "long",
+                1.5,
+                expected_sl,
+                expected_tp1,
+                expected_tp2,
+            ),
         )
+        self.assertEqual(
+            kwargs['emas'],
+            [bot._last_debug[sym]['ema_prev'], bot._last_debug[sym]['ema9_tmp']],
+        )
+        self.assertEqual(
+            kwargs,
+            {
+                'trend_strength': expected_trend_strength,
+                'diff5': expected_diff5,
+                'volume': expected_volume,
+                'volume_threshold': expected_threshold,
+                'body': expected_body,
+                'body_limit': expected_body_limit,
+                'body_limit_max': expected_body_limit_max,
+                'body_ratio': expected_body_ratio,
+                'opp_wick_ratio': expected_opp_wick_ratio,
+                'wick5_ratio': expected_wick5_ratio,
+                'wick5_limit': WICK_5M_MAX_RATIO,
+                'atr1m': expected_atr1m,
+                'close_ema_diff': expected_close_ema_diff,
+                'close_ema_limit': expected_close_ema_limit,
+                'pae_norm_5m': expected_pae_norm_5m,
+                'open_5m': bot.last_oc_5m[sym]['open'],
+                'close_5m': bot.last_oc_5m[sym]['close'],
+                'emas': [bot._last_debug[sym]['ema_prev'], bot._last_debug[sym]['ema9_tmp']],
+            },
+        )
+
+    def test_long_blocked_when_ema_decreases(self):
+        bot, sym = self._setup_bot()
+        bot.ema_history[sym] = deque([1.3], maxlen=FIRST_DERIV_COUNT_1M + 1)
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}},
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        mock_place.assert_not_called()
+        self.assertEqual(bot.contadores['cross'], 1)
+        self.assertEqual(bot.contadores['ema_compare'], 0)
+
+    def test_short_blocked_when_ema_increases(self):
+        bot, sym = self._setup_bot()
+        bot.ema_history[sym] = deque([1.0], maxlen=FIRST_DERIV_COUNT_1M + 1)
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {'k': {'o': '1.5', 'c': '0.8', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}},
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        mock_place.assert_not_called()
+        self.assertEqual(bot.contadores['cross'], 1)
+        self.assertEqual(bot.contadores['ema_compare'], 0)
 
     def test_diff_exceeds_upper_limit_blocks_entry(self):
         bot, sym = self._setup_bot()
@@ -380,6 +451,7 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['trend5'], 1)
+        self.assertEqual(bot.contadores['ema_compare'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
@@ -411,33 +483,47 @@ class GatedConditionTests(unittest.TestCase):
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         self.assertEqual(bot._last_debug[sym]['volume_threshold'], expected_threshold)
         self.assertGreaterEqual(expected_volume, expected_threshold)
-        mock_place.assert_called_once_with(
-            bot.client,
-            bot,
-            sym,
-            "long",
-            1.5,
-            expected_sl,
-            expected_tp1,
-            expected_tp2,
-            trend_strength=expected_trend_strength,
-            diff5=expected_diff5,
-            volume=expected_volume,
-            volume_threshold=expected_threshold,
-            body=expected_body,
-            body_limit=expected_body_limit,
-            body_limit_max=expected_body_limit_max,
-            body_ratio=expected_body_ratio,
-            opp_wick_ratio=expected_opp_wick_ratio,
-            wick5_ratio=expected_wick5_ratio,
-            wick5_limit=WICK_5M_MAX_RATIO,
-            atr1m=expected_atr1m,
-            close_ema_diff=expected_close_ema_diff,
-            close_ema_limit=expected_close_ema_limit,
-            pae_norm_5m=expected_pae_norm_5m,
-            open_5m=bot.last_oc_5m[sym]['open'],
-            close_5m=bot.last_oc_5m[sym]['close'],
-            emas=unittest.mock.ANY,
+        mock_place.assert_called_once()
+        args, kwargs = mock_place.call_args
+        self.assertEqual(
+            args,
+            (
+                bot.client,
+                bot,
+                sym,
+                "long",
+                1.5,
+                expected_sl,
+                expected_tp1,
+                expected_tp2,
+            ),
+        )
+        self.assertEqual(
+            kwargs['emas'],
+            [bot._last_debug[sym]['ema_prev'], bot._last_debug[sym]['ema9_tmp']],
+        )
+        self.assertEqual(
+            kwargs,
+            {
+                'trend_strength': expected_trend_strength,
+                'diff5': expected_diff5,
+                'volume': expected_volume,
+                'volume_threshold': expected_threshold,
+                'body': expected_body,
+                'body_limit': expected_body_limit,
+                'body_limit_max': expected_body_limit_max,
+                'body_ratio': expected_body_ratio,
+                'opp_wick_ratio': expected_opp_wick_ratio,
+                'wick5_ratio': expected_wick5_ratio,
+                'wick5_limit': WICK_5M_MAX_RATIO,
+                'atr1m': expected_atr1m,
+                'close_ema_diff': expected_close_ema_diff,
+                'close_ema_limit': expected_close_ema_limit,
+                'pae_norm_5m': expected_pae_norm_5m,
+                'open_5m': bot.last_oc_5m[sym]['open'],
+                'close_5m': bot.last_oc_5m[sym]['close'],
+                'emas': [bot._last_debug[sym]['ema_prev'], bot._last_debug[sym]['ema9_tmp']],
+            },
         )
 
     def test_long_fails_when_body_below_threshold(self):
@@ -657,6 +743,78 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(calls[0], 1)
         self.assertEqual(bot.contadores['timestamp'], 0)
 
+    def test_place_futures_order_async_includes_emas(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+
+        bot.symbol_filters = {
+            sym: {
+                "step_size": 0.001,
+                "min_qty": 0.001,
+                "precision_qty": 3,
+                "tick_size": 0.01,
+                "precision_price": 2,
+                "min_notional": 0,
+            }
+        }
+
+        client = unittest.mock.AsyncMock()
+        client.futures_change_margin_type.return_value = None
+        client.futures_change_leverage.return_value = None
+        client.futures_create_order = unittest.mock.AsyncMock(
+            side_effect=[{}, {"orderId": 1}, {"orderId": 2}, {"orderId": 3}]
+        )
+
+        class MockResponse:
+            status = 200
+
+            async def text(self):
+                return ""
+
+        class MockSession:
+            def __init__(self):
+                self.data = None
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                pass
+
+            async def post(self, url, data):
+                self.data = data
+                return MockResponse()
+
+        mock_session = MockSession()
+
+        def dummy_create_task(coro):
+            coro.close()
+            return None
+
+        with unittest.mock.patch(
+            'imbalance.aiohttp.ClientSession',
+            return_value=mock_session,
+            create=True,
+        ):
+            with unittest.mock.patch('asyncio.create_task', side_effect=dummy_create_task):
+                with unittest.mock.patch(
+                    'imbalance.Client', SimpleNamespace(SIDE_BUY='BUY', SIDE_SELL='SELL')
+                ):
+                    asyncio.run(
+                        place_futures_order_async(
+                            client,
+                            bot,
+                            sym,
+                            'long',
+                            entry=1.0,
+                            sl=0.9,
+                            tp1=1.2,
+                            emas=[1.1, 1.2],
+                        )
+                    )
+
+        sent_text = mock_session.data["text"]
+        self.assertIn("EMAs: 1.100000/1.200000", sent_text)
 
 if __name__ == '__main__':
     unittest.main()
