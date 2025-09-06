@@ -14,6 +14,9 @@ from imbalance import (
     INIT_CANDLES,
     ATR_PERIOD,
     VOLUME_WINDOW,
+    VOLUME_PERCENTILE,
+    VOLUME_MAX_PERCENTILE,
+    _calc_percentile,
 )
 
 
@@ -63,7 +66,15 @@ class WickCrossTests(unittest.TestCase):
         bot.tr_history_5m[sym] = deque([0.5]*ATR_PERIOD, maxlen=ATR_PERIOD)
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
-        bot.volume_history[sym] = deque([1.0]*VOLUME_WINDOW, maxlen=VOLUME_WINDOW)
+        bot.volume_history[sym] = deque(
+            [1.0]*40 + [2.0]*10, maxlen=VOLUME_WINDOW
+        )
+        bot.volume_threshold[sym] = _calc_percentile(
+            bot.volume_history[sym], VOLUME_PERCENTILE
+        )
+        bot.volume_max_threshold[sym] = _calc_percentile(
+            bot.volume_history[sym], VOLUME_MAX_PERCENTILE
+        )
         bot.last_volume[sym] = 1.2
         bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
 
@@ -83,6 +94,12 @@ class WickCrossTests(unittest.TestCase):
         _, exp_long = opp_wick_ok(1, 3, 0.5, 2, 'long')
         self.assertEqual(bot.last_wick_cross[sym]['long'], exp_long)
         self.assertEqual(bot.last_wick_cross[sym]['short'], Decimal('0'))
+        expected_max = _calc_percentile(
+            list(bot.volume_history[sym])[:-1], VOLUME_MAX_PERCENTILE
+        )
+        self.assertEqual(
+            bot._last_debug[sym]['volume_threshold_max'], expected_max
+        )
 
 
 if __name__ == '__main__':

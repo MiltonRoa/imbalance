@@ -80,6 +80,7 @@ SLOPE_THRESHOLD = 0.04
 
 # Parámetros para el filtro de volumen basados en percentiles
 VOLUME_PERCENTILE = 60  # percentil requerido
+VOLUME_MAX_PERCENTILE = 90
 VOLUME_WINDOW = 50  # cantidad de velas para el cálculo
 
 # Mínimo de valores de historial de volumen requeridos antes de aplicar
@@ -197,6 +198,7 @@ async def place_futures_order_async(
     diff5=None,
     volume=None,
     volume_threshold=None,
+    volume_threshold_max=None,
     body=None,
     body_limit=None,
     body_limit_max=None,
@@ -257,6 +259,11 @@ async def place_futures_order_async(
             threshold_str = (
                 f"{volume_threshold:.6f}" if volume_threshold is not None else "None"
             )
+            threshold_max_str = (
+                f"{volume_threshold_max:.6f}"
+                if volume_threshold_max is not None
+                else "None"
+            )
             body_str = f"{body:.6f}" if body is not None else "None"
             body_lim_str = (
                 f"{body_limit:.6f}" if body_limit is not None else "None"
@@ -313,7 +320,7 @@ async def place_futures_order_async(
                                     else f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
                                 + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str}/{diff5_lim_max_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
-                                + f"Vol: {vol_str} volume_threshold: {threshold_str} | "
+                                + f"Vol: {vol_str} min/max {threshold_str}/{threshold_max_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
@@ -691,6 +698,7 @@ class ImbalanceBot:
         self.low_history_5m = {}
         self.volume_history = {}
         self.volume_threshold = {}
+        self.volume_max_threshold = {}
         self.last_volume = {}
         # Últimas razones de mecha (1m) por símbolo
         self.last_wick_cross = {}
@@ -912,9 +920,11 @@ class ImbalanceBot:
         self._last_debug[sym] = last
 
         threshold = self.volume_threshold.get(sym, 0)
+        threshold_max = self.volume_max_threshold.get(sym, 0)
         last_vol = self.last_volume.get(sym)
         vol_str = f"{last_vol:.6f}" if last_vol is not None else "None"
         threshold_str = f"{threshold:.6f}"
+        threshold_max_str = f"{threshold_max:.6f}"
 
         # ---- Expansión eliminada ----
 
@@ -992,7 +1002,7 @@ class ImbalanceBot:
             f"Wick1m: {wick1_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
             f"Wick5m: {wick5_ratio_str}/{float(WICK_5M_MAX_RATIO):.6f} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
-            f"Vol: {vol_str} volume_threshold: {threshold_str}",
+            f"Vol: {vol_str} min/max {threshold_str}/{threshold_max_str}",
         )
 
     @staticmethod
@@ -1332,6 +1342,7 @@ class ImbalanceBot:
         atr_1m_tmp = {}
         volume_history_tmp = {}
         volume_threshold_tmp = {}
+        volume_max_threshold_tmp = {}
         last_volume_tmp = {}
         for sym in usdt_tickers:
             klines = await self.client.futures_klines(
@@ -1585,6 +1596,9 @@ class ImbalanceBot:
                     volume_threshold_tmp[s] = _calc_percentile(
                         volume_history_tmp[s], VOLUME_PERCENTILE
                     )
+                    volume_max_threshold_tmp[s] = _calc_percentile(
+                        volume_history_tmp[s], VOLUME_MAX_PERCENTILE
+                    )
                 valid_symbols.append(s)
 
             except Exception as e:
@@ -1643,6 +1657,10 @@ class ImbalanceBot:
         }
         self.volume_threshold = {
             s: volume_threshold_tmp.get(s)
+            for s in self.symbols
+        }
+        self.volume_max_threshold = {
+            s: volume_max_threshold_tmp.get(s)
             for s in self.symbols
         }
         self.last_volume = {s: last_volume_tmp.get(s) for s in self.symbols}
@@ -2007,11 +2025,15 @@ class ImbalanceBot:
 
                                 vol_hist = self.volume_history.get(sym, [])
                                 threshold = self.volume_threshold.get(sym)
+                                max_threshold = self.volume_max_threshold.get(sym)
                                 if (
                                     len(vol_hist) >= MIN_VOLUME_HISTORY
                                     and threshold is not None
+                                    and max_threshold is not None
                                 ):
-                                    passed_volume = volume >= threshold
+                                    passed_volume = (
+                                        threshold <= volume <= max_threshold
+                                    )
                                     volume_filter_applied = True
                                 else:
                                     passed_volume = True
@@ -2021,6 +2043,8 @@ class ImbalanceBot:
                                 }
                                 if threshold is not None:
                                     debug_data["volume_threshold"] = threshold
+                                if max_threshold is not None:
+                                    debug_data["volume_threshold_max"] = max_threshold
                                 self._last_debug.setdefault(sym, {}).update(debug_data)
 
                                 ema9_d1_hist = self.ema9_5m_d1_hist.get(sym)
@@ -2069,9 +2093,12 @@ class ImbalanceBot:
                                 lim_str = (
                                     f"{threshold:.6f}" if threshold is not None else "None"
                                 )
+                                lim_max_str = (
+                                    f"{max_threshold:.6f}" if max_threshold is not None else "None"
+                                )
                                 print(
                                     datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                    f"[DEBUG_volume] {sym} Vol: {volume:.6f} volume_threshold: {lim_str}",
+                                    f"[DEBUG_volume] {sym} Vol: {volume:.6f} min/max {lim_str}/{lim_max_str}",
                                 )
 
                                 self.volume_history[sym].append(volume)
@@ -2079,6 +2106,10 @@ class ImbalanceBot:
                                 if self.volume_history[sym]:
                                     self.volume_threshold[sym] = _calc_percentile(
                                         self.volume_history[sym], VOLUME_PERCENTILE
+                                    )
+                                    self.volume_max_threshold[sym] = _calc_percentile(
+                                        self.volume_history[sym],
+                                        VOLUME_MAX_PERCENTILE,
                                     )
 
                                 print(
@@ -2153,6 +2184,7 @@ class ImbalanceBot:
                                                 diff5=diff5,
                                                 volume=volume,
                                                 volume_threshold=threshold,
+                                                volume_threshold_max=max_threshold,
                                                 body=body,
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
@@ -2206,6 +2238,7 @@ class ImbalanceBot:
                                                 diff5=diff5,
                                                 volume=volume,
                                                 volume_threshold=threshold,
+                                                volume_threshold_max=max_threshold,
                                                 body=body,
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
