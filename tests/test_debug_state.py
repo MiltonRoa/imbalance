@@ -37,6 +37,7 @@ class DebugStateTests(unittest.TestCase):
             f"PAE_N5: {expected_pae_norm_5m:.6f}",
             printed,
         )
+        self.assertIn("EMA1m: None/None", printed)
 
     def test_trend_strength_calculated_and_logged(self):
         bot = ImbalanceBot('k', 's')
@@ -56,6 +57,7 @@ class DebugStateTests(unittest.TestCase):
             f"Trend: {expected_trend_strength:.6f}",
             printed,
         )
+        self.assertIn("EMA1m: None/None", printed)
         self.assertEqual(
             bot._last_debug[sym]['trend_strength'],
             expected_trend_strength,
@@ -100,6 +102,7 @@ class DebugStateTests(unittest.TestCase):
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
         self.assertIn("Wick1m: 0.100000", printed)
         self.assertIn("Wick5m: 0.200000", printed)
+        self.assertIn("EMA1m: None/None", printed)
 
     def test_place_futures_order_async_formats_n_pae5(self):
         bot = ImbalanceBot('k', 's')
