@@ -205,6 +205,7 @@ class GatedConditionTests(unittest.TestCase):
             pae_norm_5m=expected_pae_norm_5m,
             open_5m=bot.last_oc_5m[sym]['open'],
             close_5m=bot.last_oc_5m[sym]['close'],
+            emas=unittest.mock.ANY,
         )
 
     def test_diff_exceeds_upper_limit_blocks_entry(self):
@@ -436,6 +437,7 @@ class GatedConditionTests(unittest.TestCase):
             pae_norm_5m=expected_pae_norm_5m,
             open_5m=bot.last_oc_5m[sym]['open'],
             close_5m=bot.last_oc_5m[sym]['close'],
+            emas=unittest.mock.ANY,
         )
 
     def test_long_fails_when_body_below_threshold(self):
