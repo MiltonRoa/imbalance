@@ -985,8 +985,15 @@ class ImbalanceBot:
         close_ema_limit_str = (
             f"{close_ema_limit:.6f}" if close_ema_limit is not None else "None"
         )
-        ema9_1m_str = f"{ema9_1m:.6f}" if ema9_1m is not None else "None"
-        ema26_1m_str = f"{ema26_1m:.6f}" if ema26_1m is not None else "None"
+        ema_hist = self.ema_history.get(sym)
+        if ema_hist:
+            ema_vals = list(ema_hist)[-EMA_COMPARE_COUNT:]
+            ema_vals = list(reversed(ema_vals))
+            ema_chain_str = "/".join(
+                f"{v:.6f}" if v is not None else "None" for v in ema_vals
+            )
+        else:
+            ema_chain_str = "None"
         pae_norm_5m = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         pae_norm_5m_str = (
             f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
@@ -1004,7 +1011,7 @@ class ImbalanceBot:
             f"Wick1m: {wick1_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
             f"Wick5m: {wick5_ratio_str}/{float(WICK_5M_MAX_RATIO):.6f} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
-            f"EMA1m: {ema9_1m_str}/{ema26_1m_str} "
+            f"EMA1m: {ema_chain_str} "
             f"Vol: {vol_str} min/max {threshold_str}/{threshold_max_str}",
         )
 
