@@ -88,7 +88,6 @@ class EmaCompareCountTests(unittest.TestCase):
             bot.volume_history[sym], VOLUME_MAX_PERCENTILE
         )
         bot.last_volume[sym] = 1.2
-        bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
         bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0}
         bot.client = SimpleNamespace()
         return bot, sym

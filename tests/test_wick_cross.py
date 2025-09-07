@@ -76,7 +76,6 @@ class WickCrossTests(unittest.TestCase):
             bot.volume_history[sym], VOLUME_MAX_PERCENTILE
         )
         bot.last_volume[sym] = 1.2
-        bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
 
         msg = json.dumps({
             'stream': sym.lower() + '@kline_1m',
