@@ -4,6 +4,10 @@ from collections import deque
 from types import SimpleNamespace
 from unittest.mock import patch, AsyncMock
 from decimal import Decimal
+import sys
+import os
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from imbalance import (
     ImbalanceBot,
@@ -27,7 +31,8 @@ class DebugStateTests(unittest.TestCase):
         )
         bot.atr_values[sym] = 0.5
 
-        expected_pae_norm_5m = bot.ema9_5m_d1_hist[sym][-1] / bot.atr_values[sym]
+        recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
+        expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
 
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)

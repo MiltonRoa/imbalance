@@ -159,9 +159,8 @@ class GatedConditionTests(unittest.TestCase):
             expected_sl = 1.5 - atr * 1.0
             expected_tp1 = 1.5 + atr * 1.0
             expected_tp2 = None
-        expected_pae_norm_5m = ImbalanceBot._calc_ema9_slope_5m(
-            bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
-        )
+        recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
+        expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
@@ -475,9 +474,8 @@ class GatedConditionTests(unittest.TestCase):
             expected_sl = 1.5 - atr * 1.0
             expected_tp1 = 1.5 + atr * 1.0
             expected_tp2 = None
-        expected_pae_norm_5m = ImbalanceBot._calc_ema9_slope_5m(
-            bot.ema9_5m_d1_hist[sym], bot.atr_values[sym]
-        )
+        recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
+        expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
