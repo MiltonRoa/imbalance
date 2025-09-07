@@ -938,17 +938,15 @@ class ImbalanceBot:
         close_ema_limit_str = (
             f"{close_ema_limit:.6f}" if close_ema_limit is not None else "None"
         )
-        pae_norm_5m = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
-        pae_norm_5m_str = (
-            f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
-        )
+        slope_avg = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
+        slope_avg_str = f"{slope_avg:.6f}" if slope_avg is not None else "None"
 
         t_diff_str = f"{atr_factor:.6f}/{atr_factor_max:.6f}"
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] Diff5: {diff5_str} T_Diff: {t_diff_str} "
-            f"PAE_N5: {pae_norm_5m_str} Trend: {trend_strength_str} "
+            f"PAE_N5: {slope_avg_str} Trend: {trend_strength_str} "
             f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
@@ -959,10 +957,13 @@ class ImbalanceBot:
 
     @staticmethod
     def _calc_ema9_slope_5m(fd_hist, atr_5m):
-        """Calcula la primera derivada de la EMA9 (5m) normalizada por el ATR."""
+        """Calcula la derivada promedio de la EMA9 (5m) normalizada por el ATR."""
         if not fd_hist or atr_5m <= 0:
             return None
-        return fd_hist[-1] / atr_5m
+        recent = list(fd_hist)[-EMA_TREND_COUNT_5M:]
+        if not recent:
+            return None
+        return sum(recent) / len(recent) / atr_5m
 
     @staticmethod
     def _detect_cross(low, high, close, ema9, ema26):
@@ -1881,23 +1882,25 @@ class ImbalanceBot:
                                 self._last_debug.setdefault(sym, {}).update(debug_data)
 
                                 ema9_d1_hist = self.ema9_5m_d1_hist.get(sym)
-                                pae_norm_5m = self._calc_ema9_slope_5m(ema9_d1_hist, atr_5m)
+                                pae_norm_5m = None
                                 passed_trend = False
                                 if (
                                     ema9_d1_hist
                                     and len(ema9_d1_hist) >= EMA_TREND_COUNT_5M
-                                    and pae_norm_5m is not None
+                                    and atr_5m > 0
                                 ):
                                     recent_pae = list(ema9_d1_hist)[-EMA_TREND_COUNT_5M:]
+                                    slope_avg = sum(recent_pae) / len(recent_pae) / atr_5m
+                                    pae_norm_5m = slope_avg
                                     if cross_long:
                                         passed_trend = (
                                             all(v > 0 for v in recent_pae)
-                                            and pae_norm_5m > SLOPE_THRESHOLD
+                                            and slope_avg >= SLOPE_THRESHOLD
                                         )
                                     elif cross_short:
                                         passed_trend = (
                                             all(v < 0 for v in recent_pae)
-                                            and pae_norm_5m <= -SLOPE_THRESHOLD
+                                            and slope_avg <= -SLOPE_THRESHOLD
                                         )
 
                                 if passed_strong:
