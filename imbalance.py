@@ -59,13 +59,6 @@ EMA_PERIOD = 9
 ATR_PERIOD = 14
 
 
-
-# Cantidad de valores de la primera derivada a considerar
-FIRST_DERIV_COUNT_1M = 3
-
-# Margen para comparar diferencias mínimas en derivadas
-EPS = 1e-8
-
 # Cantidad de valores de la primera derivada de EMA9 (5m) para evaluar la tendencia
 EMA_TREND_COUNT_5M = 2
 
@@ -705,10 +698,6 @@ class ImbalanceBot:
         # Historial de True Range para ATR de 1 minuto
         self.tr_history_1m = {}
         self.prev_close_1m = {}
-
-        # Historial de EMA9 para el cálculo de la primera derivada de 1m
-        self.ema_history = {}
-        self.first_deriv_history = {}
 
         # últimos máximos y mínimos de vela cerrada
         self.last_candle_high = {}
@@ -1409,10 +1398,6 @@ class ImbalanceBot:
             s: self.ema9_5m_d1_hist.get(s, deque(maxlen=EMA_TREND_COUNT_5M))
             for s in self.symbols
         }
-        self.first_deriv_history = {
-            s: self.first_deriv_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M))
-            for s in self.symbols
-        }
         self.ema50 = {s: self.ema50.get(s) for s in self.symbols}
 
         # 4) Inicializar estructuras por símbolo
@@ -1503,48 +1488,33 @@ class ImbalanceBot:
 
                 closes = list(self.closes_history[s])
 
-                # Historial de EMA9 para la primera derivada basada en cierres
-                ema_hist = deque(maxlen=FIRST_DERIV_COUNT_1M + 1)
-
                 ema9_tmp = None
                 ema26_tmp = None
                 ema50_tmp = None
                 if len(closes) >= EMA_PERIOD:
                     ema9_tmp = sum(closes[:EMA_PERIOD]) / EMA_PERIOD
-                    ema_hist.append(ema9_tmp)
-
                     start_idx = EMA_PERIOD
                     if len(closes) >= 26:
                         for price in closes[EMA_PERIOD:26]:
                             ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
-                            ema_hist.append(ema9_tmp)
                         ema26_tmp = sum(closes[:26]) / 26
                         start_idx = 26
                         if len(closes) >= 50:
                             for price in closes[26:50]:
                                 ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
-                                ema_hist.append(ema9_tmp)
                                 ema26_tmp = price * (2 / 27) + ema26_tmp * (1 - 2 / 27)
                             ema50_tmp = sum(closes[:50]) / 50
                             start_idx = 50
                     for price in closes[start_idx:]:
                         ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
-                        ema_hist.append(ema9_tmp)
                         if ema26_tmp is not None:
                             ema26_tmp = price * (2 / 27) + ema26_tmp * (1 - 2 / 27)
                         if ema50_tmp is not None:
                             ema50_tmp = price * (2 / 51) + ema50_tmp * (1 - 2 / 51)
 
-                    # Calcular primera derivada a partir del historial de EMA9
-                    fd_hist = deque(maxlen=FIRST_DERIV_COUNT_1M)
-                    for i in range(1, len(ema_hist)):
-                        fd_hist.append(ema_hist[i] - ema_hist[i - 1])
-
                 self.ema9[s] = ema9_tmp
                 self.ema26[s] = ema26_tmp
                 self.ema50[s] = ema50_tmp
-                self.ema_history[s] = ema_hist
-                self.first_deriv_history[s] = fd_hist
                 volume_history_tmp[s] = deque(
                     vols_1m[-VOLUME_WINDOW:], maxlen=VOLUME_WINDOW
                 )
@@ -1593,14 +1563,6 @@ class ImbalanceBot:
         self.ema50 = {s: self.ema50.get(s) for s in self.symbols}
         self.last_candle_high = {s: self.last_candle_high.get(s) for s in self.symbols}
         self.last_candle_low = {s: self.last_candle_low.get(s) for s in self.symbols}
-        self.ema_history = {
-            s: self.ema_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M + 1))
-            for s in self.symbols
-        }
-        self.first_deriv_history = {
-            s: self.first_deriv_history.get(s, deque(maxlen=FIRST_DERIV_COUNT_1M))
-            for s in self.symbols
-        }
 
         self.tr_history_1m = {
             s: tr_history_1m_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols
@@ -1707,7 +1669,7 @@ class ImbalanceBot:
                 close_time = int(k.get("T", 0))
                 is_closed = k.get("x", False)
 
-                required = EMA_PERIOD + FIRST_DERIV_COUNT_1M + 1
+                required = EMA_PERIOD
                 ema9_tmp = None
                 ema26_tmp = None
                 ema50_tmp = None
@@ -1762,30 +1724,6 @@ class ImbalanceBot:
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
                         self.ema50[sym] = ema50_tmp
-
-                        ema_hist = self.ema_history.setdefault(
-                            sym, deque(maxlen=FIRST_DERIV_COUNT_1M + 1)
-                        )
-                        fd_hist = self.first_deriv_history.setdefault(
-                            sym, deque(maxlen=FIRST_DERIV_COUNT_1M)
-                        )
-                        ema_hist.append(ema9_tmp)
-                        ema_prev = ema_hist[-2] if len(ema_hist) >= 2 else None
-                        if len(ema_hist) >= 2:
-                            fd_val = ema_hist[-1] - ema_hist[-2]
-                            fd_hist.append(fd_val)
-
-                        self._last_debug.setdefault(sym, {}).update(
-                            {"ema_prev": ema_prev, "ema9_tmp": ema9_tmp}
-                        )
-                        print(
-                            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                            f"[DEBUG_PAE] {sym} FD: "
-                            + ", ".join(
-                                f"{v:.6f}"
-                                for v in list(fd_hist)[-FIRST_DERIV_COUNT_1M:]
-                            ),
-                        )
 
                         prev_close1m = self.prev_close_1m.get(sym)
                         if prev_close1m is not None:
