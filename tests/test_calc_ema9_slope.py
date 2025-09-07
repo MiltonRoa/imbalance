@@ -26,5 +26,6 @@ def test_calc_ema9_slope_none_when_no_hist():
 def test_calc_ema9_slope_valid():
     hist = deque([0.2, 0.4], maxlen=EMA_TREND_COUNT_5M)
     atr = 0.5
-    expected = hist[-1] / atr
+    recent = list(hist)[-EMA_TREND_COUNT_5M:]
+    expected = sum(recent) / len(recent) / atr
     assert ImbalanceBot._calc_ema9_slope_5m(hist, atr) == expected
