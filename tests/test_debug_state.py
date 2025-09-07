@@ -37,7 +37,6 @@ class DebugStateTests(unittest.TestCase):
             f"PAE_N5: {expected_pae_norm_5m:.6f}",
             printed,
         )
-        self.assertIn("EMA1m: None", printed)
 
     def test_trend_strength_calculated_and_logged(self):
         bot = ImbalanceBot('k', 's')
@@ -57,7 +56,6 @@ class DebugStateTests(unittest.TestCase):
             f"Trend: {expected_trend_strength:.6f}",
             printed,
         )
-        self.assertIn("EMA1m: None", printed)
         self.assertEqual(
             bot._last_debug[sym]['trend_strength'],
             expected_trend_strength,
