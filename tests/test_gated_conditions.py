@@ -30,7 +30,6 @@ from imbalance import (
     BODY_LIMIT_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR_MAX,
     BODY_RATIO_MIN,
-    WICK_5M_MAX_RATIO,
     DIFF_FACTOR_MAX,
     MIN_VOLUME_HISTORY,
     CLOSE_EMA_ATR_FACTOR,
@@ -92,7 +91,6 @@ class GatedConditionTests(unittest.TestCase):
             bot.volume_history[sym], VOLUME_MAX_PERCENTILE
         )
         bot.last_volume[sym] = 1.2
-        bot.last_wick_5m[sym] = {"long": Decimal("0"), "short": Decimal("0")}
         bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0}
         bot.ema_history[sym] = deque(
             [bot.ema9[sym]], maxlen=FIRST_DERIV_COUNT_1M + 1
@@ -130,7 +128,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
         self.assertEqual(c['trend5'], 0)
-        self.assertEqual(c['wick5'], 0)
         self.assertEqual(c['close_ema'], 0)
         self.assertEqual(c['all_ok'], 0)
 
@@ -156,7 +153,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['trend5'], 1)
-        self.assertEqual(c['wick5'], 1)
         self.assertEqual(c['close_ema'], 1)
         self.assertEqual(c['all_ok'], 1)
         self.assertEqual(c['ema_compare'], 1)
@@ -189,7 +185,6 @@ class GatedConditionTests(unittest.TestCase):
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
-        expected_wick5_ratio = bot.last_wick_5m[sym]['long']
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         self.assertEqual(
@@ -235,8 +230,6 @@ class GatedConditionTests(unittest.TestCase):
                 'body_limit_max': expected_body_limit_max,
                 'body_ratio': expected_body_ratio,
                 'opp_wick_ratio': expected_opp_wick_ratio,
-                'wick5_ratio': expected_wick5_ratio,
-                'wick5_limit': WICK_5M_MAX_RATIO,
                 'atr1m': expected_atr1m,
                 'close_ema_diff': expected_close_ema_diff,
                 'close_ema_limit': expected_close_ema_limit,
@@ -523,7 +516,6 @@ class GatedConditionTests(unittest.TestCase):
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
         expected_opp_wick_ratio = Decimal('0')
-        expected_wick5_ratio = bot.last_wick_5m[sym]['long']
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         self.assertEqual(
@@ -569,8 +561,6 @@ class GatedConditionTests(unittest.TestCase):
                 'body_limit_max': expected_body_limit_max,
                 'body_ratio': expected_body_ratio,
                 'opp_wick_ratio': expected_opp_wick_ratio,
-                'wick5_ratio': expected_wick5_ratio,
-                'wick5_limit': WICK_5M_MAX_RATIO,
                 'atr1m': expected_atr1m,
                 'close_ema_diff': expected_close_ema_diff,
                 'close_ema_limit': expected_close_ema_limit,
@@ -639,27 +629,6 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['strong'], 0)
-        mock_place.assert_not_called()
-
-    def test_long_fails_when_wick5_ratio_above_max(self):
-        bot, sym = self._setup_bot()
-        bot.last_wick_5m[sym]['long'] = WICK_5M_MAX_RATIO + Decimal('0.01')
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot,
-                '_debug_state',
-                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-            )
-        )
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['wick5'], 0)
-        self.assertEqual(bot._last_debug[sym]['wick5_ratio'], bot.last_wick_5m[sym]['long'])
         mock_place.assert_not_called()
 
     def test_long_allows_when_body_ratio_above_min(self):
