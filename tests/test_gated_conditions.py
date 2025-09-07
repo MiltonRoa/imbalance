@@ -24,7 +24,6 @@ from imbalance import (
     ImbalanceBot,
     EMA_PERIOD,
     INIT_CANDLES,
-    FIRST_DERIV_COUNT_1M,
     ATR_PERIOD,
     EMA_TREND_COUNT_5M,
     BODY_LIMIT_ATR_FACTOR,
@@ -59,12 +58,11 @@ class GatedConditionTests(unittest.TestCase):
     def _setup_bot(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
-        req = EMA_PERIOD + FIRST_DERIV_COUNT_1M + 1
+        req = EMA_PERIOD
         bot.symbols = [sym]
         bot.closes_history[sym] = deque([1.0]*req, maxlen=INIT_CANDLES)
         bot.high_history[sym] = deque([1.0]*3, maxlen=INIT_CANDLES)
         bot.low_history[sym] = deque([0.5]*3, maxlen=INIT_CANDLES)
-        bot.first_deriv_history[sym] = deque([0.1]*FIRST_DERIV_COUNT_1M, maxlen=FIRST_DERIV_COUNT_1M)
         bot.ema9[sym] = 1.19
         bot.ema26[sym] = 5.0
         bot.ema9_5m[sym] = 1.2
@@ -90,9 +88,6 @@ class GatedConditionTests(unittest.TestCase):
         )
         bot.last_volume[sym] = 1.2
         bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0}
-        bot.ema_history[sym] = deque(
-            [bot.ema9[sym]], maxlen=FIRST_DERIV_COUNT_1M + 1
-        )
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -231,7 +226,6 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_long_blocked_when_ema_decreases(self):
         bot, sym = self._setup_bot()
-        bot.ema_history[sym] = deque([1.3], maxlen=FIRST_DERIV_COUNT_1M + 1)
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
@@ -255,7 +249,6 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_short_blocked_when_ema_increases(self):
         bot, sym = self._setup_bot()
-        bot.ema_history[sym] = deque([1.0], maxlen=FIRST_DERIV_COUNT_1M + 1)
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
