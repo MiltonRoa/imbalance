@@ -83,27 +83,6 @@ class DebugStateTests(unittest.TestCase):
         self.assertEqual(body_ratio, expected)
         self.assertGreater(body_ratio, Decimal("0"))
 
-    def test_wick_ratios_logged_from_dicts(self):
-        bot = ImbalanceBot('k', 's')
-        sym = 'TESTUSDT'
-
-        bot.last_wick_cross[sym] = {"long": Decimal("0.1"), "short": Decimal("0")}
-        bot.last_wick_5m[sym] = {"long": Decimal("0.2"), "short": Decimal("0")}
-
-        with patch('builtins.print') as mock_print:
-            bot._debug_state(
-                sym,
-                close_price=2.0,
-                open_price=1.0,
-                high_val=3.0,
-                low_val=0.5,
-            )
-
-        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn("Wick1m: 0.100000", printed)
-        self.assertIn("Wick5m: 0.200000", printed)
-        self.assertIn("EMA1m: None", printed)
-
     def test_place_futures_order_async_formats_n_pae5(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -169,8 +148,6 @@ class DebugStateTests(unittest.TestCase):
                             trend_strength=0.5,
                             diff5=0.3,
                             opp_wick_ratio=0.2,
-                            wick5_ratio=0.1,
-                            wick5_limit=0.5,
                             pae_norm_5m=0.5,
                             open_5m=0.8,
                             close_5m=1.1,
@@ -190,7 +167,6 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn(
             f"OppWick: {0.2:.6f}/{float(OPP_WICK_MAX_RATIO):.6f}", sent_text
         )
-        self.assertIn("Wick5m: 0.100000/0.500000", sent_text)
         self.assertIn("CloseEMA: None/None", sent_text)
         self.assertIn("Trend: 0.500000", sent_text)
         self.assertIn("Open5m: 0.800000", sent_text)
