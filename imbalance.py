@@ -69,9 +69,6 @@ EPS = 1e-8
 # Cantidad de valores de la primera derivada de EMA9 (5m) para evaluar la tendencia
 EMA_TREND_COUNT_5M = 2
 
-# Cantidad máxima de valores de EMA para mostrar en mensajes comparativos
-EMA_COMPARE_COUNT = 2
-
 # Umbral para considerar pendiente significativa en la EMA9 (5m)
 SLOPE_THRESHOLD = 0.04
 
@@ -209,7 +206,6 @@ async def place_futures_order_async(
     pae_norm_5m=None,
     open_5m=None,
     close_5m=None,
-    emas=None,
 ):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y dos órdenes
@@ -289,12 +285,6 @@ async def place_futures_order_async(
             pae_limit_str = f"{SLOPE_THRESHOLD:.6f}"
             open_5m_str = f"{open_5m:.6f}" if open_5m is not None else "None"
             close_5m_str = f"{close_5m:.6f}" if close_5m is not None else "None"
-            emas_str = "None"
-            if emas:
-                emas_str = "/".join(
-                    f"{e:.6f}" if e is not None else "None"
-                    for e in list(emas)[:EMA_COMPARE_COUNT]
-                )
 
             max_retries = 3
             delay = 1
@@ -318,7 +308,7 @@ async def place_futures_order_async(
                                 + f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"ATR1m: {atr1m_str} | "
-                                + f"Open5m: {open_5m_str} Close5m: {close_5m_str} | EMA1m: {emas_str}"
+                                + f"Open5m: {open_5m_str} Close5m: {close_5m_str}"
                             ),
                         },
                     )
@@ -738,7 +728,6 @@ class ImbalanceBot:
             "cross": 0,
             "trend5": 0,
             "close_ema": 0,
-            "ema_compare": 0,
             "all_ok": 0,
             "candle5_dir": 0,
             "timestamp": 0,
@@ -801,7 +790,7 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Trend5: {c['trend5']} | "
-            f"CloseEMA: {c['close_ema']} | EmaCmp: {c['ema_compare']} | AllOk: {c['all_ok']} | Cross: {c['cross']} | "
+            f"CloseEMA: {c['close_ema']} | AllOk: {c['all_ok']} | Cross: {c['cross']} | "
             f"Candle5Dir: {c['candle5_dir']}"
         )
         print("-" * 40)
@@ -966,15 +955,6 @@ class ImbalanceBot:
         close_ema_limit_str = (
             f"{close_ema_limit:.6f}" if close_ema_limit is not None else "None"
         )
-        ema_hist = self.ema_history.get(sym)
-        if ema_hist:
-            ema_vals = list(ema_hist)[-EMA_COMPARE_COUNT:]
-            ema_vals = list(reversed(ema_vals))
-            ema_chain_str = "/".join(
-                f"{v:.6f}" if v is not None else "None" for v in ema_vals
-            )
-        else:
-            ema_chain_str = "None"
         pae_norm_5m = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         pae_norm_5m_str = (
             f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
@@ -991,7 +971,6 @@ class ImbalanceBot:
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"Wick1m: {wick1_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
-            f"EMA1m: {ema_chain_str} "
             f"Vol: {vol_str} min/max {threshold_str}/{threshold_max_str}",
         )
 
@@ -1285,7 +1264,6 @@ class ImbalanceBot:
             "cross": 0,
             "trend5": 0,
             "close_ema": 0,
-            "ema_compare": 0,
             "all_ok": 0,
             "candle5_dir": 0,
             "timestamp": 0,
@@ -1797,22 +1775,6 @@ class ImbalanceBot:
                             fd_val = ema_hist[-1] - ema_hist[-2]
                             fd_hist.append(fd_val)
 
-                        emas = list(ema_hist)[-EMA_COMPARE_COUNT:]
-                        if len(emas) < EMA_COMPARE_COUNT:
-                            passed_ema_compare = True
-                        else:
-                            passed_ema_compare = False
-                            if cross_long:
-                                passed_ema_compare = all(
-                                    x < y for x, y in zip(emas, emas[1:])
-                                )
-                            elif cross_short:
-                                passed_ema_compare = all(
-                                    x > y for x, y in zip(emas, emas[1:])
-                                )
-                        if passed_ema_compare:
-                            self.contadores["ema_compare"] += 1
-
                         self._last_debug.setdefault(sym, {}).update(
                             {"ema_prev": ema_prev, "ema9_tmp": ema9_tmp}
                         )
@@ -2036,7 +1998,6 @@ class ImbalanceBot:
                                     and passed_volume
                                     and passed_trend
                                     and passed_close_ema
-                                    and passed_ema_compare
                                     and candle5_dir_ok
                                 ):
                                     self.contadores["all_ok"] += 1
@@ -2078,9 +2039,6 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – closeEMA ok? {passed_close_ema}"
                                 )
-                                print(
-                                    f"{sym} – emaCompare ok? {passed_ema_compare} (total ema_compare: {self.contadores['ema_compare']})"
-                                )
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
 
@@ -2092,7 +2050,6 @@ class ImbalanceBot:
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_trend
                                     and passed_close_ema
-                                    and passed_ema_compare
                                     and candle5_dir_ok
                                 ):
                                     if (
@@ -2143,11 +2100,6 @@ class ImbalanceBot:
                                                 pae_norm_5m=pae_norm_5m,
                                                 open_5m=open_5m,
                                                 close_5m=close_5m,
-                                                emas=list(
-                                                    reversed(
-                                                        list(ema_hist)[-EMA_COMPARE_COUNT:]
-                                                    )
-                                                ),
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
@@ -2199,11 +2151,6 @@ class ImbalanceBot:
                                                 pae_norm_5m=pae_norm_5m,
                                                 open_5m=open_5m,
                                                 close_5m=close_5m,
-                                                emas=list(
-                                                    reversed(
-                                                        list(ema_hist)[-EMA_COMPARE_COUNT:]
-                                                    )
-                                                ),
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
