@@ -10,7 +10,6 @@ from imbalance import (
     ImbalanceBot,
     opp_wick_ok,
     EMA_PERIOD,
-    FIRST_DERIV_COUNT_1M,
     INIT_CANDLES,
     ATR_PERIOD,
     VOLUME_WINDOW,
@@ -47,13 +46,10 @@ class WickCrossTests(unittest.TestCase):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
         bot.symbols = [sym]
-        req = EMA_PERIOD + FIRST_DERIV_COUNT_1M + 1
+        req = EMA_PERIOD
         bot.closes_history[sym] = deque([1.0]*req, maxlen=INIT_CANDLES)
         bot.high_history[sym] = deque([1.0]*3, maxlen=INIT_CANDLES)
         bot.low_history[sym] = deque([0.5]*3, maxlen=INIT_CANDLES)
-        bot.first_deriv_history[sym] = deque(
-            [0.1]*FIRST_DERIV_COUNT_1M, maxlen=FIRST_DERIV_COUNT_1M
-        )
         bot.ema9[sym] = 1.19
         bot.ema26[sym] = 1.2
         bot.ema9_5m[sym] = 1.2
