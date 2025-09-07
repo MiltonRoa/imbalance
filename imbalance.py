@@ -718,7 +718,6 @@ class ImbalanceBot:
             "trend5": 0,
             "close_ema": 0,
             "all_ok": 0,
-            "candle5_dir": 0,
             "timestamp": 0,
         }
 
@@ -779,14 +778,9 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Trend5: {c['trend5']} | "
-            f"CloseEMA: {c['close_ema']} | AllOk: {c['all_ok']} | Cross: {c['cross']} | "
-            f"Candle5Dir: {c['candle5_dir']}"
+            f"CloseEMA: {c['close_ema']} | AllOk: {c['all_ok']} | Cross: {c['cross']}"
         )
         print("-" * 40)
-        # Mantener ``candle5_dir`` entre señales permite que el bot recuerde
-        # la dirección de la vela de 5 minutos hasta que ocurra un
-        # refiltrado o se reinicie por completo.  Solo reiniciamos el
-        # contador de ``timestamp`` para marcar la nueva etapa.
         self.reset_counters(["timestamp"])
 
     def limpiar_entradas_antiguas(self, timestamp_actual, ventana=180000):
@@ -1254,7 +1248,6 @@ class ImbalanceBot:
             "trend5": 0,
             "close_ema": 0,
             "all_ok": 0,
-            "candle5_dir": 0,
             "timestamp": 0,
         }
         # 1) Obtener todos los tickers USDT y su volumen negociado en las
@@ -1813,18 +1806,6 @@ class ImbalanceBot:
                             oc = self.last_oc_5m.get(sym, {})
                             open_5m = oc.get("open")
                             close_5m = oc.get("close")
-                            candle5_dir_ok = False
-                            if open_5m is not None and close_5m is not None:
-                                if cross_long and close_5m > open_5m:
-                                    candle5_dir_ok = True
-                                elif cross_short and close_5m < open_5m:
-                                    candle5_dir_ok = True
-                                if candle5_dir_ok:
-                                    self.contadores["candle5_dir"] += 1
-                            print(
-                                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                f"[DEBUG_candle5_dir] {sym} open_5m: {open_5m} close_5m: {close_5m} ok?: {candle5_dir_ok}",
-                            )
                             self._last_debug.setdefault(sym, {}).update(
                                 {
                                     "open_5m": open_5m,
@@ -1936,7 +1917,6 @@ class ImbalanceBot:
                                     and passed_volume
                                     and passed_trend
                                     and passed_close_ema
-                                    and candle5_dir_ok
                                 ):
                                     self.contadores["all_ok"] += 1
 
@@ -1988,7 +1968,6 @@ class ImbalanceBot:
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_trend
                                     and passed_close_ema
-                                    and candle5_dir_ok
                                 ):
                                     if (
                                         cross_long
