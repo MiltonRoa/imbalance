@@ -27,11 +27,10 @@ The 24-hour futures volume used to rank pairs is obtained via
 `client.futures_ticker()`, which provides a `quoteVolume` field for each
 symbol.
 
-Signals are generated in real time when the 1‑minute first derivative
-shows a valid pattern – `FIRST_DERIV_COUNT_1M` consecutive values trending
-up above zero (long) or trending down below zero (short). Once this trigger
-fires, the bot requires that on the 1‑minute chart EMA₉ sits above EMA₂₆ for
-longs (below for shorts) and that the 5‑minute EMAs confirm the direction.
+Signals are generated in real time when the 1‑minute EMA conditions trigger.
+Once this occurs, the bot requires that on the 1‑minute chart EMA₉ sits
+above EMA₂₆ for longs (below for shorts) and that the 5‑minute EMAs confirm
+the direction.
 
 
 The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ to
