@@ -36,6 +36,7 @@ class PeriodicRefilterTests(unittest.TestCase):
         self.assertEqual(bot._last_debug[sym]['close_5m'], 1.2)
         self.assertEqual(bot._last_debug[sym]['high_5m'], 1.3)
         self.assertEqual(bot._last_debug[sym]['low_5m'], 0.7)
+        self.assertAlmostEqual(bot._last_debug[sym]['body_ratio_5m'], 1/3, places=6)
 
 
 if __name__ == '__main__':
