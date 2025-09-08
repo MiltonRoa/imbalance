@@ -62,6 +62,10 @@ ATR_PERIOD = 14
 # Cantidad de valores de la primera derivada de EMA9 (5m) para evaluar la tendencia
 EMA_TREND_COUNT_5M = 2
 
+# Número de velas de 5 minutos a revisar para comprobar
+# patrones de máximos/mínimos crecientes o decrecientes
+HL5M_COUNT = 2
+
 # Umbral para considerar pendiente significativa en la EMA9 (5m)
 SLOPE_THRESHOLD = 0.04
 
@@ -716,6 +720,7 @@ class ImbalanceBot:
             "volume": 0,
             "cross": 0,
             "trend5": 0,
+            "hl5": 0,
             "close_ema": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -777,7 +782,7 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"Trend5: {c['trend5']} | "
+            f"Trend5: {c['trend5']} | HL5: {c['hl5']} | "
             f"CloseEMA: {c['close_ema']} | AllOk: {c['all_ok']} | Cross: {c['cross']}"
         )
         print("-" * 40)
@@ -1804,6 +1809,21 @@ class ImbalanceBot:
                         )
 
                         if cross_long or cross_short:
+                            highs_5m = list(self.high_history_5m.get(sym, []))[-HL5M_COUNT:]
+                            lows_5m = list(self.low_history_5m.get(sym, []))[-HL5M_COUNT:]
+                            passed_hl5 = False
+                            if len(highs_5m) >= HL5M_COUNT and len(lows_5m) >= HL5M_COUNT:
+                                if cross_long:
+                                    passed_hl5 = (
+                                        all(h2 > h1 for h1, h2 in zip(highs_5m, highs_5m[1:]))
+                                        and all(l2 > l1 for l1, l2 in zip(lows_5m, lows_5m[1:]))
+                                    )
+                                else:
+                                    passed_hl5 = (
+                                        all(h2 < h1 for h1, h2 in zip(highs_5m, highs_5m[1:]))
+                                        and all(l2 < l1 for l1, l2 in zip(lows_5m, lows_5m[1:]))
+                                    )
+
                             oc = self.last_oc_5m.get(sym, {})
                             open_5m = oc.get("open")
                             close_5m = oc.get("close")
@@ -1913,6 +1933,8 @@ class ImbalanceBot:
                                     self.contadores["trend5"] += 1
                                 if passed_close_ema:
                                     self.contadores["close_ema"] += 1
+                                if passed_hl5:
+                                    self.contadores["hl5"] += 1
 
                                 if (
                                     passed_diff
@@ -1920,6 +1942,7 @@ class ImbalanceBot:
                                     and passed_volume
                                     and passed_trend
                                     and passed_close_ema
+                                    and passed_hl5
                                 ):
                                     self.contadores["all_ok"] += 1
 
@@ -1958,6 +1981,9 @@ class ImbalanceBot:
                                     f"{sym} – trend5 ok? {passed_trend} (total trend5: {self.contadores['trend5']})",
                                 )
                                 print(
+                                    f"{sym} – HL5 ok? {passed_hl5} (total hl5: {self.contadores['hl5']})",
+                                )
+                                print(
                                     f"{sym} – closeEMA ok? {passed_close_ema}"
                                 )
                                 self.contadores["timestamp"] += 1
@@ -1971,6 +1997,7 @@ class ImbalanceBot:
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_trend
                                     and passed_close_ema
+                                    and passed_hl5
                                 ):
                                     if (
                                         cross_long
