@@ -1270,6 +1270,7 @@ class ImbalanceBot:
             "volume": 0,
             "cross": 0,
             "trend5": 0,
+            "hl5": 0,
             "close_ema": 0,
             "all_ok": 0,
             "timestamp": 0,
