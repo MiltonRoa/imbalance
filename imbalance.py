@@ -85,8 +85,6 @@ MIN_VOLUME_HISTORY = 5
 BODY_LIMIT_ATR_FACTOR = Decimal("0.4")
 BODY_LIMIT_ATR_FACTOR_MAX = Decimal("2.8")
 BODY_RATIO_MIN = Decimal("0.40")
-OPP_WICK_MAX_RATIO = Decimal("0.35")
-WICK_5M_MAX_RATIO = Decimal("0.31")
 
 # Máxima distancia permitida entre el cierre y la EMA9 en 1 minuto
 CLOSE_EMA_ATR_FACTOR = Decimal("0.5")
@@ -133,32 +131,6 @@ def wick_filter(open_, high, low, close):
     return body_ratio >= BODY_RATIO_MIN
 
 
-def opp_wick_ok(open_, high, low, close, side):
-    """Check if the wick opposite to ``side`` is within the allowed ratio.
-
-    Uses absolute differences to make the computation robust against any
-    inverted ``high``/``low`` values.  Wick lengths are clipped at zero to
-    avoid propagating negative values that could pass the filter incorrectly.
-    """
-
-    open_ = Decimal(str(open_))
-    high = Decimal(str(high))
-    low = Decimal(str(low))
-    close = Decimal(str(close))
-
-    if side not in {"long", "short"}:
-        raise ValueError("side must be 'long' or 'short'")
-
-    rng = max(abs(high - low), Decimal("1e-12"))
-    upper_wick = max(high - max(open_, close), Decimal("0"))
-    lower_wick = max(min(open_, close) - low, Decimal("0"))
-    if side == "long":
-        ratio = upper_wick / rng
-    else:
-        ratio = lower_wick / rng
-    return ratio <= OPP_WICK_MAX_RATIO, ratio
-
-
 def _calc_percentile(values, p):
     """Return the pth percentile of ``values``.
 
@@ -197,8 +169,6 @@ async def place_futures_order_async(
     body_limit=None,
     body_limit_max=None,
     body_ratio=None,
-    opp_wick_ratio=None,
-    wick5_ratio=None,
     atr1m=None,
     close_ema_diff=None,
     close_ema_limit=None,
@@ -267,14 +237,6 @@ async def place_futures_order_async(
                 f"{body_ratio:.6f}" if body_ratio is not None else "None"
             )
             body_ratio_min_str = f"{BODY_RATIO_MIN:.6f}"
-            opp_wick_ratio_str = (
-                f"{opp_wick_ratio:.6f}" if opp_wick_ratio is not None else "None"
-            )
-            opp_wick_max_ratio_str = f"{float(OPP_WICK_MAX_RATIO):.6f}"
-            wick5_ratio_str = (
-                f"{wick5_ratio:.6f}" if wick5_ratio is not None else "None"
-            )
-            wick5_max_ratio_str = f"{float(WICK_5M_MAX_RATIO):.6f}"
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             close_ema_diff_str = (
                 f"{close_ema_diff:.6f}" if close_ema_diff is not None else "None"
@@ -312,8 +274,6 @@ async def place_futures_order_async(
                                 + f"Vol: {vol_str} min/max {threshold_str}/{threshold_max_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
-                                + f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
-                                + f"Wick5: {wick5_ratio_str}/{wick5_max_ratio_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"ATR1m: {atr1m_str} | "
                                 + f"High5m: {highs_5m_str} | Low5m: {lows_5m_str}"
@@ -689,8 +649,6 @@ class ImbalanceBot:
         self.volume_threshold = {}
         self.volume_max_threshold = {}
         self.last_volume = {}
-        # Últimas razones de mecha (1m) por símbolo
-        self.last_wick_cross = {}
         # Últimos valores open/close de vela 5m cerrada
         self.last_oc_5m = {}
 
@@ -733,7 +691,6 @@ class ImbalanceBot:
             "trend5": 0,
             "hl5": 0,
             "close_ema": 0,
-            "wick5": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -795,7 +752,7 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Trend5: {c['trend5']} | HL5: {c['hl5']} | "
-            f"CloseEMA: {c['close_ema']} | Wick5: {c['wick5']} | "
+            f"CloseEMA: {c['close_ema']} | "
             f"AllOk: {c['all_ok']} | Cross: {c['cross']}"
         )
         print("-" * 40)
@@ -847,21 +804,6 @@ class ImbalanceBot:
         if ema26_1m is None:
             ema26_1m = last.get("ema26_1m")
 
-        side = None
-        if close_price is not None and open_price is not None:
-            side = "long" if close_price >= open_price else "short"
-        else:
-            cp = last.get("close_price")
-            op = last.get("open_price")
-            if cp is not None and op is not None:
-                side = "long" if cp >= op else "short"
-
-        wick1_ratio = None
-        if side is not None:
-            wick1_ratio = self.last_wick_cross.get(sym, {}).get(side)
-        if wick1_ratio is None:
-            wick1_ratio = last.get("opp_wick_ratio")
-
         close_ema_diff = last.get("close_ema_diff")
         close_ema_limit = last.get("close_ema_limit")
 
@@ -869,26 +811,6 @@ class ImbalanceBot:
         close_5m = last.get("close_5m")
         high_5m = last.get("high_5m")
         low_5m = last.get("low_5m")
-        wick5_ratio = last.get("wick5_ratio")
-        if (
-            wick5_ratio is None
-            and open_5m is not None
-            and close_5m is not None
-            and high_5m is not None
-            and low_5m is not None
-        ):
-            rng5 = abs(high_5m - low_5m)
-            if rng5:
-                upper_5 = max(high_5m - max(open_5m, close_5m), 0)
-                lower_5 = max(min(open_5m, close_5m) - low_5m, 0)
-                side5 = "long" if close_5m >= open_5m else "short"
-                if side5 == "long":
-                    wick5_ratio = Decimal(upper_5 / rng5)
-                else:
-                    wick5_ratio = Decimal(lower_5 / rng5)
-            else:
-                wick5_ratio = Decimal("0")
-            self._last_debug.setdefault(sym, {})["wick5_ratio"] = wick5_ratio
 
         ema9_5 = self.ema9_5m.get(sym)
         ema26_5 = self.ema26_5m.get(sym)
@@ -952,8 +874,6 @@ class ImbalanceBot:
                 if rng
                 else Decimal("0")
             )
-            side = "long" if close_price >= open_price else "short"
-            _, opp_wick_ratio = opp_wick_ok(open_price, high_val, low_val, close_price, side)
             self._last_debug[sym] = {
                 **last,
                 "close_price": close_price,
@@ -964,7 +884,6 @@ class ImbalanceBot:
                 "body_limit": body_limit,
                 "body_limit_max": body_limit_max,
                 "body_ratio": body_ratio,
-                "opp_wick_ratio": opp_wick_ratio,
                 "ema9_1m": ema9_1m,
                 "ema26_1m": ema26_1m,
             }
@@ -976,12 +895,6 @@ class ImbalanceBot:
         )
         body_ratio_str = (
             f"{body_ratio:.6f}" if body_ratio is not None else "None"
-        )
-        wick1_ratio_str = (
-            f"{wick1_ratio:.6f}" if wick1_ratio is not None else "None"
-        )
-        wick5_ratio_str = (
-            f"{wick5_ratio:.6f}" if wick5_ratio is not None else "None"
         )
         close_ema_diff_str = (
             f"{close_ema_diff:.6f}" if close_ema_diff is not None else "None"
@@ -1004,8 +917,6 @@ class ImbalanceBot:
             f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
-            f"Wick1m: {wick1_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
-            f"Wick5m: {wick5_ratio_str}/{float(WICK_5M_MAX_RATIO):.6f} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
             f"Vol: {vol_str} min/max {threshold_str}/{threshold_max_str} "
             f"High5m: {highs_5m_str} Low5m: {lows_5m_str}",
@@ -1305,7 +1216,6 @@ class ImbalanceBot:
             "trend5": 0,
             "hl5": 0,
             "close_ema": 0,
-            "wick5": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -1667,10 +1577,6 @@ class ImbalanceBot:
         }
         self.last_volume = {s: last_volume_tmp.get(s) for s in self.symbols}
 
-        self.last_wick_cross = {
-            s: {"long": Decimal("0"), "short": Decimal("0")} for s in self.symbols
-        }
-
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             "– Pares seleccionados:",
@@ -1852,14 +1758,6 @@ class ImbalanceBot:
                             if rng
                             else Decimal("0")
                         )
-                        side_dbg = "long" if close_price >= open_val else "short"
-                        _, opp_wick_ratio = opp_wick_ok(
-                            open_val, high_val, low_val, close_price, side_dbg
-                        )
-                        self.last_wick_cross.setdefault(
-                            sym, {"long": Decimal("0"), "short": Decimal("0")}
-                        )
-                        self.last_wick_cross[sym][side_dbg] = opp_wick_ratio
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                             "[DEBUG_reader]   → Vela 1m cerrada para",
@@ -1876,10 +1774,6 @@ class ImbalanceBot:
                             f"{body_ratio:.6f}",
                             ", lim:",
                             f"{float(BODY_RATIO_MIN):.6f}",
-                            ", opp_ratio:",
-                            f"{opp_wick_ratio:.6f}",
-                            ", opp_lim:",
-                            f"{float(OPP_WICK_MAX_RATIO):.6f}",
                         )
 
                         body = close_price - open_val
@@ -1893,7 +1787,6 @@ class ImbalanceBot:
                                 "body_limit": body_limit,
                                 "body_limit_max": body_limit_max,
                                 "body_ratio": body_ratio,
-                                "opp_wick_ratio": opp_wick_ratio,
                                 "close_ema_diff": close_ema_diff,
                                 "close_ema_limit": close_ema_limit,
                             }
@@ -1901,8 +1794,7 @@ class ImbalanceBot:
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                             f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}/{body_limit_max:.6f} "
-                            f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f} "
-                            f"OppWick: {opp_wick_ratio:.6f} LimOpp: {float(OPP_WICK_MAX_RATIO):.6f}",
+                            f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f}",
                         )
 
                         if cross_long or cross_short:
@@ -1935,25 +1827,6 @@ class ImbalanceBot:
                                 }
                             )
 
-                            wick5_ratio = None
-                            passed_wick5 = True
-                            if (
-                                open_5m is not None
-                                and close_5m is not None
-                                and high_5m_val is not None
-                                and low_5m_val is not None
-                            ):
-                                rng5 = abs(high_5m_val - low_5m_val) or 1e-12
-                                upper_5 = max(high_5m_val - max(open_5m, close_5m), 0)
-                                lower_5 = max(min(open_5m, close_5m) - low_5m_val, 0)
-                                if cross_long:
-                                    wick5_ratio = Decimal(upper_5 / rng5)
-                                else:
-                                    wick5_ratio = Decimal(lower_5 / rng5)
-                                passed_wick5 = wick5_ratio <= WICK_5M_MAX_RATIO
-                            self._last_debug.setdefault(sym, {}).update(
-                                {"wick5_ratio": wick5_ratio}
-                            )
 
                             atr_5m = self.atr_values.get(sym, 0)
                             ema9_5 = self.ema9_5m.get(sym)
@@ -1975,28 +1848,17 @@ class ImbalanceBot:
                                 passed_diff = atr_factor <= diff5 <= atr_factor_max
 
                                 if cross_long:
-                                    opp_ok, opp_wick_ratio = opp_wick_ok(
-                                        open_val, high_val, low_val, close_price, "long"
-                                    )
                                     passed_strong = (
                                         body > 0
                                         and body_limit < abs(body) < body_limit_max
                                         and wick_filter(open_val, high_val, low_val, close_price)
-                                        and opp_ok
                                     )
                                 else:
-                                    opp_ok, opp_wick_ratio = opp_wick_ok(
-                                        open_val, high_val, low_val, close_price, "short"
-                                    )
                                     passed_strong = (
                                         body < 0
                                         and body_limit < abs(body) < body_limit_max
                                         and wick_filter(open_val, high_val, low_val, close_price)
-                                        and opp_ok
                                     )
-                                self._last_debug.setdefault(sym, {}).update(
-                                    {"opp_wick_ratio": opp_wick_ratio}
-                                )
 
                                 vol_hist = self.volume_history.get(sym, [])
                                 threshold = self.volume_threshold.get(sym)
@@ -2056,8 +1918,6 @@ class ImbalanceBot:
                                     self.contadores["close_ema"] += 1
                                 if passed_hl5:
                                     self.contadores["hl5"] += 1
-                                if passed_wick5:
-                                    self.contadores["wick5"] += 1
 
                                 if (
                                     passed_diff
@@ -2066,7 +1926,6 @@ class ImbalanceBot:
                                     and passed_trend
                                     and passed_close_ema
                                     and passed_hl5
-                                    and passed_wick5
                                 ):
                                     self.contadores["all_ok"] += 1
 
@@ -2122,7 +1981,6 @@ class ImbalanceBot:
                                     and passed_trend
                                     and passed_close_ema
                                     and passed_hl5
-                                    and passed_wick5
                                 ):
                                     if (
                                         cross_long
@@ -2165,8 +2023,6 @@ class ImbalanceBot:
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
                                                 body_ratio=body_ratio,
-                                                opp_wick_ratio=opp_wick_ratio,
-                                                wick5_ratio=wick5_ratio,
                                                 atr1m=atr,
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
@@ -2217,8 +2073,6 @@ class ImbalanceBot:
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
                                                 body_ratio=body_ratio,
-                                                opp_wick_ratio=opp_wick_ratio,
-                                                wick5_ratio=wick5_ratio,
                                                 atr1m=atr,
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
