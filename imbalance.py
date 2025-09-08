@@ -1625,11 +1625,13 @@ class ImbalanceBot:
                     kl_5m = await self.client.futures_klines(
                         symbol=s, interval="5m", limit=3
                     )
-                    for c5 in kl_5m:
+                    now_ms = int(time.time() * 1000)
+                    closed_klines = [k for k in kl_5m if int(k[6]) <= now_ms]
+                    for c5 in closed_klines:
                         self.high_history_5m[s].append(float(c5[2]))
                         self.low_history_5m[s].append(float(c5[3]))
-                    if kl_5m:
-                        last5 = kl_5m[-1]
+                    if closed_klines:
+                        last5 = closed_klines[-1]
                         open5 = float(last5[1])
                         close5 = float(last5[4])
                         self.last_oc_5m[s] = {"open": open5, "close": close5}
