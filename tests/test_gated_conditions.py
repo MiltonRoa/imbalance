@@ -30,6 +30,7 @@ from imbalance import (
     BODY_LIMIT_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR_MAX,
     BODY_RATIO_MIN,
+    BODY_RATIO_5M_MIN,
     DIFF_FACTOR_MAX,
     MIN_VOLUME_HISTORY,
     CLOSE_EMA_ATR_FACTOR,
@@ -129,6 +130,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['volume'], 0)
         self.assertEqual(c['trend5'], 0)
         self.assertEqual(c['hl5'], 0)
+        self.assertEqual(c['body5'], 0)
         self.assertEqual(c['close_ema'], 0)
         self.assertEqual(c['all_ok'], 0)
 
@@ -155,6 +157,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['trend5'], 1)
         self.assertEqual(c['hl5'], 1)
+        self.assertEqual(c['body5'], 1)
         self.assertEqual(c['close_ema'], 1)
         self.assertEqual(c['all_ok'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
@@ -662,6 +665,63 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['strong'], 1)
         mock_place.assert_called_once()
+
+    def test_body5_counter_increments_when_ratio_above_limit(self):
+        bot, sym = self._setup_bot()
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}},
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        self.assertGreaterEqual(
+            bot._last_debug[sym]['body_ratio_5m'], float(BODY_RATIO_5M_MIN)
+        )
+        self.assertEqual(bot.contadores['body5'], 1)
+        mock_place.assert_called_once()
+
+    def test_signal_not_sent_when_body_ratio_5m_below_limit(self):
+        bot, sym = self._setup_bot()
+        bot.high_history_5m[sym] = deque([1.3, 1.4], maxlen=INIT_CANDLES)
+        bot.low_history_5m[sym] = deque([0.8, 0.5], maxlen=INIT_CANDLES)
+        bot.last_oc_5m[sym] = {"open": 1.0, "close": 1.1}
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}},
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        self.assertLess(
+            bot._last_debug[sym]['body_ratio_5m'], float(BODY_RATIO_5M_MIN)
+        )
+        self.assertEqual(bot.contadores['body5'], 0)
+        mock_place.assert_not_called()
 
     def test_log_counters_includes_trend5_hl5_body5_and_close_ema(self):
         bot, sym = self._setup_bot()

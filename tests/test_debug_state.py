@@ -18,6 +18,7 @@ from imbalance import (
     DIFF_FACTOR_MAX,
     SLOPE_THRESHOLD,
     INIT_CANDLES,
+    BODY_RATIO_5M_MIN,
 )
 
 
@@ -99,6 +100,25 @@ class DebugStateTests(unittest.TestCase):
         )
         self.assertEqual(bot._last_debug[sym]['highs_5m'], [1.2, 1.3])
         self.assertEqual(bot._last_debug[sym]['lows_5m'], [0.5, 0.6])
+
+    def test_body5m_logged_and_saved(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+        bot._last_debug[sym] = {
+            'open_5m': 1.0,
+            'close_5m': 1.3,
+            'high_5m': 1.4,
+            'low_5m': 1.0,
+            'body_ratio_5m': 0.75,
+        }
+        with patch('builtins.print') as mock_print:
+            bot._debug_state(sym)
+        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
+        self.assertIn(
+            f"Body5m: 0.750000/{float(BODY_RATIO_5M_MIN):.6f}",
+            printed,
+        )
+        self.assertEqual(bot._last_debug[sym]['body_ratio_5m'], 0.75)
 
     def test_reader_logs_updated_high_low_on_5m_close(self):
         bot = ImbalanceBot('k', 's')
