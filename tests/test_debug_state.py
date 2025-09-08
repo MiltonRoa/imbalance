@@ -17,6 +17,7 @@ from imbalance import (
     DIFF_FACTOR,
     DIFF_FACTOR_MAX,
     SLOPE_THRESHOLD,
+    INIT_CANDLES,
 )
 
 
@@ -65,6 +66,24 @@ class DebugStateTests(unittest.TestCase):
             bot._last_debug[sym]['trend_strength'],
             expected_trend_strength,
         )
+
+    def test_high_low_5m_logged_and_saved(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+
+        bot.high_history_5m[sym] = deque([1.2, 1.3], maxlen=INIT_CANDLES)
+        bot.low_history_5m[sym] = deque([0.5, 0.6], maxlen=INIT_CANDLES)
+
+        with patch('builtins.print') as mock_print:
+            bot._debug_state(sym)
+
+        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
+        self.assertIn(
+            'High5m: 1.200000/1.300000 Low5m: 0.500000/0.600000',
+            printed,
+        )
+        self.assertEqual(bot._last_debug[sym]['highs_5m'], [1.2, 1.3])
+        self.assertEqual(bot._last_debug[sym]['lows_5m'], [0.5, 0.6])
 
     def test_body_ratio_positive_with_reversed_high_low(self):
         bot = ImbalanceBot('k', 's')
