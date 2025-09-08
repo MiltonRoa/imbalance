@@ -678,11 +678,15 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['strong'], 0)
         mock_place.assert_not_called()
 
-    def test_long_fails_when_wick5_ratio_above_max(self):
+    def test_wick5_condition_blocks_entry_when_others_pass(self):
         bot, sym = self._setup_bot()
+        # Exaggerate the upper wick on the last 5m candle while keeping HL5 trend
         bot.high_history_5m[sym][-1] = 3.0
-        bot.low_history_5m[sym][-1] = 0.5
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        # low_history_5m already ends with 0.6, preserving the HL5 uptrend
+        msg = json.dumps({
+            'stream': sym.lower()+'@kline_1m',
+            'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}},
+        })
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
@@ -690,13 +694,22 @@ class GatedConditionTests(unittest.TestCase):
             unittest.mock.patch.object(
                 bot,
                 '_debug_state',
-                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None,
+                ema9_1m=None, ema26_1m=None: None,
             )
         )
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['wick5'], 0)
+        c = bot.contadores
+        self.assertEqual(c['diff'], 1)
+        self.assertEqual(c['strong'], 1)
+        self.assertEqual(c['volume'], 1)
+        self.assertEqual(c['trend5'], 1)
+        self.assertEqual(c['close_ema'], 1)
+        self.assertEqual(c['hl5'], 1)
+        self.assertEqual(c['wick5'], 0)
+        self.assertEqual(c['all_ok'], 0)
         mock_place.assert_not_called()
 
     def test_log_counters_includes_trend5_hl5_and_close_ema(self):

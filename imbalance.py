@@ -2080,6 +2080,7 @@ class ImbalanceBot:
                                     and passed_trend
                                     and passed_close_ema
                                     and passed_hl5
+                                    and passed_wick5
                                 ):
                                     if (
                                         cross_long
