@@ -14,8 +14,6 @@ from imbalance import (
     ImbalanceBot,
     EMA_TREND_COUNT_5M,
     place_futures_order_async,
-    OPP_WICK_MAX_RATIO,
-    WICK_5M_MAX_RATIO,
     DIFF_FACTOR,
     DIFF_FACTOR_MAX,
     SLOPE_THRESHOLD,
@@ -220,8 +218,6 @@ class DebugStateTests(unittest.TestCase):
                             tp2=1.3,
                             trend_strength=0.5,
                             diff5=0.3,
-                            opp_wick_ratio=0.2,
-                            wick5_ratio=0.25,
                             close_ema_diff=0.1,
                             close_ema_limit=0.2,
                             pae_norm_5m=0.5,
@@ -239,12 +235,6 @@ class DebugStateTests(unittest.TestCase):
         )
         self.assertIn(
             f"N_PAE5: {0.5:.6f}/{SLOPE_THRESHOLD:.6f}", sent_text
-        )
-        self.assertIn(
-            f"OppWick: {0.2:.6f}/{float(OPP_WICK_MAX_RATIO):.6f}", sent_text
-        )
-        self.assertIn(
-            f"Wick5: {0.25:.6f}/{float(WICK_5M_MAX_RATIO):.6f}", sent_text
         )
         self.assertIn(
             f"CloseEMA: {0.1:.6f}/{0.2:.6f}",

@@ -130,7 +130,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['trend5'], 0)
         self.assertEqual(c['hl5'], 0)
         self.assertEqual(c['close_ema'], 0)
-        self.assertEqual(c['wick5'], 0)
         self.assertEqual(c['all_ok'], 0)
 
     def test_counters_increment_with_cross(self):
@@ -157,7 +156,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['trend5'], 1)
         self.assertEqual(c['hl5'], 1)
         self.assertEqual(c['close_ema'], 1)
-        self.assertEqual(c['wick5'], 1)
         self.assertEqual(c['all_ok'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
@@ -186,8 +184,6 @@ class GatedConditionTests(unittest.TestCase):
         )
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
-        expected_opp_wick_ratio = Decimal('0')
-        expected_wick5_ratio = Decimal('0')
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         expected_highs_5m = list(bot.high_history_5m[sym])[-HL5M_COUNT:]
@@ -226,17 +222,15 @@ class GatedConditionTests(unittest.TestCase):
                 'body': expected_body,
                 'body_limit': expected_body_limit,
                 'body_limit_max': expected_body_limit_max,
-                'body_ratio': expected_body_ratio,
-                'opp_wick_ratio': expected_opp_wick_ratio,
-                'wick5_ratio': expected_wick5_ratio,
-                'atr1m': expected_atr1m,
-                'close_ema_diff': expected_close_ema_diff,
-                'close_ema_limit': expected_close_ema_limit,
-                'pae_norm_5m': expected_pae_norm_5m,
-                'highs_5m': expected_highs_5m,
-                'lows_5m': expected_lows_5m,
-            },
-        )
+                  'body_ratio': expected_body_ratio,
+                  'atr1m': expected_atr1m,
+                  'close_ema_diff': expected_close_ema_diff,
+                  'close_ema_limit': expected_close_ema_limit,
+                  'pae_norm_5m': expected_pae_norm_5m,
+                  'highs_5m': expected_highs_5m,
+                  'lows_5m': expected_lows_5m,
+              },
+          )
 
     def test_hl5_condition_blocks_entry(self):
         bot, sym = self._setup_bot()
@@ -526,8 +520,6 @@ class GatedConditionTests(unittest.TestCase):
         )
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
-        expected_opp_wick_ratio = Decimal('0')
-        expected_wick5_ratio = Decimal('0')
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         expected_highs_5m = list(bot.high_history_5m[sym])[-HL5M_COUNT:]
@@ -566,15 +558,13 @@ class GatedConditionTests(unittest.TestCase):
                 'body': expected_body,
                 'body_limit': expected_body_limit,
                 'body_limit_max': expected_body_limit_max,
-                'body_ratio': expected_body_ratio,
-                'opp_wick_ratio': expected_opp_wick_ratio,
-                'wick5_ratio': expected_wick5_ratio,
-                'atr1m': expected_atr1m,
-                'close_ema_diff': expected_close_ema_diff,
-                'close_ema_limit': expected_close_ema_limit,
-                'pae_norm_5m': expected_pae_norm_5m,
-                'highs_5m': expected_highs_5m,
-                'lows_5m': expected_lows_5m,
+                  'body_ratio': expected_body_ratio,
+                  'atr1m': expected_atr1m,
+                  'close_ema_diff': expected_close_ema_diff,
+                  'close_ema_limit': expected_close_ema_limit,
+                  'pae_norm_5m': expected_pae_norm_5m,
+                  'highs_5m': expected_highs_5m,
+                  'lows_5m': expected_lows_5m,
             },
         )
 
@@ -659,66 +649,12 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['strong'], 1)
         mock_place.assert_called_once()
 
-    def test_long_fails_when_opp_wick_ratio_above_max(self):
-        bot, sym = self._setup_bot()
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.6', 'h': '2.0', 'l': '0.9', 'v': '1.2', 'x': True}}})
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot,
-                '_debug_state',
-                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-            )
-        )
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['strong'], 0)
-        mock_place.assert_not_called()
-
-    def test_wick5_condition_blocks_entry_when_others_pass(self):
-        bot, sym = self._setup_bot()
-        # Exaggerate the upper wick on the last 5m candle while keeping HL5 trend
-        bot.high_history_5m[sym][-1] = 3.0
-        # low_history_5m already ends with 0.6, preserving the HL5 uptrend
-        msg = json.dumps({
-            'stream': sym.lower()+'@kline_1m',
-            'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}},
-        })
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot,
-                '_debug_state',
-                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None,
-                ema9_1m=None, ema26_1m=None: None,
-            )
-        )
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        self._run_reader(bot, ws, patches)
-        c = bot.contadores
-        self.assertEqual(c['diff'], 1)
-        self.assertEqual(c['strong'], 1)
-        self.assertEqual(c['volume'], 1)
-        self.assertEqual(c['trend5'], 1)
-        self.assertEqual(c['close_ema'], 1)
-        self.assertEqual(c['hl5'], 1)
-        self.assertEqual(c['wick5'], 0)
-        self.assertEqual(c['all_ok'], 0)
-        mock_place.assert_not_called()
-
     def test_log_counters_includes_trend5_hl5_and_close_ema(self):
         bot, sym = self._setup_bot()
         bot.contadores['trend5'] = 7
         bot.contadores['cross'] = 2
         bot.contadores['hl5'] = 5
         bot.contadores['close_ema'] = 3
-        bot.contadores['wick5'] = 8
         bot.contadores['all_ok'] = 4
         bot.contadores['timestamp'] = 123
         with unittest.mock.patch('builtins.print') as mock_print:
@@ -729,7 +665,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('HL5: 5', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
-        self.assertIn('Wick5: 8', printed_line)
         self.assertIn('AllOk: 4', printed_line)
         self.assertIn('Cross: 2', printed_line)
 
