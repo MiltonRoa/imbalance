@@ -2189,7 +2189,6 @@ class ImbalanceBot:
 
             elif f"@kline_5m" in stream:
                 k5 = data.get("k", {})
-                self._debug_state(sym)
                 close_5m = float(k5.get("c", 0))
                 high_5m = float(k5.get("h", 0))
                 low_5m = float(k5.get("l", 0))
@@ -2203,6 +2202,7 @@ class ImbalanceBot:
                     self.low_history_5m.setdefault(
                         sym, deque(maxlen=INIT_CANDLES)
                     ).append(low_5m)
+                    self._debug_state(sym)
                     prev9_5 = self.ema9_5m.get(sym)
                     prev26_5 = self.ema26_5m.get(sym)
                     prev50_5 = self.ema50_5m.get(sym)
