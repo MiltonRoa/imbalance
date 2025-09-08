@@ -187,6 +187,8 @@ class GatedConditionTests(unittest.TestCase):
         expected_opp_wick_ratio = Decimal('0')
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
+        expected_highs_5m = list(bot.high_history_5m[sym])[-HL5M_COUNT:]
+        expected_lows_5m = list(bot.low_history_5m[sym])[-HL5M_COUNT:]
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
@@ -229,6 +231,8 @@ class GatedConditionTests(unittest.TestCase):
                 'pae_norm_5m': expected_pae_norm_5m,
                 'open_5m': bot.last_oc_5m[sym]['open'],
                 'close_5m': bot.last_oc_5m[sym]['close'],
+                'highs_5m': expected_highs_5m,
+                'lows_5m': expected_lows_5m,
             },
         )
 
@@ -523,6 +527,8 @@ class GatedConditionTests(unittest.TestCase):
         expected_opp_wick_ratio = Decimal('0')
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
+        expected_highs_5m = list(bot.high_history_5m[sym])[-HL5M_COUNT:]
+        expected_lows_5m = list(bot.low_history_5m[sym])[-HL5M_COUNT:]
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
@@ -565,6 +571,8 @@ class GatedConditionTests(unittest.TestCase):
                 'pae_norm_5m': expected_pae_norm_5m,
                 'open_5m': bot.last_oc_5m[sym]['open'],
                 'close_5m': bot.last_oc_5m[sym]['close'],
+                'highs_5m': expected_highs_5m,
+                'lows_5m': expected_lows_5m,
             },
         )
 
