@@ -85,6 +85,7 @@ MIN_VOLUME_HISTORY = 5
 BODY_LIMIT_ATR_FACTOR = Decimal("0.4")
 BODY_LIMIT_ATR_FACTOR_MAX = Decimal("2.8")
 BODY_RATIO_MIN = Decimal("0.40")
+BODY_RATIO_5M_MIN = Decimal("0.55")
 
 # Máxima distancia permitida entre el cierre y la EMA9 en 1 minuto
 CLOSE_EMA_ATR_FACTOR = Decimal("0.5")
@@ -690,6 +691,7 @@ class ImbalanceBot:
             "cross": 0,
             "trend5": 0,
             "hl5": 0,
+            "body5": 0,
             "close_ema": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -752,7 +754,7 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Trend5: {c['trend5']} | HL5: {c['hl5']} | "
-            f"CloseEMA: {c['close_ema']} | "
+            f"Body5: {c['body5']} | CloseEMA: {c['close_ema']} | "
             f"AllOk: {c['all_ok']} | Cross: {c['cross']}"
         )
         print("-" * 40)
@@ -1215,6 +1217,7 @@ class ImbalanceBot:
             "cross": 0,
             "trend5": 0,
             "hl5": 0,
+            "body5": 0,
             "close_ema": 0,
             "all_ok": 0,
             "timestamp": 0,

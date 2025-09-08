@@ -649,11 +649,12 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['strong'], 1)
         mock_place.assert_called_once()
 
-    def test_log_counters_includes_trend5_hl5_and_close_ema(self):
+    def test_log_counters_includes_trend5_hl5_body5_and_close_ema(self):
         bot, sym = self._setup_bot()
         bot.contadores['trend5'] = 7
         bot.contadores['cross'] = 2
         bot.contadores['hl5'] = 5
+        bot.contadores['body5'] = 9
         bot.contadores['close_ema'] = 3
         bot.contadores['all_ok'] = 4
         bot.contadores['timestamp'] = 123
@@ -664,6 +665,7 @@ class GatedConditionTests(unittest.TestCase):
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('HL5: 5', printed_line)
+        self.assertIn('Body5: 9', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
         self.assertIn('AllOk: 4', printed_line)
         self.assertIn('Cross: 2', printed_line)
