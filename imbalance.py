@@ -1512,9 +1512,28 @@ class ImbalanceBot:
                     klines_5m = await self.client.futures_klines(
                         symbol=s, interval="5m", limit=3
                     )
-                    for candle5 in klines_5m:
-                        self.high_history_5m[s].append(float(candle5[2]))
-                        self.low_history_5m[s].append(float(candle5[3]))
+                    now_ms = int(time.time() * 1000)
+                    closed_5m = [k for k in klines_5m if int(k[6]) <= now_ms]
+                    for candle5 in closed_5m:
+                        high5 = float(candle5[2])
+                        low5 = float(candle5[3])
+                        self.high_history_5m[s].append(high5)
+                        self.low_history_5m[s].append(low5)
+                    if closed_5m:
+                        last5 = closed_5m[-1]
+                        open5 = float(last5[1])
+                        close5 = float(last5[4])
+                        high5 = float(last5[2])
+                        low5 = float(last5[3])
+                        self.last_oc_5m[s] = {"open": open5, "close": close5}
+                        self._last_debug.setdefault(s, {}).update(
+                            {
+                                "open_5m": open5,
+                                "close_5m": close5,
+                                "high_5m": high5,
+                                "low_5m": low5,
+                            }
+                        )
 
                     if len(self.high_history[s]) >= 5 and len(self.low_history[s]) >= 5:
                         success = True
