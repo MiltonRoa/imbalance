@@ -1438,6 +1438,10 @@ class ImbalanceBot:
                         close5 = float(last5[4])
                         high5 = float(last5[2])
                         low5 = float(last5[3])
+                        rng5 = abs(high5 - low5)
+                        body_ratio_5m = (
+                            abs(close5 - open5) / rng5 if rng5 else 0.0
+                        )
                         self.last_oc_5m[s] = {"open": open5, "close": close5}
                         self._last_debug.setdefault(s, {}).update(
                             {
@@ -1445,6 +1449,7 @@ class ImbalanceBot:
                                 "close_5m": close5,
                                 "high_5m": high5,
                                 "low_5m": low5,
+                                "body_ratio_5m": body_ratio_5m,
                             }
                         )
 
@@ -1616,6 +1621,10 @@ class ImbalanceBot:
                         close5 = float(last5[4])
                         high5 = float(last5[2])
                         low5 = float(last5[3])
+                        rng5 = abs(high5 - low5)
+                        body_ratio_5m = (
+                            abs(close5 - open5) / rng5 if rng5 else 0.0
+                        )
                         self.last_oc_5m[s] = {"open": open5, "close": close5}
                         self._last_debug.setdefault(s, {}).update(
                             {
@@ -1623,6 +1632,7 @@ class ImbalanceBot:
                                 "close_5m": close5,
                                 "high_5m": high5,
                                 "low_5m": low5,
+                                "body_ratio_5m": body_ratio_5m,
                             }
                         )
             # ⚡ ADDED: cerrar el WebSocket para reconectar
@@ -2094,6 +2104,10 @@ class ImbalanceBot:
                 open_5m = float(k5.get("o", 0))
                 is_closed_5m = k5.get("x", False)
                 if is_closed_5m:
+                    rng_5m = abs(high_5m - low_5m)
+                    body_ratio_5m = (
+                        abs(close_5m - open_5m) / rng_5m if rng_5m else 0.0
+                    )
                     self.last_oc_5m[sym] = {"open": open_5m, "close": close_5m}
                     self.high_history_5m.setdefault(
                         sym, deque(maxlen=INIT_CANDLES)
@@ -2101,6 +2115,15 @@ class ImbalanceBot:
                     self.low_history_5m.setdefault(
                         sym, deque(maxlen=INIT_CANDLES)
                     ).append(low_5m)
+                    self._last_debug.setdefault(sym, {}).update(
+                        {
+                            "open_5m": open_5m,
+                            "close_5m": close_5m,
+                            "high_5m": high_5m,
+                            "low_5m": low_5m,
+                            "body_ratio_5m": body_ratio_5m,
+                        }
+                    )
                     self._debug_state(sym)
                     prev9_5 = self.ema9_5m.get(sym)
                     prev26_5 = self.ema26_5m.get(sym)
@@ -2156,7 +2179,8 @@ class ImbalanceBot:
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
                         f"EMA50_5m: {ema50_new:.6f} Diff5: {diff5:.6f} ATR5: {atr:.6f} "
-                        f"ATRxF: {atr_factor:.6f}/{atr_factor_max:.6f}",
+                        f"ATRxF: {atr_factor:.6f}/{atr_factor_max:.6f} "
+                        f"BodyRatio5m: {body_ratio_5m:.6f}/{float(BODY_RATIO_5M_MIN):.6f}",
                     )
             else:
                 self._debug_state(sym)
