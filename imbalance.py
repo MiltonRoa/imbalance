@@ -201,8 +201,6 @@ async def place_futures_order_async(
     close_ema_diff=None,
     close_ema_limit=None,
     pae_norm_5m=None,
-    open_5m=None,
-    close_5m=None,
     highs_5m=None,
     lows_5m=None,
 ):
@@ -282,8 +280,6 @@ async def place_futures_order_async(
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
             )
             pae_limit_str = f"{SLOPE_THRESHOLD:.6f}"
-            open_5m_str = f"{open_5m:.6f}" if open_5m is not None else "None"
-            close_5m_str = f"{close_5m:.6f}" if close_5m is not None else "None"
             highs_5m_str = (
                 "/".join(f"{h:.6f}" for h in highs_5m) if highs_5m else "None"
             )
@@ -313,7 +309,6 @@ async def place_futures_order_async(
                                 + f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"ATR1m: {atr1m_str} | "
-                                + f"Open5m: {open_5m_str} Close5m: {close_5m_str} | "
                                 + f"High5m: {highs_5m_str} | Low5m: {lows_5m_str}"
                             ),
                         },
@@ -2064,8 +2059,6 @@ class ImbalanceBot:
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
                                                 pae_norm_5m=pae_norm_5m,
-                                                open_5m=open_5m,
-                                                close_5m=close_5m,
                                                 highs_5m=highs_5m,
                                                 lows_5m=lows_5m,
                                             )
@@ -2117,8 +2110,6 @@ class ImbalanceBot:
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
                                                 pae_norm_5m=pae_norm_5m,
-                                                open_5m=open_5m,
-                                                close_5m=close_5m,
                                                 highs_5m=highs_5m,
                                                 lows_5m=lows_5m,
                                             )
