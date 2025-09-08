@@ -1689,10 +1689,20 @@ class ImbalanceBot:
                         self.high_history_5m[s].append(float(c5[2]))
                         self.low_history_5m[s].append(float(c5[3]))
                     if closed_klines:
-                        last5 = closed_klines[-1]
+                        last5 = closed_klines[-1]  # Use only fully closed candles
                         open5 = float(last5[1])
                         close5 = float(last5[4])
+                        high5 = float(last5[2])
+                        low5 = float(last5[3])
                         self.last_oc_5m[s] = {"open": open5, "close": close5}
+                        self._last_debug.setdefault(s, {}).update(
+                            {
+                                "open_5m": open5,
+                                "close_5m": close5,
+                                "high_5m": high5,
+                                "low_5m": low5,
+                            }
+                        )
             # ⚡ ADDED: cerrar el WebSocket para reconectar
             if self.ws:
                 await self.ws.close()  # ⚡ ADDED
