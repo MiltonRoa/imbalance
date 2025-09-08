@@ -21,14 +21,16 @@ class PeriodicRefilterTests(unittest.TestCase):
         bot.client = SimpleNamespace(futures_klines=AsyncMock(return_value=kl_5m))
 
         async def run():
-            with patch.object(bot, '_init_symbols', AsyncMock()), patch(
+            with patch.object(bot, '_init_symbols', AsyncMock()) as mock_init, patch(
                 'imbalance.asyncio.sleep',
                 new=AsyncMock(side_effect=[None, asyncio.CancelledError]),
             ):
                 with self.assertRaises(asyncio.CancelledError):
                     await bot._periodic_refilter()
+            return mock_init
 
-        asyncio.run(run())
+        mock_init = asyncio.run(run())
+        mock_init.assert_awaited()
 
         self.assertEqual(bot._last_debug[sym]['open_5m'], 1.0)
         self.assertEqual(bot._last_debug[sym]['close_5m'], 1.2)
