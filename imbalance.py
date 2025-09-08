@@ -132,6 +132,17 @@ def wick_filter(open_, high, low, close):
     return body_ratio >= BODY_RATIO_MIN
 
 
+def calculate_body_ratio(open_price, close_price, high_price, low_price):
+    """Return the body-to-range ratio for a candle.
+
+    The ratio is the absolute body size divided by the absolute range.  A
+    zero range yields ``0.0``.
+    """
+
+    rng = abs(high_price - low_price)
+    return abs(close_price - open_price) / rng if rng else 0.0
+
+
 def _calc_percentile(values, p):
     """Return the pth percentile of ``values``.
 
@@ -1449,9 +1460,8 @@ class ImbalanceBot:
                         close5 = float(last5[4])
                         high5 = float(last5[2])
                         low5 = float(last5[3])
-                        rng5 = abs(high5 - low5)
-                        body_ratio_5m = (
-                            abs(close5 - open5) / rng5 if rng5 else 0.0
+                        body_ratio_5m = calculate_body_ratio(
+                            open5, close5, high5, low5
                         )
                         self.last_oc_5m[s] = {"open": open5, "close": close5}
                         self._last_debug.setdefault(s, {}).update(
@@ -1632,9 +1642,8 @@ class ImbalanceBot:
                         close5 = float(last5[4])
                         high5 = float(last5[2])
                         low5 = float(last5[3])
-                        rng5 = abs(high5 - low5)
-                        body_ratio_5m = (
-                            abs(close5 - open5) / rng5 if rng5 else 0.0
+                        body_ratio_5m = calculate_body_ratio(
+                            open5, close5, high5, low5
                         )
                         self.last_oc_5m[s] = {"open": open5, "close": close5}
                         self._last_debug.setdefault(s, {}).update(
@@ -2137,9 +2146,8 @@ class ImbalanceBot:
                 open_5m = float(k5.get("o", 0))
                 is_closed_5m = k5.get("x", False)
                 if is_closed_5m:
-                    rng_5m = abs(high_5m - low_5m)
-                    body_ratio_5m = (
-                        abs(close_5m - open_5m) / rng_5m if rng_5m else 0.0
+                    body_ratio_5m = calculate_body_ratio(
+                        open_5m, close_5m, high_5m, low_5m
                     )
                     self.last_oc_5m[sym] = {"open": open_5m, "close": close_5m}
                     self.high_history_5m.setdefault(
