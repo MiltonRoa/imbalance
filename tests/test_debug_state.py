@@ -222,6 +222,8 @@ class DebugStateTests(unittest.TestCase):
                             diff5=0.3,
                             opp_wick_ratio=0.2,
                             wick5_ratio=0.25,
+                            close_ema_diff=0.1,
+                            close_ema_limit=0.2,
                             pae_norm_5m=0.5,
                             highs_5m=[1.2, 1.3],
                             lows_5m=[0.5, 0.6],
@@ -244,7 +246,11 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn(
             f"Wick5: {0.25:.6f}/{float(WICK_5M_MAX_RATIO):.6f}", sent_text
         )
-        self.assertIn("CloseEMA: None/None", sent_text)
+        self.assertIn(
+            f"CloseEMA: {0.1:.6f}/{0.2:.6f}",
+            sent_text,
+        )
+        self.assertNotIn("CloseEMA: None/None", sent_text)
         self.assertIn("Trend: 0.500000", sent_text)
         self.assertIn(
             "High5m: 1.200000/1.300000 | Low5m: 0.500000/0.600000",
