@@ -1596,6 +1596,19 @@ class ImbalanceBot:
                     volume_max_threshold_tmp[s] = _calc_percentile(
                         volume_history_tmp[s], VOLUME_MAX_PERCENTILE
                     )
+
+                # Precompute close/EMA9 distance limits so they're
+                # available immediately after startup.
+                close_ema_diff = (
+                    abs(closes[-1] - ema9_tmp) if ema9_tmp is not None else None
+                )
+                close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * atr_1m_tmp[s]
+                self._last_debug.setdefault(s, {}).update(
+                    {
+                        "close_ema_diff": close_ema_diff,
+                        "close_ema_limit": close_ema_limit,
+                    }
+                )
                 valid_symbols.append(s)
 
             except Exception as e:
