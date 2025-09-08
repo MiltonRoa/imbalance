@@ -188,6 +188,15 @@ class GatedConditionTests(unittest.TestCase):
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         expected_highs_5m = list(bot.high_history_5m[sym])[-HL5M_COUNT:]
         expected_lows_5m = list(bot.low_history_5m[sym])[-HL5M_COUNT:]
+        expected_body_ratio_5m = abs(
+            bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
+        ) / abs(expected_highs_5m[-1] - expected_lows_5m[-1])
+        expected_body_ratio_5m = abs(
+            bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
+        ) / abs(expected_highs_5m[-1] - expected_lows_5m[-1])
+        expected_body_ratio_5m = abs(
+            bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
+        ) / abs(expected_highs_5m[-1] - expected_lows_5m[-1])
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
@@ -223,6 +232,7 @@ class GatedConditionTests(unittest.TestCase):
                 'body_limit': expected_body_limit,
                 'body_limit_max': expected_body_limit_max,
                   'body_ratio': expected_body_ratio,
+                  'body_ratio_5m': expected_body_ratio_5m,
                   'atr1m': expected_atr1m,
                   'close_ema_diff': expected_close_ema_diff,
                   'close_ema_limit': expected_close_ema_limit,
@@ -524,6 +534,9 @@ class GatedConditionTests(unittest.TestCase):
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
         expected_highs_5m = list(bot.high_history_5m[sym])[-HL5M_COUNT:]
         expected_lows_5m = list(bot.low_history_5m[sym])[-HL5M_COUNT:]
+        expected_body_ratio_5m = abs(
+            bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
+        ) / abs(expected_highs_5m[-1] - expected_lows_5m[-1])
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
@@ -559,6 +572,7 @@ class GatedConditionTests(unittest.TestCase):
                 'body_limit': expected_body_limit,
                 'body_limit_max': expected_body_limit_max,
                   'body_ratio': expected_body_ratio,
+                  'body_ratio_5m': expected_body_ratio_5m,
                   'atr1m': expected_atr1m,
                   'close_ema_diff': expected_close_ema_diff,
                   'close_ema_limit': expected_close_ema_limit,

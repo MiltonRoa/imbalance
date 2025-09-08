@@ -170,6 +170,7 @@ async def place_futures_order_async(
     body_limit=None,
     body_limit_max=None,
     body_ratio=None,
+    body_ratio_5m=None,
     atr1m=None,
     close_ema_diff=None,
     close_ema_limit=None,
@@ -238,6 +239,10 @@ async def place_futures_order_async(
                 f"{body_ratio:.6f}" if body_ratio is not None else "None"
             )
             body_ratio_min_str = f"{BODY_RATIO_MIN:.6f}"
+            body_ratio_5m_str = (
+                f"{body_ratio_5m:.6f}" if body_ratio_5m is not None else "None"
+            )
+            body_ratio_5m_min_str = f"{BODY_RATIO_5M_MIN:.6f}"
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             close_ema_diff_str = (
                 f"{close_ema_diff:.6f}" if close_ema_diff is not None else "None"
@@ -275,6 +280,7 @@ async def place_futures_order_async(
                                 + f"Vol: {vol_str} min/max {threshold_str}/{threshold_max_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
+                                + f"BodyRatio5m: {body_ratio_5m_str}/{body_ratio_5m_min_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"ATR1m: {atr1m_str} | "
                                 + f"High5m: {highs_5m_str} | Low5m: {lows_5m_str}"
@@ -813,6 +819,7 @@ class ImbalanceBot:
         close_5m = last.get("close_5m")
         high_5m = last.get("high_5m")
         low_5m = last.get("low_5m")
+        body_ratio_5m = last.get("body_ratio_5m")
 
         ema9_5 = self.ema9_5m.get(sym)
         ema26_5 = self.ema26_5m.get(sym)
@@ -898,6 +905,9 @@ class ImbalanceBot:
         body_ratio_str = (
             f"{body_ratio:.6f}" if body_ratio is not None else "None"
         )
+        body_ratio_5m_str = (
+            f"{body_ratio_5m:.6f}" if body_ratio_5m is not None else "None"
+        )
         close_ema_diff_str = (
             f"{close_ema_diff:.6f}" if close_ema_diff is not None else "None"
         )
@@ -919,6 +929,7 @@ class ImbalanceBot:
             f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
+            f"Body5m: {body_ratio_5m_str}/{BODY_RATIO_5M_MIN:.6f} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
             f"Vol: {vol_str} min/max {threshold_str}/{threshold_max_str} "
             f"High5m: {highs_5m_str} Low5m: {lows_5m_str}",
@@ -2056,6 +2067,7 @@ class ImbalanceBot:
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
                                                 body_ratio=body_ratio,
+                                                body_ratio_5m=body_ratio_5m,
                                                 atr1m=atr,
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
@@ -2106,6 +2118,7 @@ class ImbalanceBot:
                                                 body_limit=body_limit,
                                                 body_limit_max=body_limit_max,
                                                 body_ratio=body_ratio,
+                                                body_ratio_5m=body_ratio_5m,
                                                 atr1m=atr,
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
