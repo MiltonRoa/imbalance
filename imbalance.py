@@ -1831,15 +1831,28 @@ class ImbalanceBot:
                             close_5m = oc.get("close")
                             high_5m_val = highs_5m[-1] if highs_5m else None
                             low_5m_val = lows_5m[-1] if lows_5m else None
+                            rng_5m = (
+                                abs(high_5m_val - low_5m_val)
+                                if high_5m_val is not None and low_5m_val is not None
+                                else 0
+                            )
+                            body_ratio_5m = (
+                                abs(close_5m - open_5m) / rng_5m
+                                if open_5m is not None
+                                and close_5m is not None
+                                and rng_5m
+                                else 0.0
+                            )
+                            passed_body5 = body_ratio_5m >= float(BODY_RATIO_5M_MIN)
                             self._last_debug.setdefault(sym, {}).update(
                                 {
                                     "open_5m": open_5m,
                                     "close_5m": close_5m,
                                     "high_5m": high_5m_val,
                                     "low_5m": low_5m_val,
+                                    "body_ratio_5m": body_ratio_5m,
                                 }
                             )
-
 
                             atr_5m = self.atr_values.get(sym, 0)
                             ema9_5 = self.ema9_5m.get(sym)
@@ -1927,18 +1940,21 @@ class ImbalanceBot:
                                     self.contadores["volume"] += 1
                                 if passed_trend:
                                     self.contadores["trend5"] += 1
-                                if passed_close_ema:
-                                    self.contadores["close_ema"] += 1
                                 if passed_hl5:
                                     self.contadores["hl5"] += 1
+                                if passed_body5:
+                                    self.contadores["body5"] += 1
+                                if passed_close_ema:
+                                    self.contadores["close_ema"] += 1
 
                                 if (
                                     passed_diff
                                     and passed_strong
                                     and passed_volume
                                     and passed_trend
-                                    and passed_close_ema
                                     and passed_hl5
+                                    and passed_body5
+                                    and passed_close_ema
                                 ):
                                     self.contadores["all_ok"] += 1
 
@@ -1980,6 +1996,9 @@ class ImbalanceBot:
                                     f"{sym} – HL5 ok? {passed_hl5} (total hl5: {self.contadores['hl5']})",
                                 )
                                 print(
+                                    f"{sym} – body5 ok? {passed_body5} (total body5: {self.contadores['body5']})",
+                                )
+                                print(
                                     f"{sym} – closeEMA ok? {passed_close_ema}"
                                 )
                                 self.contadores["timestamp"] += 1
@@ -1992,8 +2011,9 @@ class ImbalanceBot:
                                     and passed_strong
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_trend
-                                    and passed_close_ema
                                     and passed_hl5
+                                    and passed_body5
+                                    and passed_close_ema
                                 ):
                                     if (
                                         cross_long
