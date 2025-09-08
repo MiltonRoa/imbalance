@@ -1,4 +1,5 @@
 import asyncio
+import json
 import unittest
 from collections import deque
 from types import SimpleNamespace
@@ -20,6 +21,21 @@ from imbalance import (
     SLOPE_THRESHOLD,
     INIT_CANDLES,
 )
+
+
+class DummyWS:
+    def __init__(self, msg):
+        self.msg = msg
+        self.sent = False
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self.sent:
+            self.sent = True
+            return self.msg
+        raise StopAsyncIteration
 
 
 class DebugStateTests(unittest.TestCase):
@@ -85,6 +101,40 @@ class DebugStateTests(unittest.TestCase):
         )
         self.assertEqual(bot._last_debug[sym]['highs_5m'], [1.2, 1.3])
         self.assertEqual(bot._last_debug[sym]['lows_5m'], [0.5, 0.6])
+
+    def test_reader_logs_updated_high_low_on_5m_close(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+        bot.symbols = [sym]
+        bot.high_history_5m[sym] = deque([1.2], maxlen=INIT_CANDLES)
+        bot.low_history_5m[sym] = deque([0.6], maxlen=INIT_CANDLES)
+
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_5m',
+                'data': {'k': {'o': '1', 'c': '2', 'h': '1.3', 'l': '0.5', 'x': True}},
+            }
+        )
+        ws = DummyWS(msg)
+
+        async def runner():
+            with patch.object(bot, '_log_counters', lambda *a, **k: None), patch(
+                'asyncio.create_task', lambda c: None
+            ), patch('builtins.print') as mock_print:
+                await bot._reader(ws)
+                return [
+                    ' '.join(str(arg) for arg in call.args)
+                    for call in mock_print.call_args_list
+                ]
+
+        printed_calls = asyncio.run(runner())
+        self.assertTrue(
+            any(
+                'High5m: 1.200000/1.300000 Low5m: 0.600000/0.500000'
+                in call
+                for call in printed_calls
+            )
+        )
 
     def test_body_ratio_positive_with_reversed_high_low(self):
         bot = ImbalanceBot('k', 's')
