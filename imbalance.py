@@ -872,11 +872,16 @@ class ImbalanceBot:
 
         pae_hist_5m = self.ema9_5m_d1_hist.get(sym)
 
+        highs_5m = list(self.high_history_5m.get(sym, []))[-HL5M_COUNT:]
+        lows_5m = list(self.low_history_5m.get(sym, []))[-HL5M_COUNT:]
+
         last = {
             **last,
             "trend_strength": trend_strength,
             "atr_factor": atr_factor,
             "atr_factor_max": atr_factor_max,
+            "highs_5m": highs_5m,
+            "lows_5m": lows_5m,
         }
         self._last_debug[sym] = last
 
@@ -948,6 +953,9 @@ class ImbalanceBot:
 
         t_diff_str = f"{atr_factor:.6f}/{atr_factor_max:.6f}"
 
+        highs_5m_str = "/".join(f"{h:.6f}" for h in highs_5m) if highs_5m else "None"
+        lows_5m_str = "/".join(f"{l:.6f}" for l in lows_5m) if lows_5m else "None"
+
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] Diff5: {diff5_str} T_Diff: {t_diff_str} "
@@ -957,7 +965,8 @@ class ImbalanceBot:
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"Wick1m: {wick1_ratio_str}/{float(OPP_WICK_MAX_RATIO):.6f} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
-            f"Vol: {vol_str} min/max {threshold_str}/{threshold_max_str}",
+            f"Vol: {vol_str} min/max {threshold_str}/{threshold_max_str} "
+            f"High5m: {highs_5m_str} Low5m: {lows_5m_str}",
         )
 
     @staticmethod
