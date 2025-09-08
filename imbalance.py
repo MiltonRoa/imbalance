@@ -203,6 +203,8 @@ async def place_futures_order_async(
     pae_norm_5m=None,
     open_5m=None,
     close_5m=None,
+    highs_5m=None,
+    lows_5m=None,
 ):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y dos órdenes
@@ -282,6 +284,12 @@ async def place_futures_order_async(
             pae_limit_str = f"{SLOPE_THRESHOLD:.6f}"
             open_5m_str = f"{open_5m:.6f}" if open_5m is not None else "None"
             close_5m_str = f"{close_5m:.6f}" if close_5m is not None else "None"
+            highs_5m_str = (
+                "/".join(f"{h:.6f}" for h in highs_5m) if highs_5m else "None"
+            )
+            lows_5m_str = (
+                "/".join(f"{l:.6f}" for l in lows_5m) if lows_5m else "None"
+            )
 
             max_retries = 3
             delay = 1
@@ -305,7 +313,8 @@ async def place_futures_order_async(
                                 + f"OppWick: {opp_wick_ratio_str}/{opp_wick_max_ratio_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"ATR1m: {atr1m_str} | "
-                                + f"Open5m: {open_5m_str} Close5m: {close_5m_str}"
+                                + f"Open5m: {open_5m_str} Close5m: {close_5m_str} | "
+                                + f"High5m: {highs_5m_str} | Low5m: {lows_5m_str}"
                             ),
                         },
                     )
@@ -2056,6 +2065,8 @@ class ImbalanceBot:
                                                 pae_norm_5m=pae_norm_5m,
                                                 open_5m=open_5m,
                                                 close_5m=close_5m,
+                                                highs_5m=highs_5m,
+                                                lows_5m=lows_5m,
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
@@ -2107,6 +2118,8 @@ class ImbalanceBot:
                                                 pae_norm_5m=pae_norm_5m,
                                                 open_5m=open_5m,
                                                 close_5m=close_5m,
+                                                highs_5m=highs_5m,
+                                                lows_5m=lows_5m,
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)

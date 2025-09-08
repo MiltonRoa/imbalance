@@ -173,6 +173,8 @@ class DebugStateTests(unittest.TestCase):
                             pae_norm_5m=0.5,
                             open_5m=0.8,
                             close_5m=1.1,
+                            highs_5m=[1.2, 1.3],
+                            lows_5m=[0.5, 0.6],
                         )
                     )
 
@@ -193,6 +195,10 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("Trend: 0.500000", sent_text)
         self.assertIn("Open5m: 0.800000", sent_text)
         self.assertIn("Close5m: 1.100000", sent_text)
+        self.assertIn(
+            "High5m: 1.200000/1.300000 | Low5m: 0.500000/0.600000",
+            sent_text,
+        )
         self.assertIn("TP1:", sent_text)
         self.assertIn("TP2:", sent_text)
         self.assertNotIn("FD1m", sent_text)
