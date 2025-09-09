@@ -36,7 +36,6 @@ from imbalance import (
     CLOSE_EMA_ATR_FACTOR,
     VOLUME_WINDOW,
     VOLUME_PERCENTILE,
-    VOLUME_MAX_PERCENTILE,
     _calc_percentile,
 )
 
@@ -90,9 +89,6 @@ class GatedConditionTests(unittest.TestCase):
         )
         bot.volume_threshold[sym] = _calc_percentile(
             bot.volume_history[sym], VOLUME_PERCENTILE
-        )
-        bot.volume_max_threshold[sym] = _calc_percentile(
-            bot.volume_history[sym], VOLUME_MAX_PERCENTILE
         )
         bot.last_volume[sym] = 1.2
         bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0}
@@ -176,9 +172,6 @@ class GatedConditionTests(unittest.TestCase):
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
-        expected_max_threshold = _calc_percentile(
-            list(bot.volume_history[sym])[:-1], VOLUME_MAX_PERCENTILE
-        )
         expected_body = 1.5 - 1.0
         expected_volume = bot.last_volume[sym]
         expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
@@ -203,11 +196,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
-        self.assertEqual(
-            bot._last_debug[sym]['volume_threshold_max'], expected_max_threshold
-        )
         self.assertGreaterEqual(expected_volume, expected_threshold)
-        self.assertLessEqual(expected_volume, expected_max_threshold)
         mock_place.assert_called_once()
         args, kwargs = mock_place.call_args
         self.assertEqual(
@@ -230,7 +219,6 @@ class GatedConditionTests(unittest.TestCase):
                 'diff5': expected_diff5,
                 'volume': expected_volume,
                 'volume_threshold': expected_threshold,
-                'volume_threshold_max': expected_max_threshold,
                 'body': expected_body,
                 'body_limit': expected_body_limit,
                 'body_limit_max': expected_body_limit_max,
@@ -347,9 +335,6 @@ class GatedConditionTests(unittest.TestCase):
         bot.volume_threshold[sym] = _calc_percentile(
             bot.volume_history[sym], VOLUME_PERCENTILE
         )
-        bot.volume_max_threshold[sym] = _calc_percentile(
-            bot.volume_history[sym], VOLUME_MAX_PERCENTILE
-        )
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
@@ -372,18 +357,12 @@ class GatedConditionTests(unittest.TestCase):
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
-        expected_max_threshold = _calc_percentile(
-            list(bot.volume_history[sym])[:-1], VOLUME_MAX_PERCENTILE
-        )
         expected_volume = bot.last_volume[sym]
         c = bot.contadores
         self.assertEqual(c['volume'], 1)
         self.assertFalse(bot._last_debug[sym]['volume_filter_applied'])
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
-        )
-        self.assertEqual(
-            bot._last_debug[sym]['volume_threshold_max'], expected_max_threshold
         )
         self.assertGreater(expected_volume, expected_threshold)
         mock_place.assert_called_once()
@@ -393,9 +372,6 @@ class GatedConditionTests(unittest.TestCase):
         bot.volume_history[sym] = deque([2.0] * VOLUME_WINDOW, maxlen=VOLUME_WINDOW)
         bot.volume_threshold[sym] = _calc_percentile(
             bot.volume_history[sym], VOLUME_PERCENTILE
-        )
-        bot.volume_max_threshold[sym] = _calc_percentile(
-            bot.volume_history[sym], VOLUME_MAX_PERCENTILE
         )
         msg = json.dumps(
             {
@@ -419,18 +395,12 @@ class GatedConditionTests(unittest.TestCase):
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
-        expected_max_threshold = _calc_percentile(
-            list(bot.volume_history[sym])[:-1], VOLUME_MAX_PERCENTILE
-        )
         expected_volume = bot.last_volume[sym]
         c = bot.contadores
         self.assertEqual(c['volume'], 0)
         self.assertTrue(bot._last_debug[sym]['volume_filter_applied'])
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
-        )
-        self.assertEqual(
-            bot._last_debug[sym]['volume_threshold_max'], expected_max_threshold
         )
         self.assertLess(expected_volume, expected_threshold)
         mock_place.assert_not_called()
@@ -522,9 +492,6 @@ class GatedConditionTests(unittest.TestCase):
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
-        expected_max_threshold = _calc_percentile(
-            list(bot.volume_history[sym])[:-1], VOLUME_MAX_PERCENTILE
-        )
         expected_body = 1.5 - 1.0
         expected_volume = bot.last_volume[sym]
         expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
@@ -543,11 +510,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
-        self.assertEqual(
-            bot._last_debug[sym]['volume_threshold_max'], expected_max_threshold
-        )
         self.assertGreaterEqual(expected_volume, expected_threshold)
-        self.assertLessEqual(expected_volume, expected_max_threshold)
         mock_place.assert_called_once()
         args, kwargs = mock_place.call_args
         self.assertEqual(
@@ -570,7 +533,6 @@ class GatedConditionTests(unittest.TestCase):
                 'diff5': expected_diff5,
                 'volume': expected_volume,
                 'volume_threshold': expected_threshold,
-                'volume_threshold_max': expected_max_threshold,
                 'body': expected_body,
                 'body_limit': expected_body_limit,
                 'body_limit_max': expected_body_limit_max,
