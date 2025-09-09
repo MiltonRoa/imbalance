@@ -92,6 +92,8 @@ class GatedConditionTests(unittest.TestCase):
         )
         bot.last_volume[sym] = 1.2
         bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0}
+        bot.last_candle_high[sym] = 1.4
+        bot.last_candle_low[sym] = 0.9
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -101,7 +103,7 @@ class GatedConditionTests(unittest.TestCase):
                 await bot._reader(ws)
         asyncio.run(runner())
 
-    def test_counters_skip_without_cross(self):
+    def test_counters_skip_without_break(self):
         bot, sym = self._setup_bot()
         bot.ema9[sym] = 1.21
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.3', 'c': '1.4', 'h': '1.5', 'l': '1.3', 'v': '1.2', 'x': True}}})
@@ -120,7 +122,7 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         mock_place.assert_not_called()
         c = bot.contadores
-        self.assertEqual(c['cross'], 0)
+        self.assertEqual(c['break'], 0)
         self.assertEqual(c['diff'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
@@ -130,7 +132,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['close_ema'], 0)
         self.assertEqual(c['all_ok'], 0)
 
-    def test_counters_increment_with_cross(self):
+    def test_counters_increment_with_break(self):
         bot, sym = self._setup_bot()
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
@@ -147,7 +149,7 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         c = bot.contadores
-        self.assertEqual(c['cross'], 1)
+        self.assertEqual(c['break'], 1)
         self.assertEqual(c['diff'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
@@ -275,7 +277,7 @@ class GatedConditionTests(unittest.TestCase):
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['cross'], 1)
+        self.assertEqual(bot.contadores['break'], 1)
 
     def test_short_blocked_when_ema_increases(self):
         bot, sym = self._setup_bot()
@@ -298,7 +300,7 @@ class GatedConditionTests(unittest.TestCase):
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['cross'], 1)
+        self.assertEqual(bot.contadores['break'], 1)
 
     def test_diff_exceeds_upper_limit_blocks_entry(self):
         bot, sym = self._setup_bot()
@@ -688,7 +690,7 @@ class GatedConditionTests(unittest.TestCase):
     def test_log_counters_includes_trend5_hl5_body5_and_close_ema(self):
         bot, sym = self._setup_bot()
         bot.contadores['trend5'] = 7
-        bot.contadores['cross'] = 2
+        bot.contadores['break'] = 2
         bot.contadores['hl5'] = 5
         bot.contadores['body5'] = 9
         bot.contadores['close_ema'] = 3
@@ -696,7 +698,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.contadores['timestamp'] = 123
         with unittest.mock.patch('builtins.print') as mock_print:
             bot._log_counters(sym)
-        self.assertEqual(bot.contadores['cross'], 2)
+        self.assertEqual(bot.contadores['break'], 2)
         self.assertEqual(bot.contadores['timestamp'], 0)
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertIn('Trend5: 7', printed_line)
@@ -704,7 +706,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertIn('Body5: 9', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
         self.assertIn('AllOk: 4', printed_line)
-        self.assertIn('Cross: 2', printed_line)
+        self.assertIn('Break: 2', printed_line)
 
     def test_reader_body_ratio_positive_with_inverted_high_low(self):
         bot, sym = self._setup_bot()
