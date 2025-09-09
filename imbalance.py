@@ -198,6 +198,11 @@ async def place_futures_order_async(
       • stepSize y minQty  (LOT_SIZE)
       • tickSize           (PRICE_FILTER)
       • minNotional (si existe; en caso contrario se omite)
+
+    ``prev_high`` y ``prev_low`` corresponden al máximo y mínimo de la vela
+    inmediatamente anterior en 1 minuto. Estos valores, junto con el cierre
+    actual, se incluyen explícitamente en el mensaje de Telegram para facilitar
+    el análisis posterior.
     """
     now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
 
@@ -272,6 +277,9 @@ async def place_futures_order_async(
             prev_low_str = (
                 f"{prev_low:.6f}" if prev_low is not None else "None"
             )
+            # Entry se usa como precio de cierre de la vela de 1m
+            entry_str = f"{entry:.6f}"
+            close1m_str = entry_str
 
             max_retries = 3
             delay = 1
@@ -284,11 +292,11 @@ async def place_futures_order_async(
                             "text": (
                                 f"🔔 {signal.upper()} {sym}\n"
                                 + (
-                                    f"Entry: {entry:.6f}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
+                                    f"Entry: {entry_str}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
                                     if tp2 is not None
-                                    else f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
+                                    else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
-                                + f"Close1m: {entry:.6f} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
+                                + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
                                 + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str}/{diff5_lim_max_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
