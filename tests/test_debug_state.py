@@ -243,6 +243,8 @@ class DebugStateTests(unittest.TestCase):
                             pae_norm_5m=0.5,
                             highs_5m=[1.2, 1.3],
                             lows_5m=[0.5, 0.6],
+                            prev_high=1.1,
+                            prev_low=0.9,
                         )
                     )
 
@@ -261,6 +263,10 @@ class DebugStateTests(unittest.TestCase):
             sent_text,
         )
         self.assertNotIn("CloseEMA: None/None", sent_text)
+        self.assertIn(
+            "Close1m: 1.000000 | PrevHigh1m: 1.100000 | PrevLow1m: 0.900000",
+            sent_text,
+        )
         self.assertIn("Trend: 0.500000", sent_text)
         self.assertIn(
             "High5m: 1.200000/1.300000 | Low5m: 0.500000/0.600000",

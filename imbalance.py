@@ -186,6 +186,8 @@ async def place_futures_order_async(
     pae_norm_5m=None,
     highs_5m=None,
     lows_5m=None,
+    prev_high=None,
+    prev_low=None,
 ):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y dos órdenes
@@ -264,6 +266,12 @@ async def place_futures_order_async(
             lows_5m_str = (
                 "/".join(f"{l:.6f}" for l in lows_5m) if lows_5m else "None"
             )
+            prev_high_str = (
+                f"{prev_high:.6f}" if prev_high is not None else "None"
+            )
+            prev_low_str = (
+                f"{prev_low:.6f}" if prev_low is not None else "None"
+            )
 
             max_retries = 3
             delay = 1
@@ -280,6 +288,7 @@ async def place_futures_order_async(
                                     if tp2 is not None
                                     else f"Entry: {entry:.6f}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
+                                + f"Close1m: {entry:.6f} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
                                 + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str}/{diff5_lim_max_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
@@ -2059,6 +2068,8 @@ class ImbalanceBot:
                                                 pae_norm_5m=pae_norm_5m,
                                                 highs_5m=highs_5m,
                                                 lows_5m=lows_5m,
+                                                prev_high=prev_high,
+                                                prev_low=prev_low,
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
@@ -2109,6 +2120,8 @@ class ImbalanceBot:
                                                 pae_norm_5m=pae_norm_5m,
                                                 highs_5m=highs_5m,
                                                 lows_5m=lows_5m,
+                                                prev_high=prev_high,
+                                                prev_low=prev_low,
                                             )
                                         )
                                         self._track_order_task(task, sym, now_ts)
