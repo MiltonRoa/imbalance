@@ -697,7 +697,7 @@ class ImbalanceBot:
             "diff": 0,
             "strong": 0,
             "volume": 0,
-            "cross": 0,
+            "break": 0,
             "trend5": 0,
             "hl5": 0,
             "body5": 0,
@@ -745,7 +745,7 @@ class ImbalanceBot:
 
         Si no se especifican claves, solo se reinicia el contador de
         "timestamp" para mantener el total acumulado de los demás
-        contadores. Si se necesita reiniciar "cross", debe pasarse
+        contadores. Si se necesita reiniciar "break", debe pasarse
         explícitamente en ``keys``.
         """
         if keys is None:
@@ -764,7 +764,7 @@ class ImbalanceBot:
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Trend5: {c['trend5']} | HL5: {c['hl5']} | "
             f"Body5: {c['body5']} | CloseEMA: {c['close_ema']} | "
-            f"AllOk: {c['all_ok']} | Cross: {c['cross']}"
+            f"AllOk: {c['all_ok']} | Break: {c['break']}"
         )
         print("-" * 40)
         self.reset_counters(["timestamp"])
@@ -947,10 +947,10 @@ class ImbalanceBot:
         return sum(recent) / len(recent) / atr_5m
 
     @staticmethod
-    def _detect_cross(low, high, close, ema9, ema26):
-        cross_long = low < ema9 and close > ema9
-        cross_short = high > ema9 and close < ema9
-        return cross_long, cross_short
+    def _detect_break(close, prev_high, prev_low):
+        break_long = prev_high is not None and close > prev_high
+        break_short = prev_low is not None and close < prev_low
+        return break_long, break_short
 
     async def _monitor_trade(self, sym):
         """Monitorea la posición y cancela las órdenes de cierre cuando se cierra."""
@@ -1226,7 +1226,7 @@ class ImbalanceBot:
             "diff": 0,
             "strong": 0,
             "volume": 0,
-            "cross": 0,
+            "break": 0,
             "trend5": 0,
             "hl5": 0,
             "body5": 0,
@@ -1724,19 +1724,23 @@ class ImbalanceBot:
                     now_ts = time.time()
 
                     if is_closed:
+                        prev_high = self.last_candle_high.get(sym)
+                        prev_low = self.last_candle_low.get(sym)
+
                         self.closes_history[sym].append(close_price)
                         self.high_history[sym].append(high_val)
                         self.low_history[sym].append(low_val)
+
+                        break_long = break_short = False
+                        if prev_high is not None and prev_low is not None:
+                            break_long, break_short = self._detect_break(
+                                close_price, prev_high, prev_low
+                            )
+                            if break_long or break_short:
+                                self.contadores["break"] += 1
+
                         self.last_candle_high[sym] = high_val
                         self.last_candle_low[sym] = low_val
-
-                        cross_long = cross_short = False
-                        if ema9_tmp is not None and ema26_tmp is not None:
-                            cross_long, cross_short = self._detect_cross(
-                                low_val, high_val, close_price, ema9_tmp, ema26_tmp
-                            )
-                            if cross_long or cross_short:
-                                self.contadores["cross"] += 1
 
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
@@ -1812,12 +1816,12 @@ class ImbalanceBot:
                             f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f}",
                         )
 
-                        if cross_long or cross_short:
+                        if break_long or break_short:
                             highs_5m = list(self.high_history_5m.get(sym, []))[-HL5M_COUNT:]
                             lows_5m = list(self.low_history_5m.get(sym, []))[-HL5M_COUNT:]
                             passed_hl5 = False
                             if len(highs_5m) >= HL5M_COUNT and len(lows_5m) >= HL5M_COUNT:
-                                if cross_long:
+                                if break_long:
                                     passed_hl5 = (
                                         all(h2 > h1 for h1, h2 in zip(highs_5m, highs_5m[1:]))
                                         and all(l2 > l1 for l1, l2 in zip(lows_5m, lows_5m[1:]))
@@ -1875,7 +1879,7 @@ class ImbalanceBot:
                             ):
                                 passed_diff = atr_factor <= diff5 <= atr_factor_max
 
-                                if cross_long:
+                                if break_long:
                                     passed_strong = (
                                         body > 0
                                         and body_limit < abs(body) < body_limit_max
@@ -1917,12 +1921,12 @@ class ImbalanceBot:
                                     recent_pae = list(ema9_d1_hist)[-EMA_TREND_COUNT_5M:]
                                     slope_avg = sum(recent_pae) / len(recent_pae) / atr_5m
                                     pae_norm_5m = slope_avg
-                                    if cross_long:
+                                    if break_long:
                                         passed_trend = (
                                             all(v > 0 for v in recent_pae)
                                             and slope_avg >= SLOPE_THRESHOLD
                                         )
-                                    elif cross_short:
+                                    elif break_short:
                                         passed_trend = (
                                             all(v < 0 for v in recent_pae)
                                             and slope_avg <= -SLOPE_THRESHOLD
@@ -2005,7 +2009,7 @@ class ImbalanceBot:
                                     and passed_close_ema
                                 ):
                                     if (
-                                        cross_long
+                                        break_long
                                         and ema9_5 > ema26_5
                                         and self.puede_entrar(sym, close_time)
                                     ):
@@ -2055,7 +2059,7 @@ class ImbalanceBot:
                                         )
                                         self._track_order_task(task, sym, now_ts)
                                     elif (
-                                        cross_short
+                                        break_short
                                         and ema9_5 < ema26_5
                                         and self.puede_entrar(sym, close_time)
                                     ):
