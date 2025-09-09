@@ -101,6 +101,18 @@ class DebugStateTests(unittest.TestCase):
         self.assertEqual(bot._last_debug[sym]['highs_5m'], [1.2, 1.3])
         self.assertEqual(bot._last_debug[sym]['lows_5m'], [0.5, 0.6])
 
+    def test_logs_close_and_prev_high_low(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+        bot.last_candle_high[sym] = 1.4
+        bot.last_candle_low[sym] = 0.9
+        with patch('builtins.print') as mock_print:
+            bot._debug_state(sym, close_price=1.2)
+        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
+        self.assertIn('Close1m: 1.200000', printed)
+        self.assertIn('PrevHigh1m: 1.400000', printed)
+        self.assertIn('PrevLow1m: 0.900000', printed)
+
     def test_body5m_logged_and_saved(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
