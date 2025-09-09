@@ -932,9 +932,19 @@ class ImbalanceBot:
         highs_5m_str = "/".join(f"{h:.6f}" for h in highs_5m) if highs_5m else "None"
         lows_5m_str = "/".join(f"{l:.6f}" for l in lows_5m) if lows_5m else "None"
 
+        prev_high_1m = self.last_candle_high.get(sym)
+        prev_low_1m = self.last_candle_low.get(sym)
+        close_str = f"{close_price:.6f}" if close_price is not None else "None"
+        prev_high_str = (
+            f"{prev_high_1m:.6f}" if prev_high_1m is not None else "None"
+        )
+        prev_low_str = f"{prev_low_1m:.6f}" if prev_low_1m is not None else "None"
+
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            f"[DEBUG_reader] Diff5: {diff5_str} T_Diff: {t_diff_str} "
+            f"[DEBUG_reader] Close1m: {close_str} "
+            f"PrevHigh1m: {prev_high_str} PrevLow1m: {prev_low_str} "
+            f"Diff5: {diff5_str} T_Diff: {t_diff_str} "
             f"PAE_N5: {slope_avg_str} Trend: {trend_strength_str} "
             f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
@@ -1719,15 +1729,16 @@ class ImbalanceBot:
                         else close_price * (2 / 51) + prev_ema50 * (1 - 2 / 51)
                     )
 
-                self._debug_state(
-                    sym,
-                    close_price=close_price,
-                    open_price=open_val,
-                    high_val=high_val,
-                    low_val=low_val,
-                    ema9_1m=ema9_tmp,
-                    ema26_1m=ema26_tmp,
-                )
+                if not is_closed:
+                    self._debug_state(
+                        sym,
+                        close_price=close_price,
+                        open_price=open_val,
+                        high_val=high_val,
+                        low_val=low_val,
+                        ema9_1m=ema9_tmp,
+                        ema26_1m=ema26_tmp,
+                    )
 
                 if len(self.closes_history[sym]) >= required:
                     now_ts = time.time()
@@ -1750,6 +1761,16 @@ class ImbalanceBot:
 
                         self.last_candle_high[sym] = high_val
                         self.last_candle_low[sym] = low_val
+
+                        self._debug_state(
+                            sym,
+                            close_price=close_price,
+                            open_price=open_val,
+                            high_val=high_val,
+                            low_val=low_val,
+                            ema9_1m=ema9_tmp,
+                            ema26_1m=ema26_tmp,
+                        )
 
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
