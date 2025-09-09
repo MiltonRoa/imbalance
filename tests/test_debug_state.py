@@ -289,6 +289,76 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("FD1m", sent_text)
         self.assertNotIn("FD5m", sent_text)
 
+    def test_place_futures_order_async_includes_prev_values(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+
+        bot.symbol_filters = {
+            sym: {
+                "step_size": 0.001,
+                "min_qty": 0.001,
+                "precision_qty": 3,
+                "tick_size": 0.01,
+                "precision_price": 2,
+                "min_notional": 0,
+            }
+        }
+
+        client = AsyncMock()
+        client.futures_change_margin_type.return_value = None
+        client.futures_change_leverage.return_value = None
+        client.futures_create_order = AsyncMock(
+            side_effect=[{}, {"orderId": 1}, {"orderId": 2}]
+        )
+
+        class MockResponse:
+            status = 200
+
+            async def text(self):
+                return ""
+
+        class MockSession:
+            def __init__(self):
+                self.data = None
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                pass
+
+            async def post(self, url, data):
+                self.data = data
+                return MockResponse()
+
+        mock_session = MockSession()
+
+        def dummy_create_task(coro):
+            coro.close()
+            return None
+
+        with patch('imbalance.aiohttp.ClientSession', return_value=mock_session, create=True):
+            with patch('asyncio.create_task', side_effect=dummy_create_task):
+                with patch('imbalance.Client', SimpleNamespace(SIDE_BUY='BUY', SIDE_SELL='SELL')):
+                    asyncio.run(
+                        place_futures_order_async(
+                            client,
+                            bot,
+                            sym,
+                            'long',
+                            entry=1.0,
+                            sl=0.9,
+                            tp1=1.1,
+                            prev_high=1.2,
+                            prev_low=0.8,
+                        )
+                    )
+
+        sent_text = mock_session.data["text"]
+        self.assertIn("Close1m: 1.000000", sent_text)
+        self.assertIn("PrevHigh1m: 1.200000", sent_text)
+        self.assertIn("PrevLow1m: 0.800000", sent_text)
+
 
 if __name__ == '__main__':
     unittest.main()
