@@ -134,6 +134,8 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_counters_increment_with_break(self):
         bot, sym = self._setup_bot()
+        expected_prev_high = bot.last_candle_high[sym]
+        expected_prev_low = bot.last_candle_low[sym]
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
@@ -231,9 +233,11 @@ class GatedConditionTests(unittest.TestCase):
                   'close_ema_limit': expected_close_ema_limit,
                   'pae_norm_5m': expected_pae_norm_5m,
                   'highs_5m': expected_highs_5m,
-                  'lows_5m': expected_lows_5m,
-              },
-          )
+                'lows_5m': expected_lows_5m,
+                'prev_high': expected_prev_high,
+                'prev_low': expected_prev_low,
+            },
+        )
 
     def test_hl5_condition_blocks_entry(self):
         bot, sym = self._setup_bot()
@@ -459,6 +463,8 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_long_allows_on_uptrend(self):
         bot, sym = self._setup_bot()
+        expected_prev_high = bot.last_candle_high[sym]
+        expected_prev_low = bot.last_candle_low[sym]
         bot.ema9_5m_hist[sym] = deque([1.5, 2.0], maxlen=2)
         bot.ema9_5m_d1_hist[sym] = deque(
             [0.5, 0.5], maxlen=EMA_TREND_COUNT_5M
@@ -546,6 +552,8 @@ class GatedConditionTests(unittest.TestCase):
                   'pae_norm_5m': expected_pae_norm_5m,
                   'highs_5m': expected_highs_5m,
                   'lows_5m': expected_lows_5m,
+                  'prev_high': expected_prev_high,
+                  'prev_low': expected_prev_low,
             },
         )
 
