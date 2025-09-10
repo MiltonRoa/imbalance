@@ -1713,11 +1713,13 @@ class ImbalanceBot:
                         self.low_history[sym].append(low_val)
 
                         break_long = break_short = False
+                        direction = None
                         if prev_high is not None and prev_low is not None:
                             break_long, break_short = self._detect_break(
                                 close_price, prev_high, prev_low
                             )
                             if break_long or break_short:
+                                direction = "long" if break_long else "short"
                                 self.contadores["break"] += 1
 
                         self.last_candle_high[sym] = high_val
@@ -1811,7 +1813,7 @@ class ImbalanceBot:
                             f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f}",
                         )
 
-                        if break_long or break_short:
+                        if direction:
                             oc = self.last_oc_5m.get(sym, {})
                             open_5m = oc.get("open")
                             close_5m = oc.get("close")
@@ -2002,19 +2004,16 @@ class ImbalanceBot:
                                     and passed_body5
                                     and passed_close_ema
                                     and passed_close_ema_5m
+                                    and self.puede_entrar(sym, close_time)
                                 ):
-                                    if (
-                                        break_long
-                                        and ema9_5 > ema26_5
-                                        and self.puede_entrar(sym, close_time)
-                                    ):
-                                        atr_5m = self.atr_values.get(sym, 0)
-                                        trend_strength = (
-                                            diff5 / atr_5m if atr_5m else 0.0
-                                        )
-                                        print(
-                                            f"{sym} – trend_strength: {trend_strength:.6f}"
-                                        )
+                                    atr_5m = self.atr_values.get(sym, 0)
+                                    trend_strength = (
+                                        diff5 / atr_5m if atr_5m else 0.0
+                                    )
+                                    print(
+                                        f"{sym} – trend_strength: {trend_strength:.6f}"
+                                    )
+                                    if direction == "long":
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
                                             # Mercado fuerte: SL=1.2×ATR, TP1=1.0×ATR, TP2=1.4×ATR
                                             sl = close_price - atr_5m * 1.2
@@ -2025,48 +2024,7 @@ class ImbalanceBot:
                                             sl = close_price - atr_5m * 1.0
                                             tp1 = close_price + atr_5m * 1.0
                                             tp2 = None
-                                        task = asyncio.create_task(
-                                            place_futures_order_async(
-                                                self.client,
-                                                self,
-                                                sym,
-                                                "long",
-                                                close_price,
-                                                sl,
-                                                tp1,
-                                                tp2,
-                                                trend_strength=trend_strength,
-                                                diff5=diff5,
-                                                volume=volume,
-                                                volume_threshold=threshold,
-                                                body=body,
-                                                body_limit=body_limit,
-                                                body_limit_max=body_limit_max,
-                                                body_ratio=body_ratio,
-                                                body_ratio_5m=body_ratio_5m,
-                                                atr1m=atr,
-                                                close_ema_diff=close_ema_diff,
-                                                close_ema_limit=close_ema_limit,
-                                                close_ema_5m_ratio=ratio_5m,
-                                                close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
-                                                pae_norm_5m=pae_norm_5m,
-                                                prev_high=prev_high,
-                                                prev_low=prev_low,
-                                            )
-                                        )
-                                        self._track_order_task(task, sym, now_ts)
-                                    elif (
-                                        break_short
-                                        and ema9_5 < ema26_5
-                                        and self.puede_entrar(sym, close_time)
-                                    ):
-                                        atr_5m = self.atr_values.get(sym, 0)
-                                        trend_strength = (
-                                            diff5 / atr_5m if atr_5m else 0.0
-                                        )
-                                        print(
-                                            f"{sym} – trend_strength: {trend_strength:.6f}"
-                                        )
+                                    else:
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
                                             # Mercado fuerte: SL=1.2×ATR, TP1=1.0×ATR, TP2=1.4×ATR
                                             sl = close_price + atr_5m * 1.2
@@ -2077,36 +2035,36 @@ class ImbalanceBot:
                                             sl = close_price + atr_5m * 1.0
                                             tp1 = close_price - atr_5m * 1.0
                                             tp2 = None
-                                        task = asyncio.create_task(
-                                            place_futures_order_async(
-                                                self.client,
-                                                self,
-                                                sym,
-                                                "short",
-                                                close_price,
-                                                sl,
-                                                tp1,
-                                                tp2,
-                                                trend_strength=trend_strength,
-                                                diff5=diff5,
-                                                volume=volume,
-                                                volume_threshold=threshold,
-                                                body=body,
-                                                body_limit=body_limit,
-                                                body_limit_max=body_limit_max,
-                                                body_ratio=body_ratio,
-                                                body_ratio_5m=body_ratio_5m,
-                                                atr1m=atr,
-                                                close_ema_diff=close_ema_diff,
-                                                close_ema_limit=close_ema_limit,
-                                                close_ema_5m_ratio=ratio_5m,
-                                                close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
-                                                pae_norm_5m=pae_norm_5m,
-                                                prev_high=prev_high,
-                                                prev_low=prev_low,
-                                            )
+                                    task = asyncio.create_task(
+                                        place_futures_order_async(
+                                            self.client,
+                                            self,
+                                            sym,
+                                            direction,
+                                            close_price,
+                                            sl,
+                                            tp1,
+                                            tp2,
+                                            trend_strength=trend_strength,
+                                            diff5=diff5,
+                                            volume=volume,
+                                            volume_threshold=threshold,
+                                            body=body,
+                                            body_limit=body_limit,
+                                            body_limit_max=body_limit_max,
+                                            body_ratio=body_ratio,
+                                            body_ratio_5m=body_ratio_5m,
+                                            atr1m=atr,
+                                            close_ema_diff=close_ema_diff,
+                                            close_ema_limit=close_ema_limit,
+                                            close_ema_5m_ratio=ratio_5m,
+                                            close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
+                                            pae_norm_5m=pae_norm_5m,
+                                            prev_high=prev_high,
+                                            prev_low=prev_low,
                                         )
-                                        self._track_order_task(task, sym, now_ts)
+                                    )
+                                    self._track_order_task(task, sym, now_ts)
 
             elif f"@kline_5m" in stream:
                 k5 = data.get("k", {})
