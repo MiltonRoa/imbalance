@@ -18,6 +18,7 @@ from imbalance import (
     SLOPE_THRESHOLD,
     INIT_CANDLES,
     BODY_RATIO_5M_MIN,
+    CLOSE_EMA_5M_FACTOR,
 )
 
 
@@ -113,6 +114,22 @@ class DebugStateTests(unittest.TestCase):
         )
         self.assertEqual(bot._last_debug[sym]['body_ratio_5m'], 0.75)
 
+    def test_close_ema_5m_logged(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+        bot._last_debug[sym] = {
+            'close_ema_5m_ratio': 1.23,
+            'close_ema_5m_limit': float(CLOSE_EMA_5M_FACTOR),
+        }
+        with patch('builtins.print') as mock_print:
+            bot._debug_state(sym)
+        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
+        self.assertIn(
+            f"CloseEMA5m: {1.23:.6f}/{float(CLOSE_EMA_5M_FACTOR):.6f}",
+            printed,
+        )
+        self.assertEqual(bot._last_debug[sym]['close_ema_5m_ratio'], 1.23)
+
     def test_body_ratio_positive_with_reversed_high_low(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -199,6 +216,8 @@ class DebugStateTests(unittest.TestCase):
                             diff5=0.3,
                             close_ema_diff=0.1,
                             close_ema_limit=0.2,
+                            close_ema_5m_ratio=1.5,
+                            close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
                             pae_norm_5m=0.5,
                             prev_high=1.1,
                             prev_low=0.9,
@@ -218,7 +237,12 @@ class DebugStateTests(unittest.TestCase):
             f"CloseEMA: {0.1:.6f}/{0.2:.6f}",
             sent_text,
         )
+        self.assertIn(
+            f"CloseEMA5m: {1.5:.6f}/{float(CLOSE_EMA_5M_FACTOR):.6f}",
+            sent_text,
+        )
         self.assertNotIn("CloseEMA: None/None", sent_text)
+        self.assertNotIn("CloseEMA5m: None/None", sent_text)
         self.assertIn(
             "Close1m: 1.000000 | PrevHigh1m: 1.100000 | PrevLow1m: 0.900000",
             sent_text,
