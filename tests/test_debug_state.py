@@ -15,7 +15,6 @@ from imbalance import (
     EMA_TREND_COUNT_5M,
     place_futures_order_async,
     DIFF_FACTOR,
-    DIFF_FACTOR_MAX,
     SLOPE_THRESHOLD,
     INIT_CANDLES,
     BODY_RATIO_5M_MIN,
@@ -208,9 +207,8 @@ class DebugStateTests(unittest.TestCase):
 
         sent_text = mock_session.data["text"]
         expected_diff5_lim = (0.3 / 0.5) * float(DIFF_FACTOR)
-        expected_diff5_lim_max = (0.3 / 0.5) * float(DIFF_FACTOR_MAX)
         self.assertIn(
-            f"Diff5: {0.3:.6f}/{expected_diff5_lim:.6f}/{expected_diff5_lim_max:.6f}",
+            f"Diff5: {0.3:.6f}/{expected_diff5_lim:.6f}",
             sent_text,
         )
         self.assertIn(
