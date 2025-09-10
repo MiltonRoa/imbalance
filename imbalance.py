@@ -50,7 +50,6 @@ INIT_CANDLES = 30
 # Factor para la distancia mínima entre EMA9 y EMA26 en 5 minutos
 # antes de permitir una entrada (Diff5 >= ATR5 × DIFF_FACTOR)
 DIFF_FACTOR = Decimal("0.6")
-DIFF_FACTOR_MAX = Decimal("1.8")
 
 # Periodo de la EMA utilizada para el PAE de 1 minuto
 EMA_PERIOD = 9
@@ -225,12 +224,6 @@ async def place_futures_order_async(
             diff5_lim_str = (
                 f"{diff5_limit:.6f}" if diff5_limit is not None else "None"
             )
-            diff5_limit_max = (
-                atr_5m * float(DIFF_FACTOR_MAX) if atr_5m is not None else None
-            )
-            diff5_lim_max_str = (
-                f"{diff5_limit_max:.6f}" if diff5_limit_max is not None else "None"
-            )
             vol_str = f"{volume:.6f}" if volume is not None else "None"
             threshold_str = (
                 f"{volume_threshold:.6f}" if volume_threshold is not None else "None"
@@ -287,7 +280,7 @@ async def place_futures_order_async(
                                     else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
-                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str}/{diff5_lim_max_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
+                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
@@ -842,7 +835,6 @@ class ImbalanceBot:
         )
         diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
         atr_factor = atr_5m * float(DIFF_FACTOR)
-        atr_factor_max = atr_5m * float(DIFF_FACTOR_MAX)
 
         pae_hist_5m = self.ema9_5m_d1_hist.get(sym)
 
@@ -850,7 +842,6 @@ class ImbalanceBot:
             **last,
             "trend_strength": trend_strength,
             "atr_factor": atr_factor,
-            "atr_factor_max": atr_factor_max,
         }
         self._last_debug[sym] = last
 
@@ -915,7 +906,7 @@ class ImbalanceBot:
         slope_avg = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         slope_avg_str = f"{slope_avg:.6f}" if slope_avg is not None else "None"
 
-        t_diff_str = f"{atr_factor:.6f}/{atr_factor_max:.6f}"
+        t_diff_str = f"{atr_factor:.6f}"
 
         prev_high_1m = self.last_candle_high.get(sym)
         prev_low_1m = self.last_candle_low.get(sym)
@@ -1826,7 +1817,6 @@ class ImbalanceBot:
                                 else 0
                             )
                             atr_factor = atr_5m * float(DIFF_FACTOR)
-                            atr_factor_max = atr_5m * float(DIFF_FACTOR_MAX)
 
                             if (
                                 now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
@@ -1834,7 +1824,7 @@ class ImbalanceBot:
                                 and ema9_5 is not None
                                 and ema26_5 is not None
                             ):
-                                passed_diff = atr_factor <= diff5 <= atr_factor_max
+                                passed_diff = diff5 >= atr_factor
 
                                 if break_long:
                                     passed_strong = (
@@ -2135,12 +2125,11 @@ class ImbalanceBot:
 
                     diff5 = abs(ema9_new - ema26_new)
                     atr_factor = atr * float(DIFF_FACTOR)
-                    atr_factor_max = atr * float(DIFF_FACTOR_MAX)
                     print(
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
                         f"EMA50_5m: {ema50_new:.6f} Diff5: {diff5:.6f} ATR5: {atr:.6f} "
-                        f"ATRxF: {atr_factor:.6f}/{atr_factor_max:.6f} "
+                        f"ATRxF: {atr_factor:.6f} "
                         f"BodyRatio5m: {body_ratio_5m:.6f}/{float(BODY_RATIO_5M_MIN):.6f}",
                     )
             else:
