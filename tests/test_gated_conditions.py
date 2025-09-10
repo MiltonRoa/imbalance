@@ -26,7 +26,6 @@ from imbalance import (
     INIT_CANDLES,
     ATR_PERIOD,
     EMA_TREND_COUNT_5M,
-    HL5M_COUNT,
     BODY_LIMIT_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR_MAX,
     BODY_RATIO_MIN,
@@ -64,12 +63,6 @@ class GatedConditionTests(unittest.TestCase):
         bot.closes_history[sym] = deque([1.0]*req, maxlen=INIT_CANDLES)
         bot.high_history[sym] = deque([1.0]*3, maxlen=INIT_CANDLES)
         bot.low_history[sym] = deque([0.5]*3, maxlen=INIT_CANDLES)
-        bot.high_history_5m[sym] = deque(
-            [1.0 + 0.1 * i for i in range(HL5M_COUNT)], maxlen=INIT_CANDLES
-        )
-        bot.low_history_5m[sym] = deque(
-            [0.5 + 0.1 * i for i in range(HL5M_COUNT)], maxlen=INIT_CANDLES
-        )
         bot.ema9[sym] = 1.19
         bot.ema26[sym] = 5.0
         bot.ema9_5m[sym] = 1.2
@@ -91,7 +84,7 @@ class GatedConditionTests(unittest.TestCase):
             bot.volume_history[sym], VOLUME_PERCENTILE
         )
         bot.last_volume[sym] = 1.2
-        bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0}
+        bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0, "high": 1.1, "low": 0.6}
         bot.last_candle_high[sym] = 1.4
         bot.last_candle_low[sym] = 0.9
         bot.client = SimpleNamespace()
@@ -127,7 +120,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
         self.assertEqual(c['trend5'], 0)
-        self.assertEqual(c['hl5'], 0)
         self.assertEqual(c['body5'], 0)
         self.assertEqual(c['close_ema'], 0)
         self.assertEqual(c['all_ok'], 0)
@@ -156,7 +148,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['trend5'], 1)
-        self.assertEqual(c['hl5'], 1)
         self.assertEqual(c['body5'], 1)
         self.assertEqual(c['close_ema'], 1)
         self.assertEqual(c['all_ok'], 1)
@@ -186,17 +177,11 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
-        expected_highs_5m = list(bot.high_history_5m[sym])[-HL5M_COUNT:]
-        expected_lows_5m = list(bot.low_history_5m[sym])[-HL5M_COUNT:]
         expected_body_ratio_5m = abs(
             bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
-        ) / abs(expected_highs_5m[-1] - expected_lows_5m[-1])
-        expected_body_ratio_5m = abs(
-            bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
-        ) / abs(expected_highs_5m[-1] - expected_lows_5m[-1])
-        expected_body_ratio_5m = abs(
-            bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
-        ) / abs(expected_highs_5m[-1] - expected_lows_5m[-1])
+        ) / abs(
+            bot.last_oc_5m[sym]['high'] - bot.last_oc_5m[sym]['low']
+        )
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
@@ -226,39 +211,16 @@ class GatedConditionTests(unittest.TestCase):
                 'body': expected_body,
                 'body_limit': expected_body_limit,
                 'body_limit_max': expected_body_limit_max,
-                  'body_ratio': expected_body_ratio,
-                  'body_ratio_5m': expected_body_ratio_5m,
-                  'atr1m': expected_atr1m,
-                  'close_ema_diff': expected_close_ema_diff,
-                  'close_ema_limit': expected_close_ema_limit,
-                  'pae_norm_5m': expected_pae_norm_5m,
-                  'highs_5m': expected_highs_5m,
-                'lows_5m': expected_lows_5m,
+                'body_ratio': expected_body_ratio,
+                'body_ratio_5m': expected_body_ratio_5m,
+                'atr1m': expected_atr1m,
+                'close_ema_diff': expected_close_ema_diff,
+                'close_ema_limit': expected_close_ema_limit,
+                'pae_norm_5m': expected_pae_norm_5m,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
             },
         )
-
-    def test_hl5_condition_blocks_entry(self):
-        bot, sym = self._setup_bot()
-        bot.high_history_5m[sym] = deque([1.2, 1.1], maxlen=INIT_CANDLES)
-        bot.low_history_5m[sym] = deque([0.6, 0.5], maxlen=INIT_CANDLES)
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot,
-                '_debug_state',
-                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-            )
-        )
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['hl5'], 0)
-        mock_place.assert_not_called()
 
     def test_long_blocked_when_ema_decreases(self):
         bot, sym = self._setup_bot()
@@ -510,11 +472,11 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
-        expected_highs_5m = list(bot.high_history_5m[sym])[-HL5M_COUNT:]
-        expected_lows_5m = list(bot.low_history_5m[sym])[-HL5M_COUNT:]
         expected_body_ratio_5m = abs(
             bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
-        ) / abs(expected_highs_5m[-1] - expected_lows_5m[-1])
+        ) / abs(
+            bot.last_oc_5m[sym]['high'] - bot.last_oc_5m[sym]['low']
+        )
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
@@ -544,16 +506,14 @@ class GatedConditionTests(unittest.TestCase):
                 'body': expected_body,
                 'body_limit': expected_body_limit,
                 'body_limit_max': expected_body_limit_max,
-                  'body_ratio': expected_body_ratio,
-                  'body_ratio_5m': expected_body_ratio_5m,
-                  'atr1m': expected_atr1m,
-                  'close_ema_diff': expected_close_ema_diff,
-                  'close_ema_limit': expected_close_ema_limit,
-                  'pae_norm_5m': expected_pae_norm_5m,
-                  'highs_5m': expected_highs_5m,
-                  'lows_5m': expected_lows_5m,
-                  'prev_high': expected_prev_high,
-                  'prev_low': expected_prev_low,
+                'body_ratio': expected_body_ratio,
+                'body_ratio_5m': expected_body_ratio_5m,
+                'atr1m': expected_atr1m,
+                'close_ema_diff': expected_close_ema_diff,
+                'close_ema_limit': expected_close_ema_limit,
+                'pae_norm_5m': expected_pae_norm_5m,
+                'prev_high': expected_prev_high,
+                'prev_low': expected_prev_low,
             },
         )
 
@@ -667,9 +627,7 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_signal_not_sent_when_body_ratio_5m_below_limit(self):
         bot, sym = self._setup_bot()
-        bot.high_history_5m[sym] = deque([1.3, 1.4], maxlen=INIT_CANDLES)
-        bot.low_history_5m[sym] = deque([0.8, 0.5], maxlen=INIT_CANDLES)
-        bot.last_oc_5m[sym] = {"open": 1.0, "close": 1.1}
+        bot.last_oc_5m[sym] = {"open": 1.0, "close": 1.1, "high": 1.4, "low": 0.5}
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
@@ -695,11 +653,10 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['body5'], 0)
         mock_place.assert_not_called()
 
-    def test_log_counters_includes_trend5_hl5_body5_and_close_ema(self):
+    def test_log_counters_includes_trend5_body5_and_close_ema(self):
         bot, sym = self._setup_bot()
         bot.contadores['trend5'] = 7
         bot.contadores['break'] = 2
-        bot.contadores['hl5'] = 5
         bot.contadores['body5'] = 9
         bot.contadores['close_ema'] = 3
         bot.contadores['all_ok'] = 4
@@ -710,7 +667,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['timestamp'], 0)
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertIn('Trend5: 7', printed_line)
-        self.assertIn('HL5: 5', printed_line)
         self.assertIn('Body5: 9', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
         self.assertIn('AllOk: 4', printed_line)
