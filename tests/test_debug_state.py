@@ -83,24 +83,6 @@ class DebugStateTests(unittest.TestCase):
             expected_trend_strength,
         )
 
-    def test_high_low_5m_logged_and_saved(self):
-        bot = ImbalanceBot('k', 's')
-        sym = 'TESTUSDT'
-
-        bot.high_history_5m[sym] = deque([1.2, 1.3], maxlen=INIT_CANDLES)
-        bot.low_history_5m[sym] = deque([0.5, 0.6], maxlen=INIT_CANDLES)
-
-        with patch('builtins.print') as mock_print:
-            bot._debug_state(sym)
-
-        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn(
-            'High5m: 1.200000/1.300000 Low5m: 0.500000/0.600000',
-            printed,
-        )
-        self.assertEqual(bot._last_debug[sym]['highs_5m'], [1.2, 1.3])
-        self.assertEqual(bot._last_debug[sym]['lows_5m'], [0.5, 0.6])
-
     def test_logs_close_and_prev_high_low(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -131,40 +113,6 @@ class DebugStateTests(unittest.TestCase):
             printed,
         )
         self.assertEqual(bot._last_debug[sym]['body_ratio_5m'], 0.75)
-
-    def test_reader_logs_updated_high_low_on_5m_close(self):
-        bot = ImbalanceBot('k', 's')
-        sym = 'TESTUSDT'
-        bot.symbols = [sym]
-        bot.high_history_5m[sym] = deque([1.2], maxlen=INIT_CANDLES)
-        bot.low_history_5m[sym] = deque([0.6], maxlen=INIT_CANDLES)
-
-        msg = json.dumps(
-            {
-                'stream': sym.lower() + '@kline_5m',
-                'data': {'k': {'o': '1', 'c': '2', 'h': '1.3', 'l': '0.5', 'x': True}},
-            }
-        )
-        ws = DummyWS(msg)
-
-        async def runner():
-            with patch.object(bot, '_log_counters', lambda *a, **k: None), patch(
-                'asyncio.create_task', lambda c: None
-            ), patch('builtins.print') as mock_print:
-                await bot._reader(ws)
-                return [
-                    ' '.join(str(arg) for arg in call.args)
-                    for call in mock_print.call_args_list
-                ]
-
-        printed_calls = asyncio.run(runner())
-        self.assertTrue(
-            any(
-                'High5m: 1.200000/1.300000 Low5m: 0.600000/0.500000'
-                in call
-                for call in printed_calls
-            )
-        )
 
     def test_body_ratio_positive_with_reversed_high_low(self):
         bot = ImbalanceBot('k', 's')
@@ -253,8 +201,6 @@ class DebugStateTests(unittest.TestCase):
                             close_ema_diff=0.1,
                             close_ema_limit=0.2,
                             pae_norm_5m=0.5,
-                            highs_5m=[1.2, 1.3],
-                            lows_5m=[0.5, 0.6],
                             prev_high=1.1,
                             prev_low=0.9,
                         )
@@ -280,10 +226,6 @@ class DebugStateTests(unittest.TestCase):
             sent_text,
         )
         self.assertIn("Trend: 0.500000", sent_text)
-        self.assertIn(
-            "High5m: 1.200000/1.300000 | Low5m: 0.500000/0.600000",
-            sent_text,
-        )
         self.assertIn("TP1:", sent_text)
         self.assertIn("TP2:", sent_text)
         self.assertNotIn("FD1m", sent_text)

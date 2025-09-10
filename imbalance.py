@@ -64,8 +64,6 @@ EMA_TREND_COUNT_5M = 2
 
 # Número de velas de 5 minutos a revisar para comprobar
 # patrones de máximos/mínimos crecientes o decrecientes
-HL5M_COUNT = 2
-
 # Umbral para considerar pendiente significativa en la EMA9 (5m)
 SLOPE_THRESHOLD = 0.04
 
@@ -184,8 +182,6 @@ async def place_futures_order_async(
     close_ema_diff=None,
     close_ema_limit=None,
     pae_norm_5m=None,
-    highs_5m=None,
-    lows_5m=None,
     prev_high=None,
     prev_low=None,
 ):
@@ -265,12 +261,6 @@ async def place_futures_order_async(
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
             )
             pae_limit_str = f"{SLOPE_THRESHOLD:.6f}"
-            highs_5m_str = (
-                "/".join(f"{h:.6f}" for h in highs_5m) if highs_5m else "None"
-            )
-            lows_5m_str = (
-                "/".join(f"{l:.6f}" for l in lows_5m) if lows_5m else "None"
-            )
             prev_high_str = (
                 f"{prev_high:.6f}" if prev_high is not None else "None"
             )
@@ -303,8 +293,7 @@ async def place_futures_order_async(
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"BodyRatio5m: {body_ratio_5m_str}/{body_ratio_5m_min_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
-                                + f"ATR1m: {atr1m_str} | "
-                                + f"High5m: {highs_5m_str} | Low5m: {lows_5m_str}"
+                                + f"ATR1m: {atr1m_str}"
                             ),
                         },
                     )
@@ -671,12 +660,10 @@ class ImbalanceBot:
         self.closes_history = {}
         self.high_history = {}
         self.low_history = {}
-        self.high_history_5m = {}
-        self.low_history_5m = {}
         self.volume_history = {}
         self.volume_threshold = {}
         self.last_volume = {}
-        # Últimos valores open/close de vela 5m cerrada
+        # Últimos valores OHLC de vela 5m cerrada
         self.last_oc_5m = {}
 
         # EMAs para las señales por cruce
@@ -716,7 +703,6 @@ class ImbalanceBot:
             "volume": 0,
             "break": 0,
             "trend5": 0,
-            "hl5": 0,
             "body5": 0,
             "close_ema": 0,
             "all_ok": 0,
@@ -779,8 +765,7 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"Trend5: {c['trend5']} | HL5: {c['hl5']} | "
-            f"Body5: {c['body5']} | CloseEMA: {c['close_ema']} | "
+            f"Trend5: {c['trend5']} | Body5: {c['body5']} | CloseEMA: {c['close_ema']} | "
             f"AllOk: {c['all_ok']} | Break: {c['break']}"
         )
         print("-" * 40)
@@ -861,16 +846,11 @@ class ImbalanceBot:
 
         pae_hist_5m = self.ema9_5m_d1_hist.get(sym)
 
-        highs_5m = list(self.high_history_5m.get(sym, []))[-HL5M_COUNT:]
-        lows_5m = list(self.low_history_5m.get(sym, []))[-HL5M_COUNT:]
-
         last = {
             **last,
             "trend_strength": trend_strength,
             "atr_factor": atr_factor,
             "atr_factor_max": atr_factor_max,
-            "highs_5m": highs_5m,
-            "lows_5m": lows_5m,
         }
         self._last_debug[sym] = last
 
@@ -937,9 +917,6 @@ class ImbalanceBot:
 
         t_diff_str = f"{atr_factor:.6f}/{atr_factor_max:.6f}"
 
-        highs_5m_str = "/".join(f"{h:.6f}" for h in highs_5m) if highs_5m else "None"
-        lows_5m_str = "/".join(f"{l:.6f}" for l in lows_5m) if lows_5m else "None"
-
         prev_high_1m = self.last_candle_high.get(sym)
         prev_low_1m = self.last_candle_low.get(sym)
         close_str = f"{close_price:.6f}" if close_price is not None else "None"
@@ -959,8 +936,7 @@ class ImbalanceBot:
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"Body5m: {body_ratio_5m_str}/{BODY_RATIO_5M_MIN:.6f} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
-            f"Vol: {vol_str} min {threshold_str} "
-            f"High5m: {highs_5m_str} Low5m: {lows_5m_str}",
+            f"Vol: {vol_str} min {threshold_str} ",
         )
 
     @staticmethod
@@ -1255,7 +1231,6 @@ class ImbalanceBot:
             "volume": 0,
             "break": 0,
             "trend5": 0,
-            "hl5": 0,
             "body5": 0,
             "close_ema": 0,
             "all_ok": 0,
@@ -1409,8 +1384,6 @@ class ImbalanceBot:
             self.closes_history[s] = deque(maxlen=INIT_CANDLES)
             self.high_history[s] = deque(maxlen=INIT_CANDLES)
             self.low_history[s] = deque(maxlen=INIT_CANDLES)
-            self.high_history_5m[s] = deque(maxlen=INIT_CANDLES)
-            self.low_history_5m[s] = deque(maxlen=INIT_CANDLES)
             self.volume_history[s] = deque(maxlen=VOLUME_WINDOW)
             self.last_volume[s] = None
             self.ema9[s] = None
@@ -1435,8 +1408,6 @@ class ImbalanceBot:
                     self.closes_history[s].clear()
                     self.high_history[s].clear()
                     self.low_history[s].clear()
-                    self.high_history_5m[s].clear()
-                    self.low_history_5m[s].clear()
                     trs_1m = []
                     prev_close1m = None
                     vols_1m = []
@@ -1465,11 +1436,6 @@ class ImbalanceBot:
                     )
                     now_ms = int(time.time() * 1000)
                     closed_5m = [k for k in klines_5m if int(k[6]) <= now_ms]
-                    for candle5 in closed_5m:
-                        high5 = float(candle5[2])
-                        low5 = float(candle5[3])
-                        self.high_history_5m[s].append(high5)
-                        self.low_history_5m[s].append(low5)
                     if closed_5m:
                         last5 = closed_5m[-1]
                         open5 = float(last5[1])
@@ -1479,7 +1445,12 @@ class ImbalanceBot:
                         body_ratio_5m = calculate_body_ratio(
                             open5, close5, high5, low5
                         )
-                        self.last_oc_5m[s] = {"open": open5, "close": close5}
+                        self.last_oc_5m[s] = {
+                            "open": open5,
+                            "close": close5,
+                            "high": high5,
+                            "low": low5,
+                        }
                         self._last_debug.setdefault(s, {}).update(
                             {
                                 "open_5m": open5,
@@ -1586,14 +1557,6 @@ class ImbalanceBot:
         self.low_history = {
             s: self.low_history.get(s, deque(maxlen=INIT_CANDLES)) for s in self.symbols
         }
-        self.high_history_5m = {
-            s: self.high_history_5m.get(s, deque(maxlen=INIT_CANDLES))
-            for s in self.symbols
-        }
-        self.low_history_5m = {
-            s: self.low_history_5m.get(s, deque(maxlen=INIT_CANDLES))
-            for s in self.symbols
-        }
         self.ema9 = {s: self.ema9.get(s) for s in self.symbols}
         self.ema26 = {s: self.ema26.get(s) for s in self.symbols}
         self.ema50 = {s: self.ema50.get(s) for s in self.symbols}
@@ -1631,39 +1594,6 @@ class ImbalanceBot:
             ts_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
             print(ts_str, "– Refiltrando pares... Símbolos actuales:", self.symbols)
             await self._init_symbols()
-            for s in self.symbols:
-                if len(self.high_history_5m.get(s, [])) < 3 or len(
-                    self.low_history_5m.get(s, [])
-                ) < 3:
-                    self.high_history_5m.setdefault(s, deque(maxlen=INIT_CANDLES))
-                    self.low_history_5m.setdefault(s, deque(maxlen=INIT_CANDLES))
-                    kl_5m = await self.client.futures_klines(
-                        symbol=s, interval="5m", limit=3
-                    )
-                    now_ms = int(time.time() * 1000)
-                    closed_klines = [k for k in kl_5m if int(k[6]) <= now_ms]
-                    for c5 in closed_klines:
-                        self.high_history_5m[s].append(float(c5[2]))
-                        self.low_history_5m[s].append(float(c5[3]))
-                    if closed_klines:
-                        last5 = closed_klines[-1]  # Use only fully closed candles
-                        open5 = float(last5[1])
-                        close5 = float(last5[4])
-                        high5 = float(last5[2])
-                        low5 = float(last5[3])
-                        body_ratio_5m = calculate_body_ratio(
-                            open5, close5, high5, low5
-                        )
-                        self.last_oc_5m[s] = {"open": open5, "close": close5}
-                        self._last_debug.setdefault(s, {}).update(
-                            {
-                                "open_5m": open5,
-                                "close_5m": close5,
-                                "high_5m": high5,
-                                "low_5m": low5,
-                                "body_ratio_5m": body_ratio_5m,
-                            }
-                        )
             # ⚡ ADDED: cerrar el WebSocket para reconectar
             if self.ws:
                 await self.ws.close()  # ⚡ ADDED
@@ -1859,26 +1789,11 @@ class ImbalanceBot:
                         )
 
                         if break_long or break_short:
-                            highs_5m = list(self.high_history_5m.get(sym, []))[-HL5M_COUNT:]
-                            lows_5m = list(self.low_history_5m.get(sym, []))[-HL5M_COUNT:]
-                            passed_hl5 = False
-                            if len(highs_5m) >= HL5M_COUNT and len(lows_5m) >= HL5M_COUNT:
-                                if break_long:
-                                    passed_hl5 = (
-                                        all(h2 > h1 for h1, h2 in zip(highs_5m, highs_5m[1:]))
-                                        and all(l2 > l1 for l1, l2 in zip(lows_5m, lows_5m[1:]))
-                                    )
-                                else:
-                                    passed_hl5 = (
-                                        all(h2 < h1 for h1, h2 in zip(highs_5m, highs_5m[1:]))
-                                        and all(l2 < l1 for l1, l2 in zip(lows_5m, lows_5m[1:]))
-                                    )
-
                             oc = self.last_oc_5m.get(sym, {})
                             open_5m = oc.get("open")
                             close_5m = oc.get("close")
-                            high_5m_val = highs_5m[-1] if highs_5m else None
-                            low_5m_val = lows_5m[-1] if lows_5m else None
+                            high_5m_val = oc.get("high")
+                            low_5m_val = oc.get("low")
                             rng_5m = (
                                 abs(high_5m_val - low_5m_val)
                                 if high_5m_val is not None and low_5m_val is not None
@@ -1982,8 +1897,6 @@ class ImbalanceBot:
                                     self.contadores["volume"] += 1
                                 if passed_trend:
                                     self.contadores["trend5"] += 1
-                                if passed_hl5:
-                                    self.contadores["hl5"] += 1
                                 if passed_body5:
                                     self.contadores["body5"] += 1
                                 if passed_close_ema:
@@ -1994,7 +1907,6 @@ class ImbalanceBot:
                                     and passed_strong
                                     and passed_volume
                                     and passed_trend
-                                    and passed_hl5
                                     and passed_body5
                                     and passed_close_ema
                                 ):
@@ -2028,9 +1940,6 @@ class ImbalanceBot:
                                     f"{sym} – trend5 ok? {passed_trend} (total trend5: {self.contadores['trend5']})",
                                 )
                                 print(
-                                    f"{sym} – HL5 ok? {passed_hl5} (total hl5: {self.contadores['hl5']})",
-                                )
-                                print(
                                     f"{sym} – body5 ok? {passed_body5} (total body5: {self.contadores['body5']})",
                                 )
                                 print(
@@ -2046,7 +1955,6 @@ class ImbalanceBot:
                                     and passed_strong
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_trend
-                                    and passed_hl5
                                     and passed_body5
                                     and passed_close_ema
                                 ):
@@ -2095,8 +2003,6 @@ class ImbalanceBot:
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
                                                 pae_norm_5m=pae_norm_5m,
-                                                highs_5m=highs_5m,
-                                                lows_5m=lows_5m,
                                                 prev_high=prev_high,
                                                 prev_low=prev_low,
                                             )
@@ -2147,8 +2053,6 @@ class ImbalanceBot:
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
                                                 pae_norm_5m=pae_norm_5m,
-                                                highs_5m=highs_5m,
-                                                lows_5m=lows_5m,
                                                 prev_high=prev_high,
                                                 prev_low=prev_low,
                                             )
@@ -2166,13 +2070,12 @@ class ImbalanceBot:
                     body_ratio_5m = calculate_body_ratio(
                         open_5m, close_5m, high_5m, low_5m
                     )
-                    self.last_oc_5m[sym] = {"open": open_5m, "close": close_5m}
-                    self.high_history_5m.setdefault(
-                        sym, deque(maxlen=INIT_CANDLES)
-                    ).append(high_5m)
-                    self.low_history_5m.setdefault(
-                        sym, deque(maxlen=INIT_CANDLES)
-                    ).append(low_5m)
+                    self.last_oc_5m[sym] = {
+                        "open": open_5m,
+                        "close": close_5m,
+                        "high": high_5m,
+                        "low": low_5m,
+                    }
                     self._last_debug.setdefault(sym, {}).update(
                         {
                             "open_5m": open_5m,
