@@ -33,6 +33,7 @@ from imbalance import (
     DIFF_FACTOR,
     MIN_VOLUME_HISTORY,
     CLOSE_EMA_ATR_FACTOR,
+    CLOSE_EMA_5M_FACTOR,
     VOLUME_WINDOW,
     VOLUME_PERCENTILE,
     _calc_percentile,
@@ -122,6 +123,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['trend5'], 0)
         self.assertEqual(c['body5'], 0)
         self.assertEqual(c['close_ema'], 0)
+        self.assertEqual(c['close_ema_5m'], 0)
         self.assertEqual(c['all_ok'], 0)
 
     def test_counters_increment_with_break(self):
@@ -150,6 +152,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['trend5'], 1)
         self.assertEqual(c['body5'], 1)
         self.assertEqual(c['close_ema'], 1)
+        self.assertEqual(c['close_ema_5m'], 1)
         self.assertEqual(c['all_ok'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
@@ -177,6 +180,10 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
+        expected_close_ema_5m_ratio = abs(
+            bot.last_oc_5m[sym]['close'] - bot.ema9_5m[sym]
+        ) / bot.atr_values[sym]
+        expected_close_ema_5m_limit = float(CLOSE_EMA_5M_FACTOR)
         expected_body_ratio_5m = abs(
             bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
         ) / abs(
@@ -216,6 +223,8 @@ class GatedConditionTests(unittest.TestCase):
                 'atr1m': expected_atr1m,
                 'close_ema_diff': expected_close_ema_diff,
                 'close_ema_limit': expected_close_ema_limit,
+                'close_ema_5m_ratio': expected_close_ema_5m_ratio,
+                'close_ema_5m_limit': expected_close_ema_5m_limit,
                 'pae_norm_5m': expected_pae_norm_5m,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
@@ -472,6 +481,10 @@ class GatedConditionTests(unittest.TestCase):
         expected_body_ratio = Decimal('0.5')
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
         expected_close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * bot.atr_values_1m[sym]
+        expected_close_ema_5m_ratio = abs(
+            bot.last_oc_5m[sym]['close'] - bot.ema9_5m[sym]
+        ) / bot.atr_values[sym]
+        expected_close_ema_5m_limit = float(CLOSE_EMA_5M_FACTOR)
         expected_body_ratio_5m = abs(
             bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
         ) / abs(
@@ -511,6 +524,8 @@ class GatedConditionTests(unittest.TestCase):
                 'atr1m': expected_atr1m,
                 'close_ema_diff': expected_close_ema_diff,
                 'close_ema_limit': expected_close_ema_limit,
+                'close_ema_5m_ratio': expected_close_ema_5m_ratio,
+                'close_ema_5m_limit': expected_close_ema_5m_limit,
                 'pae_norm_5m': expected_pae_norm_5m,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
@@ -659,6 +674,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.contadores['break'] = 2
         bot.contadores['body5'] = 9
         bot.contadores['close_ema'] = 3
+        bot.contadores['close_ema_5m'] = 5
         bot.contadores['all_ok'] = 4
         bot.contadores['timestamp'] = 123
         with unittest.mock.patch('builtins.print') as mock_print:
@@ -669,6 +685,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('Body5: 9', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
+        self.assertIn('CloseEMA5m: 5', printed_line)
         self.assertIn('AllOk: 4', printed_line)
         self.assertIn('Break: 2', printed_line)
 

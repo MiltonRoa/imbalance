@@ -85,6 +85,7 @@ BODY_RATIO_5M_MIN = Decimal("0.55")
 
 # Máxima distancia permitida entre el cierre y la EMA9 en 1 minuto
 CLOSE_EMA_ATR_FACTOR = Decimal("0.5")
+CLOSE_EMA_5M_FACTOR = Decimal("2.0")
 
 # Umbral de fortaleza de tendencia utilizado para seleccionar el modo de
 # gestión de SL/TP basado en la diferencia de EMAs en 5 minutos.
@@ -180,6 +181,8 @@ async def place_futures_order_async(
     atr1m=None,
     close_ema_diff=None,
     close_ema_limit=None,
+    close_ema_5m_ratio=None,
+    close_ema_5m_limit=None,
     pae_norm_5m=None,
     prev_high=None,
     prev_low=None,
@@ -250,6 +253,12 @@ async def place_futures_order_async(
             close_ema_limit_str = (
                 f"{close_ema_limit:.6f}" if close_ema_limit is not None else "None"
             )
+            close_ema_5m_ratio_str = (
+                f"{close_ema_5m_ratio:.6f}" if close_ema_5m_ratio is not None else "None"
+            )
+            close_ema_5m_limit_str = (
+                f"{close_ema_5m_limit:.6f}" if close_ema_5m_limit is not None else "None"
+            )
             pae_norm_5m_str = (
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
             )
@@ -285,6 +294,7 @@ async def place_futures_order_async(
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"BodyRatio5m: {body_ratio_5m_str}/{body_ratio_5m_min_str} | "
+                                + f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"ATR1m: {atr1m_str}"
                             ),
@@ -698,6 +708,7 @@ class ImbalanceBot:
             "trend5": 0,
             "body5": 0,
             "close_ema": 0,
+            "close_ema_5m": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -759,7 +770,7 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"Trend5: {c['trend5']} | Body5: {c['body5']} | CloseEMA: {c['close_ema']} | "
-            f"AllOk: {c['all_ok']} | Break: {c['break']}"
+            f"CloseEMA5m: {c['close_ema_5m']} | AllOk: {c['all_ok']} | Break: {c['break']}"
         )
         print("-" * 40)
         self.reset_counters(["timestamp"])
@@ -812,6 +823,8 @@ class ImbalanceBot:
 
         close_ema_diff = last.get("close_ema_diff")
         close_ema_limit = last.get("close_ema_limit")
+        close_ema_5m_ratio = last.get("close_ema_5m_ratio")
+        close_ema_5m_limit = last.get("close_ema_5m_limit")
 
         open_5m = last.get("open_5m")
         close_5m = last.get("close_5m")
@@ -897,6 +910,12 @@ class ImbalanceBot:
         body_ratio_5m_str = (
             f"{body_ratio_5m:.6f}" if body_ratio_5m is not None else "None"
         )
+        close_ema_5m_ratio_str = (
+            f"{close_ema_5m_ratio:.6f}" if close_ema_5m_ratio is not None else "None"
+        )
+        close_ema_5m_limit_str = (
+            f"{close_ema_5m_limit:.6f}" if close_ema_5m_limit is not None else "None"
+        )
         close_ema_diff_str = (
             f"{close_ema_diff:.6f}" if close_ema_diff is not None else "None"
         )
@@ -926,6 +945,7 @@ class ImbalanceBot:
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"Body5m: {body_ratio_5m_str}/{BODY_RATIO_5M_MIN:.6f} "
+            f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
             f"Vol: {vol_str} min {threshold_str} ",
         )
@@ -1224,6 +1244,7 @@ class ImbalanceBot:
             "trend5": 0,
             "body5": 0,
             "close_ema": 0,
+            "close_ema_5m": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -1329,6 +1350,17 @@ class ImbalanceBot:
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
             self.ema50_5m[sym] = ema50_5m
+            ratio_5m = (
+                abs(close_price - ema9_5m) / atr_abs
+                if atr_abs > 0 and ema9_5m is not None
+                else 0.0
+            )
+            self._last_debug.setdefault(sym, {}).update(
+                {
+                    "close_ema_5m_ratio": ratio_5m,
+                    "close_ema_5m_limit": float(CLOSE_EMA_5M_FACTOR),
+                }
+            )
             if ema9_seq:
                 hist_values = ema9_seq[-2:]
                 self.ema9_5m_hist[sym] = deque(hist_values, maxlen=2)
@@ -1811,6 +1843,22 @@ class ImbalanceBot:
                             atr_5m = self.atr_values.get(sym, 0)
                             ema9_5 = self.ema9_5m.get(sym)
                             ema26_5 = self.ema26_5m.get(sym)
+                            ratio_5m = (
+                                abs(close_5m - ema9_5) / atr_5m
+                                if atr_5m > 0 and ema9_5 is not None and close_5m is not None
+                                else 0.0
+                            )
+                            print(
+                                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                                f"[DEBUG_close_ema5m] {sym} Ratio: {ratio_5m:.6f} Lim: {CLOSE_EMA_5M_FACTOR:.6f}",
+                            )
+                            passed_close_ema_5m = ratio_5m <= float(CLOSE_EMA_5M_FACTOR)
+                            self._last_debug.setdefault(sym, {}).update(
+                                {
+                                    "close_ema_5m_ratio": ratio_5m,
+                                    "close_ema_5m_limit": float(CLOSE_EMA_5M_FACTOR),
+                                }
+                            )
                             diff5 = (
                                 abs(ema9_5 - ema26_5)
                                 if ema9_5 is not None and ema26_5 is not None
@@ -1891,6 +1939,8 @@ class ImbalanceBot:
                                     self.contadores["body5"] += 1
                                 if passed_close_ema:
                                     self.contadores["close_ema"] += 1
+                                if passed_close_ema_5m:
+                                    self.contadores["close_ema_5m"] += 1
 
                                 if (
                                     passed_diff
@@ -1899,6 +1949,7 @@ class ImbalanceBot:
                                     and passed_trend
                                     and passed_body5
                                     and passed_close_ema
+                                    and passed_close_ema_5m
                                 ):
                                     self.contadores["all_ok"] += 1
 
@@ -1935,6 +1986,9 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – closeEMA ok? {passed_close_ema}"
                                 )
+                                print(
+                                    f"{sym} – closeEMA5m ok? {passed_close_ema_5m}"
+                                )
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
 
@@ -1947,6 +2001,7 @@ class ImbalanceBot:
                                     and passed_trend
                                     and passed_body5
                                     and passed_close_ema
+                                    and passed_close_ema_5m
                                 ):
                                     if (
                                         break_long
@@ -1992,6 +2047,8 @@ class ImbalanceBot:
                                                 atr1m=atr,
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
+                                                close_ema_5m_ratio=ratio_5m,
+                                                close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
                                                 pae_norm_5m=pae_norm_5m,
                                                 prev_high=prev_high,
                                                 prev_low=prev_low,
@@ -2042,6 +2099,8 @@ class ImbalanceBot:
                                                 atr1m=atr,
                                                 close_ema_diff=close_ema_diff,
                                                 close_ema_limit=close_ema_limit,
+                                                close_ema_5m_ratio=ratio_5m,
+                                                close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
                                                 pae_norm_5m=pae_norm_5m,
                                                 prev_high=prev_high,
                                                 prev_low=prev_low,
