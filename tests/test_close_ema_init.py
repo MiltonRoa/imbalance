@@ -36,6 +36,9 @@ class InitSymbolsCloseEMATests(unittest.TestCase):
         self.assertEqual(bot._last_debug[sym]['close_ema_diff'], 0.0)
         self.assertEqual(bot._last_debug[sym]['close_ema_limit'], 0.0)
         self.assertEqual(bot._last_debug[sym]['body_ratio_5m'], 0.0)
+
+        self.assertIn('close_ema_5m_ratio', bot._last_debug[sym])
+        self.assertIn('close_ema_5m_limit', bot._last_debug[sym])
         self.assertEqual(bot._last_debug[sym]['close_ema_5m_ratio'], 0.0)
         self.assertEqual(
             bot._last_debug[sym]['close_ema_5m_limit'], float(CLOSE_EMA_5M_FACTOR)
