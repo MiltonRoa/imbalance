@@ -97,6 +97,37 @@ class GatedConditionTests(unittest.TestCase):
                 await bot._reader(ws)
         asyncio.run(runner())
 
+    def _trigger_signal(self, bot, sym):
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {
+                    'k': {
+                        'o': '1.0',
+                        'c': '1.5',
+                        'h': '1.5',
+                        'l': '0.5',
+                        'v': '1.2',
+                        'x': True,
+                    }
+                },
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        patches.enter_context(
+            unittest.mock.patch('imbalance.place_futures_order_async', new=lambda *a, **k: None)
+        )
+        self._run_reader(bot, ws, patches)
+
     def test_counters_skip_without_break(self):
         bot, sym = self._setup_bot()
         bot.ema9[sym] = 1.21
@@ -408,6 +439,7 @@ class GatedConditionTests(unittest.TestCase):
         limit = bot._last_debug[sym]['close_ema_limit']
         self.assertGreater(diff, limit)
         self.assertEqual(bot.contadores['close_ema'], 0)
+        self.assertEqual(bot.contadores['close_ema_5m'], 1)
 
     def test_long_rejected_on_downtrend(self):
         bot, sym = self._setup_bot()
@@ -430,6 +462,7 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['trend5'], 0)
+        self.assertEqual(bot.contadores['close_ema_5m'], 1)
         mock_place.assert_not_called()
 
     def test_long_allows_on_uptrend(self):
@@ -455,6 +488,7 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['trend5'], 1)
+        self.assertEqual(bot.contadores['close_ema_5m'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
@@ -742,6 +776,18 @@ class GatedConditionTests(unittest.TestCase):
         self.assertGreaterEqual(len(calls), 1)
         self.assertEqual(calls[0], 1)
         self.assertEqual(bot.contadores['timestamp'], 0)
+
+    def test_close_ema_5m_counter_increment(self):
+        bot, sym = self._setup_bot()
+        self._trigger_signal(bot, sym)
+        self.assertEqual(bot.contadores['close_ema_5m'], 1)
+
+    def test_close_ema_5m_counter_reset(self):
+        bot, sym = self._setup_bot()
+        self._trigger_signal(bot, sym)
+        self.assertEqual(bot.contadores['close_ema_5m'], 1)
+        bot.reset_counters(['close_ema_5m'])
+        self.assertEqual(bot.contadores['close_ema_5m'], 0)
 
 if __name__ == '__main__':
     unittest.main()
