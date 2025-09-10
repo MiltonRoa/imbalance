@@ -30,7 +30,7 @@ from imbalance import (
     BODY_LIMIT_ATR_FACTOR_MAX,
     BODY_RATIO_MIN,
     BODY_RATIO_5M_MIN,
-    DIFF_FACTOR_MAX,
+    DIFF_FACTOR,
     MIN_VOLUME_HISTORY,
     CLOSE_EMA_ATR_FACTOR,
     VOLUME_WINDOW,
@@ -268,10 +268,10 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['break'], 1)
 
-    def test_diff_exceeds_upper_limit_blocks_entry(self):
+    def test_diff_very_large_allows_entry(self):
         bot, sym = self._setup_bot()
         atr5 = bot.atr_values[sym]
-        diff_exceeds = atr5 * float(DIFF_FACTOR_MAX) + 0.1
+        diff_exceeds = atr5 * float(DIFF_FACTOR) * 5
         bot.ema9_5m[sym] = bot.ema26_5m[sym] + diff_exceeds
         msg = json.dumps(
             {
@@ -292,8 +292,8 @@ class GatedConditionTests(unittest.TestCase):
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
-        mock_place.assert_not_called()
-        self.assertEqual(bot.contadores['diff'], 0)
+        mock_place.assert_called_once()
+        self.assertEqual(bot.contadores['diff'], 1)
 
     def test_volume_filter_skipped_without_history(self):
         bot, sym = self._setup_bot()
