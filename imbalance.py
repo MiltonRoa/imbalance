@@ -1867,6 +1867,15 @@ class ImbalanceBot:
                                 else 0
                             )
                             atr_factor = atr_5m * float(DIFF_FACTOR)
+                            self._last_debug.setdefault(sym, {}).update(
+                                {
+                                    "ema9_5": ema9_5,
+                                    "ema26_5": ema26_5,
+                                    "diff5": diff5,
+                                    "diff5_limit": atr_factor,
+                                    "direction": direction,
+                                }
+                            )
 
                             if (
                                 now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
@@ -1874,7 +1883,16 @@ class ImbalanceBot:
                                 and ema9_5 is not None
                                 and ema26_5 is not None
                             ):
-                                passed_diff = diff5 >= atr_factor
+                                if direction == "long":
+                                    passed_diff = (
+                                        ema9_5 > ema26_5 and diff5 >= atr_factor
+                                    )
+                                elif direction == "short":
+                                    passed_diff = (
+                                        ema9_5 < ema26_5 and diff5 >= atr_factor
+                                    )
+                                else:
+                                    passed_diff = False
 
                                 if break_long:
                                     passed_strong = (
@@ -1971,7 +1989,7 @@ class ImbalanceBot:
                                     )
 
                                 print(
-                                    f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']})"
+                                    f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']}) dir: {direction}",
                                 )
                                 print(
                                     f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
