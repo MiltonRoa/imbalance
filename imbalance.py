@@ -266,7 +266,6 @@ async def place_futures_order_async(
             pae_norm_1m_str = (
                 f"{pae_norm_1m:.6f}" if pae_norm_1m is not None else "None"
             )
-            pae_limit_1m_str = f"{SLOPE_THRESHOLD_1M:.6f}"
             pae_norm_5m_str = (
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
             )
@@ -297,7 +296,7 @@ async def place_futures_order_async(
                                     else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
-                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | N_PAE1: {pae_norm_1m_str}/{pae_limit_1m_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
+                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | PAE1: {pae_norm_1m_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
@@ -939,10 +938,8 @@ class ImbalanceBot:
         slope_avg = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         slope_avg_str = f"{slope_avg:.6f}" if slope_avg is not None else "None"
 
-        slope_avg_1m = self._calc_ema9_slope_1m(pae_hist_1m, self.atr_values_1m.get(sym, 0))
-        slope_avg_1m_str = (
-            f"{slope_avg_1m:.6f}" if slope_avg_1m is not None else "None"
-        )
+        pae1_last = list(pae_hist_1m)[-1] if pae_hist_1m else None
+        pae1_last_str = f"{pae1_last:.6f}" if pae1_last is not None else "None"
 
         t_diff_str = f"{atr_factor:.6f}"
 
@@ -959,7 +956,7 @@ class ImbalanceBot:
             f"[DEBUG_reader] Close1m: {close_str} "
             f"PrevHigh1m: {prev_high_str} PrevLow1m: {prev_low_str} "
             f"Diff5: {diff5_str} T_Diff: {t_diff_str} "
-            f"PAE_N1: {slope_avg_1m_str}/{SLOPE_THRESHOLD_1M:.6f} "
+            f"PAE1: {pae1_last_str} "
             f"PAE_N5: {slope_avg_str} Trend: {trend_strength_str} "
             f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
@@ -979,16 +976,6 @@ class ImbalanceBot:
         if not recent:
             return None
         return sum(recent) / len(recent) / atr_5m
-
-    @staticmethod
-    def _calc_ema9_slope_1m(fd_hist, atr_1m):
-        """Calcula la derivada promedio de la EMA9 (1m) normalizada por el ATR."""
-        if not fd_hist or atr_1m <= 0:
-            return None
-        recent = list(fd_hist)[-EMA_TREND_COUNT_1M:]
-        if not recent:
-            return None
-        return sum(recent) / len(recent) / atr_1m
 
     @staticmethod
     def _detect_break(close, prev_high, prev_low):
@@ -2015,20 +2002,24 @@ class ImbalanceBot:
                                 if (
                                     ema9_d1_hist_1m
                                     and len(ema9_d1_hist_1m) >= EMA_TREND_COUNT_1M
-                                    and atr > 0
                                 ):
                                     recent_pae1 = list(ema9_d1_hist_1m)[-EMA_TREND_COUNT_1M:]
-                                    slope_avg1 = sum(recent_pae1) / len(recent_pae1) / atr
-                                    pae_norm_1m = slope_avg1
+                                    pae_norm_1m = recent_pae1[-1]
                                     if break_long:
                                         passed_trend1 = (
                                             all(v > 0 for v in recent_pae1)
-                                            and slope_avg1 >= SLOPE_THRESHOLD_1M
+                                            and all(
+                                                recent_pae1[i] > recent_pae1[i - 1]
+                                                for i in range(1, len(recent_pae1))
+                                            )
                                         )
                                     elif break_short:
                                         passed_trend1 = (
                                             all(v < 0 for v in recent_pae1)
-                                            and slope_avg1 <= -SLOPE_THRESHOLD_1M
+                                            and all(
+                                                recent_pae1[i] < recent_pae1[i - 1]
+                                                for i in range(1, len(recent_pae1))
+                                            )
                                         )
 
                                 ema9_d1_hist = self.ema9_5m_d1_hist.get(sym)
