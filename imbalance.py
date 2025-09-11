@@ -1274,6 +1274,7 @@ class ImbalanceBot:
             "strong": 0,
             "volume": 0,
             "break": 0,
+            "trend1": 0,
             "trend5": 0,
             "body5": 0,
             "close_ema": 0,
