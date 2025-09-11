@@ -262,8 +262,17 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn(
             f"N_PAE5: {0.5:.6f}/{SLOPE_THRESHOLD:.6f}", sent_text
         )
+        original_seq = [0.25]
+        pae_seq = [None] * (EMA_TREND_COUNT_1M - len(original_seq)) + original_seq
+        expected_seq = (
+            "["
+            + ", ".join(
+                "None" if v is None else f"{v:.6f}" for v in pae_seq
+            )
+            + "]"
+        )
         self.assertIn(
-            "PAE1: [0.250000]",
+            f"PAE1: {expected_seq}",
             sent_text,
         )
         self.assertNotIn("N_PAE1", sent_text)
