@@ -274,6 +274,91 @@ class GatedConditionTests(unittest.TestCase):
             },
         )
 
+    def test_long_rejected_when_1m_trend_negative(self):
+        bot, sym = self._setup_bot()
+        bot.ema9_1m_d1_hist[sym] = deque(
+            [-0.2, -0.2], maxlen=EMA_TREND_COUNT_1M
+        )
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {
+                    'k': {
+                        'o': '1.0',
+                        'c': '1.5',
+                        'h': '1.5',
+                        'l': '0.5',
+                        'v': '1.2',
+                        'x': True,
+                    }
+                },
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(
+            unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place)
+        )
+        self._run_reader(bot, ws, patches)
+        self.assertEqual(bot.contadores['trend1'], 0)
+        self.assertEqual(bot.contadores['trend5'], 1)
+        mock_place.assert_not_called()
+
+    def test_short_rejected_when_1m_trend_positive(self):
+        bot, sym = self._setup_bot()
+        bot.ema9_1m_d1_hist[sym] = deque(
+            [0.2, 0.2], maxlen=EMA_TREND_COUNT_1M
+        )
+        bot.ema9_5m[sym] = 0.8
+        bot.ema26_5m[sym] = 1.2
+        bot.ema9_5m_hist[sym] = deque([1.5, 1.0], maxlen=2)
+        bot.ema9_5m_d1_hist[sym] = deque(
+            [-0.5, -0.5], maxlen=EMA_TREND_COUNT_5M
+        )
+        bot.ema9[sym] = 0.6
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {
+                    'k': {
+                        'o': '1.5',
+                        'c': '0.5',
+                        'h': '1.5',
+                        'l': '0.5',
+                        'v': '1.2',
+                        'x': True,
+                    }
+                },
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(
+            unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place)
+        )
+        self._run_reader(bot, ws, patches)
+        self.assertEqual(bot.contadores['trend1'], 0)
+        self.assertEqual(bot.contadores['trend5'], 1)
+        mock_place.assert_not_called()
+
     def test_long_blocked_when_ema_decreases(self):
         bot, sym = self._setup_bot()
         msg = json.dumps(
