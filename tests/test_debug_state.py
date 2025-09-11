@@ -61,7 +61,7 @@ class DebugStateTests(unittest.TestCase):
             printed,
         )
 
-    def test_pae_1m_sequence_logged(self):
+    def test_pae_norm_1m_not_logged(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
 
@@ -81,6 +81,7 @@ class DebugStateTests(unittest.TestCase):
             f"PAE1: {expected_seq}",
             printed,
         )
+        self.assertNotIn("PAE_N1", printed)
 
     def test_trend_strength_calculated_and_logged(self):
         bot = ImbalanceBot('k', 's')
@@ -260,6 +261,7 @@ class DebugStateTests(unittest.TestCase):
             "PAE1: [0.250000]",
             sent_text,
         )
+        self.assertNotIn("N_PAE1", sent_text)
         self.assertIn(
             f"CloseEMA: {0.1:.6f}/{0.2:.6f}",
             sent_text,
