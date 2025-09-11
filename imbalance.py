@@ -69,8 +69,6 @@ EMA_TREND_COUNT_1M = 2
 # Umbral para considerar pendiente significativa en la EMA9 (5m)
 SLOPE_THRESHOLD = 0.04
 
-# Umbral para considerar pendiente significativa en la EMA9 (1m)
-SLOPE_THRESHOLD_1M = Decimal("0.07")
 
 # Número de velas consecutivas para el filtro direccional
 # (se usaba para el filtro direccional, pero se eliminó)
@@ -186,7 +184,7 @@ async def place_futures_order_async(
     close_ema_limit=None,
     close_ema_5m_ratio=None,
     close_ema_5m_limit=None,
-    pae_norm_1m=None,
+    pae_seq_1m=None,
     pae_norm_5m=None,
     prev_high=None,
     prev_low=None,
@@ -263,8 +261,10 @@ async def place_futures_order_async(
             close_ema_5m_limit_str = (
                 f"{close_ema_5m_limit:.6f}" if close_ema_5m_limit is not None else "None"
             )
-            pae_norm_1m_str = (
-                f"{pae_norm_1m:.6f}" if pae_norm_1m is not None else "None"
+            pae_seq_1m_str = (
+                "[" + ", ".join(f"{v:.6f}" for v in pae_seq_1m) + "]"
+                if pae_seq_1m
+                else "None"
             )
             pae_norm_5m_str = (
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
@@ -296,7 +296,7 @@ async def place_futures_order_async(
                                     else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
-                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | PAE1: {pae_norm_1m_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
+                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | PAE1: {pae_seq_1m_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
@@ -938,8 +938,12 @@ class ImbalanceBot:
         slope_avg = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         slope_avg_str = f"{slope_avg:.6f}" if slope_avg is not None else "None"
 
-        pae1_last = list(pae_hist_1m)[-1] if pae_hist_1m else None
-        pae1_last_str = f"{pae1_last:.6f}" if pae1_last is not None else "None"
+        pae1_seq = list(pae_hist_1m) if pae_hist_1m else []
+        pae1_seq_str = (
+            "[" + ", ".join(f"{v:.6f}" for v in pae1_seq) + "]"
+            if pae1_seq
+            else "[]"
+        )
 
         t_diff_str = f"{atr_factor:.6f}"
 
@@ -956,7 +960,7 @@ class ImbalanceBot:
             f"[DEBUG_reader] Close1m: {close_str} "
             f"PrevHigh1m: {prev_high_str} PrevLow1m: {prev_low_str} "
             f"Diff5: {diff5_str} T_Diff: {t_diff_str} "
-            f"PAE1: {pae1_last_str} "
+            f"PAE1: {pae1_seq_str} "
             f"PAE_N5: {slope_avg_str} Trend: {trend_strength_str} "
             f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
@@ -1997,14 +2001,14 @@ class ImbalanceBot:
                                 self._last_debug.setdefault(sym, {}).update(debug_data)
 
                                 ema9_d1_hist_1m = self.ema9_1m_d1_hist.get(sym)
-                                pae_norm_1m = None
+                                pae_seq_1m = None
                                 passed_trend1 = False
                                 if (
                                     ema9_d1_hist_1m
                                     and len(ema9_d1_hist_1m) >= EMA_TREND_COUNT_1M
                                 ):
                                     recent_pae1 = list(ema9_d1_hist_1m)[-EMA_TREND_COUNT_1M:]
-                                    pae_norm_1m = recent_pae1[-1]
+                                    pae_seq_1m = recent_pae1
                                     if break_long:
                                         passed_trend1 = (
                                             all(v > 0 for v in recent_pae1)
@@ -2175,7 +2179,7 @@ class ImbalanceBot:
                                             close_ema_limit=close_ema_limit,
                                             close_ema_5m_ratio=ratio_5m,
                                             close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
-                                            pae_norm_1m=pae_norm_1m,
+                                        pae_seq_1m=pae_seq_1m,
                                             pae_norm_5m=pae_norm_5m,
                                             prev_high=prev_high,
                                             prev_low=prev_low,
