@@ -17,7 +17,6 @@ from imbalance import (
     place_futures_order_async,
     DIFF_FACTOR,
     SLOPE_THRESHOLD,
-    SLOPE_THRESHOLD_1M,
     INIT_CANDLES,
     BODY_RATIO_5M_MIN,
     CLOSE_EMA_5M_FACTOR,
@@ -72,14 +71,14 @@ class DebugStateTests(unittest.TestCase):
         bot.atr_values_1m[sym] = 1.0
 
         recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        expected_pae_norm_1m = sum(recent_pae1) / len(recent_pae1) / bot.atr_values_1m[sym]
+        expected_pae_norm_1m = recent_pae1[-1]
 
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)
 
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
         self.assertIn(
-            f"PAE_N1: {expected_pae_norm_1m:.6f}/{SLOPE_THRESHOLD_1M:.6f}",
+            f"PAE1: {expected_pae_norm_1m:.6f}",
             printed,
         )
 
@@ -258,7 +257,7 @@ class DebugStateTests(unittest.TestCase):
             f"N_PAE5: {0.5:.6f}/{SLOPE_THRESHOLD:.6f}", sent_text
         )
         self.assertIn(
-            f"N_PAE1: {0.25:.6f}/{SLOPE_THRESHOLD_1M:.6f}", sent_text
+            f"PAE1: {0.25:.6f}", sent_text
         )
         self.assertIn(
             f"CloseEMA: {0.1:.6f}/{0.2:.6f}",
