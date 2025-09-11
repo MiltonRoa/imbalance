@@ -271,6 +271,7 @@ class GatedConditionTests(unittest.TestCase):
                 'prev_low': expected_prev_low,
             },
         )
+        self.assertNotIn('pae_norm_1m', kwargs)
 
     def test_long_rejected_when_1m_trend_negative(self):
         bot, sym = self._setup_bot()
@@ -665,6 +666,7 @@ class GatedConditionTests(unittest.TestCase):
                 'prev_low': expected_prev_low,
             },
         )
+        self.assertNotIn('pae_norm_1m', kwargs)
 
     def test_long_fails_when_body_below_threshold(self):
         bot, sym = self._setup_bot()
