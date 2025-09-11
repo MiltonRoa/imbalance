@@ -61,10 +61,16 @@ ATR_PERIOD = 14
 # Cantidad de valores de la primera derivada de EMA9 (5m) para evaluar la tendencia
 EMA_TREND_COUNT_5M = 2
 
+# Cantidad de valores de la primera derivada de EMA9 (1m) para evaluar la tendencia
+EMA_TREND_COUNT_1M = 2
+
 # Número de velas de 5 minutos a revisar para comprobar
 # patrones de máximos/mínimos crecientes o decrecientes
 # Umbral para considerar pendiente significativa en la EMA9 (5m)
 SLOPE_THRESHOLD = 0.04
+
+# Umbral para considerar pendiente significativa en la EMA9 (1m)
+SLOPE_THRESHOLD_1M = Decimal("0.07")
 
 # Número de velas consecutivas para el filtro direccional
 # (se usaba para el filtro direccional, pero se eliminó)
@@ -183,6 +189,7 @@ async def place_futures_order_async(
     close_ema_limit=None,
     close_ema_5m_ratio=None,
     close_ema_5m_limit=None,
+    pae_norm_1m=None,
     pae_norm_5m=None,
     prev_high=None,
     prev_low=None,
@@ -259,6 +266,10 @@ async def place_futures_order_async(
             close_ema_5m_limit_str = (
                 f"{close_ema_5m_limit:.6f}" if close_ema_5m_limit is not None else "None"
             )
+            pae_norm_1m_str = (
+                f"{pae_norm_1m:.6f}" if pae_norm_1m is not None else "None"
+            )
+            pae_limit_1m_str = f"{SLOPE_THRESHOLD_1M:.6f}"
             pae_norm_5m_str = (
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
             )
@@ -289,7 +300,7 @@ async def place_futures_order_async(
                                     else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
-                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
+                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | N_PAE1: {pae_norm_1m_str}/{pae_limit_1m_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
@@ -681,6 +692,10 @@ class ImbalanceBot:
         # Historial de primera derivada de EMA9 en 5m
         self.ema9_5m_d1_hist = {}
 
+        # Historial de EMA9 (1m) y su primera derivada
+        self.ema9_1m_hist = {}
+        self.ema9_1m_d1_hist = {}
+
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m = {}
         self.prev_close_5m = {}
@@ -705,6 +720,7 @@ class ImbalanceBot:
             "strong": 0,
             "volume": 0,
             "break": 0,
+            "trend1": 0,
             "trend5": 0,
             "body5": 0,
             "close_ema": 0,
@@ -768,7 +784,7 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
-            f"Strong: {c['strong']} | Vol: {c['volume']} | "
+            f"Strong: {c['strong']} | Vol: {c['volume']} | Trend1: {c['trend1']} | "
             f"Trend5: {c['trend5']} | Body5: {c['body5']} | CloseEMA: {c['close_ema']} | "
             f"CloseEMA5m: {c['close_ema_5m']} | AllOk: {c['all_ok']} | Break: {c['break']}"
         )
@@ -850,6 +866,7 @@ class ImbalanceBot:
         atr_factor = atr_5m * float(DIFF_FACTOR)
 
         pae_hist_5m = self.ema9_5m_d1_hist.get(sym)
+        pae_hist_1m = self.ema9_1m_d1_hist.get(sym)
 
         last = {
             **last,
@@ -925,6 +942,11 @@ class ImbalanceBot:
         slope_avg = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         slope_avg_str = f"{slope_avg:.6f}" if slope_avg is not None else "None"
 
+        slope_avg_1m = self._calc_ema9_slope_1m(pae_hist_1m, self.atr_values_1m.get(sym, 0))
+        slope_avg_1m_str = (
+            f"{slope_avg_1m:.6f}" if slope_avg_1m is not None else "None"
+        )
+
         t_diff_str = f"{atr_factor:.6f}"
 
         prev_high_1m = self.last_candle_high.get(sym)
@@ -940,6 +962,7 @@ class ImbalanceBot:
             f"[DEBUG_reader] Close1m: {close_str} "
             f"PrevHigh1m: {prev_high_str} PrevLow1m: {prev_low_str} "
             f"Diff5: {diff5_str} T_Diff: {t_diff_str} "
+            f"PAE_N1: {slope_avg_1m_str}/{SLOPE_THRESHOLD_1M:.6f} "
             f"PAE_N5: {slope_avg_str} Trend: {trend_strength_str} "
             f"LimSlope: {SLOPE_THRESHOLD:.6f} "
             f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
@@ -959,6 +982,16 @@ class ImbalanceBot:
         if not recent:
             return None
         return sum(recent) / len(recent) / atr_5m
+
+    @staticmethod
+    def _calc_ema9_slope_1m(fd_hist, atr_1m):
+        """Calcula la derivada promedio de la EMA9 (1m) normalizada por el ATR."""
+        if not fd_hist or atr_1m <= 0:
+            return None
+        recent = list(fd_hist)[-EMA_TREND_COUNT_1M:]
+        if not recent:
+            return None
+        return sum(recent) / len(recent) / atr_1m
 
     @staticmethod
     def _detect_break(close, prev_high, prev_low):
@@ -1399,6 +1432,13 @@ class ImbalanceBot:
             s: self.ema9_5m_d1_hist.get(s, deque(maxlen=EMA_TREND_COUNT_5M))
             for s in self.symbols
         }
+        self.ema9_1m_hist = {
+            s: self.ema9_1m_hist.get(s, deque(maxlen=2)) for s in self.symbols
+        }
+        self.ema9_1m_d1_hist = {
+            s: self.ema9_1m_d1_hist.get(s, deque(maxlen=EMA_TREND_COUNT_1M))
+            for s in self.symbols
+        }
         self.ema50 = {s: self.ema50.get(s) for s in self.symbols}
 
         # 4) Inicializar estructuras por símbolo
@@ -1739,6 +1779,15 @@ class ImbalanceBot:
                         self.ema26[sym] = ema26_tmp
                         self.ema50[sym] = ema50_tmp
 
+                        hist9_1m = self.ema9_1m_hist.setdefault(sym, deque(maxlen=2))
+                        prev_ema9_1m = hist9_1m[-1] if hist9_1m else None
+                        hist9_1m.append(ema9_tmp)
+                        fd_hist_1m = self.ema9_1m_d1_hist.setdefault(
+                            sym, deque(maxlen=EMA_TREND_COUNT_1M)
+                        )
+                        if prev_ema9_1m is not None:
+                            fd_hist_1m.append(ema9_tmp - prev_ema9_1m)
+
                         prev_close1m = self.prev_close_1m.get(sym)
                         if prev_close1m is not None:
                             tr = max(
@@ -1925,6 +1974,28 @@ class ImbalanceBot:
                                     debug_data["volume_threshold"] = threshold
                                 self._last_debug.setdefault(sym, {}).update(debug_data)
 
+                                ema9_d1_hist_1m = self.ema9_1m_d1_hist.get(sym)
+                                pae_norm_1m = None
+                                passed_trend1 = False
+                                if (
+                                    ema9_d1_hist_1m
+                                    and len(ema9_d1_hist_1m) >= EMA_TREND_COUNT_1M
+                                    and atr > 0
+                                ):
+                                    recent_pae1 = list(ema9_d1_hist_1m)[-EMA_TREND_COUNT_1M:]
+                                    slope_avg1 = sum(recent_pae1) / len(recent_pae1) / atr
+                                    pae_norm_1m = slope_avg1
+                                    if break_long:
+                                        passed_trend1 = (
+                                            all(v > 0 for v in recent_pae1)
+                                            and slope_avg1 >= SLOPE_THRESHOLD_1M
+                                        )
+                                    elif break_short:
+                                        passed_trend1 = (
+                                            all(v < 0 for v in recent_pae1)
+                                            and slope_avg1 <= -SLOPE_THRESHOLD_1M
+                                        )
+
                                 ema9_d1_hist = self.ema9_5m_d1_hist.get(sym)
                                 pae_norm_5m = None
                                 passed_trend = False
@@ -1953,6 +2024,8 @@ class ImbalanceBot:
                                     self.contadores["diff"] += 1
                                 if passed_volume:
                                     self.contadores["volume"] += 1
+                                if passed_trend1:
+                                    self.contadores["trend1"] += 1
                                 if passed_trend:
                                     self.contadores["trend5"] += 1
                                 if passed_body5:
@@ -1966,6 +2039,7 @@ class ImbalanceBot:
                                     passed_diff
                                     and passed_strong
                                     and passed_volume
+                                    and passed_trend1
                                     and passed_trend
                                     and passed_body5
                                     and passed_close_ema
@@ -2077,6 +2151,7 @@ class ImbalanceBot:
                                             close_ema_limit=close_ema_limit,
                                             close_ema_5m_ratio=ratio_5m,
                                             close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
+                                            pae_norm_1m=pae_norm_1m,
                                             pae_norm_5m=pae_norm_5m,
                                             prev_high=prev_high,
                                             prev_low=prev_low,
