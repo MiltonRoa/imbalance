@@ -114,36 +114,33 @@ def count_decimal_places(value: str) -> int:
 
 
 def wick_filter(open_, high, low, close):
-    """Return True if the candle's body is large enough.
+    """Return ``True`` if the candle's body is large enough.
 
-    The body ratio is computed against the full candle range.  We take the
-    absolute difference between ``high`` and ``low`` to guard against any
-    malformed data where the values might be inverted.  This avoids negative
-    denominators that could lead to incorrect sign results.
+    This helper delegates the actual body ratio calculation to
+    :func:`calculate_body_ratio` to keep the logic centralised.  All values
+    are treated as :class:`float` so that the behaviour matches that of
+    :func:`calculate_body_ratio`.
     """
 
-    open_ = Decimal(str(open_))
-    high = Decimal(str(high))
-    low = Decimal(str(low))
-    close = Decimal(str(close))
-
-    rng = abs(high - low)
-    if rng > Decimal("0"):
-        body_ratio = abs(close - open_) / rng
-    else:
-        body_ratio = Decimal("0")
-    return body_ratio >= BODY_RATIO_MIN
+    body_ratio = calculate_body_ratio(open_, close, high, low)
+    return body_ratio >= float(BODY_RATIO_MIN)
 
 
 def calculate_body_ratio(open_price, close_price, high_price, low_price):
     """Return the body-to-range ratio for a candle.
 
-    The ratio is the absolute body size divided by the absolute range.  A
-    zero range yields ``0.0``.
+    All parameters are coerced to :class:`float` so that both this function
+    and :func:`wick_filter` operate with consistent types.  The ratio is the
+    absolute body size divided by the absolute range; a zero range yields
+    ``0.0``.
     """
 
-    rng = abs(high_price - low_price)
-    return abs(close_price - open_price) / rng if rng else 0.0
+    open_f = float(open_price)
+    close_f = float(close_price)
+    high_f = float(high_price)
+    low_f = float(low_price)
+    rng = abs(high_f - low_f)
+    return abs(close_f - open_f) / rng if rng else 0.0
 
 
 def _calc_percentile(values, p):
