@@ -380,6 +380,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_volume = bot.last_volume[sym]
         c = bot.contadores
         self.assertEqual(c['volume'], 1)
+        self.assertEqual(c['all_ok'], 1)
         self.assertFalse(bot._last_debug[sym]['volume_filter_applied'])
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
@@ -418,6 +419,7 @@ class GatedConditionTests(unittest.TestCase):
         expected_volume = bot.last_volume[sym]
         c = bot.contadores
         self.assertEqual(c['volume'], 0)
+        self.assertEqual(c['all_ok'], 0)
         self.assertTrue(bot._last_debug[sym]['volume_filter_applied'])
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
