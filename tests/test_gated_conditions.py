@@ -26,6 +26,7 @@ from imbalance import (
     INIT_CANDLES,
     ATR_PERIOD,
     EMA_TREND_COUNT_5M,
+    EMA_TREND_COUNT_1M,
     BODY_LIMIT_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR_MAX,
     BODY_RATIO_MIN,
@@ -71,6 +72,10 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema9_5m_hist[sym] = deque([1.0, 1.2], maxlen=2)
         bot.ema9_5m_d1_hist[sym] = deque(
             [0.2, 0.2], maxlen=EMA_TREND_COUNT_5M
+        )
+        bot.ema9_1m_hist[sym] = deque([1.0, 1.2], maxlen=2)
+        bot.ema9_1m_d1_hist[sym] = deque(
+            [0.2, 0.2], maxlen=EMA_TREND_COUNT_1M
         )
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
@@ -151,6 +156,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['diff'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
+        self.assertEqual(c['trend1'], 0)
         self.assertEqual(c['trend5'], 0)
         self.assertEqual(c['body5'], 0)
         self.assertEqual(c['close_ema'], 0)
@@ -180,6 +186,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['diff'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
+        self.assertEqual(c['trend1'], 1)
         self.assertEqual(c['trend5'], 1)
         self.assertEqual(c['body5'], 1)
         self.assertEqual(c['close_ema'], 1)
@@ -198,6 +205,10 @@ class GatedConditionTests(unittest.TestCase):
             expected_tp2 = None
         recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
         expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
+        recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
+        expected_pae_norm_1m = sum(recent_pae1) / len(recent_pae1) / bot.atr_values_1m[sym]
+        recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
+        expected_pae_norm_1m = sum(recent_pae1) / len(recent_pae1) / bot.atr_values_1m[sym]
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
@@ -256,6 +267,7 @@ class GatedConditionTests(unittest.TestCase):
                 'close_ema_limit': expected_close_ema_limit,
                 'close_ema_5m_ratio': expected_close_ema_5m_ratio,
                 'close_ema_5m_limit': expected_close_ema_5m_limit,
+                'pae_norm_1m': expected_pae_norm_1m,
                 'pae_norm_5m': expected_pae_norm_5m,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
@@ -502,6 +514,8 @@ class GatedConditionTests(unittest.TestCase):
             expected_tp2 = None
         recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
         expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
+        recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
+        expected_pae_norm_1m = sum(recent_pae1) / len(recent_pae1) / bot.atr_values_1m[sym]
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
@@ -560,6 +574,7 @@ class GatedConditionTests(unittest.TestCase):
                 'close_ema_limit': expected_close_ema_limit,
                 'close_ema_5m_ratio': expected_close_ema_5m_ratio,
                 'close_ema_5m_limit': expected_close_ema_5m_limit,
+                'pae_norm_1m': expected_pae_norm_1m,
                 'pae_norm_5m': expected_pae_norm_5m,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
@@ -704,6 +719,7 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_log_counters_includes_trend5_body5_and_close_ema(self):
         bot, sym = self._setup_bot()
+        bot.contadores['trend1'] = 8
         bot.contadores['trend5'] = 7
         bot.contadores['break'] = 2
         bot.contadores['body5'] = 9
@@ -716,6 +732,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['break'], 2)
         self.assertEqual(bot.contadores['timestamp'], 0)
         printed_line = mock_print.call_args_list[1][0][0]
+        self.assertIn('Trend1: 8', printed_line)
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('Body5: 9', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
