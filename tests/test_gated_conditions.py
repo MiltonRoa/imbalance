@@ -75,7 +75,7 @@ class GatedConditionTests(unittest.TestCase):
         )
         bot.ema9_1m_hist[sym] = deque([1.0, 1.2], maxlen=2)
         bot.ema9_1m_d1_hist[sym] = deque(
-            [0.2, 0.2], maxlen=EMA_TREND_COUNT_1M
+            [0.001, 0.002], maxlen=EMA_TREND_COUNT_1M
         )
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
@@ -206,9 +206,7 @@ class GatedConditionTests(unittest.TestCase):
         recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
         expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
         recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        expected_pae_norm_1m = sum(recent_pae1) / len(recent_pae1) / bot.atr_values_1m[sym]
-        recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        expected_pae_norm_1m = sum(recent_pae1) / len(recent_pae1) / bot.atr_values_1m[sym]
+        expected_pae_norm_1m = recent_pae1[-1]
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
@@ -602,7 +600,7 @@ class GatedConditionTests(unittest.TestCase):
         recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
         expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
         recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        expected_pae_norm_1m = sum(recent_pae1) / len(recent_pae1) / bot.atr_values_1m[sym]
+        expected_pae_norm_1m = recent_pae1[-1]
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
