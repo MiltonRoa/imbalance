@@ -261,10 +261,14 @@ async def place_futures_order_async(
             close_ema_5m_limit_str = (
                 f"{close_ema_5m_limit:.6f}" if close_ema_5m_limit is not None else "None"
             )
-            pae_seq_1m_str = (
-                "[" + ", ".join(f"{v:.6f}" for v in pae_seq_1m) + "]"
-                if pae_seq_1m
-                else "None"
+            pae_seq = list(pae_seq_1m)[-EMA_TREND_COUNT_1M:] if pae_seq_1m else []
+            pae_seq = [None] * (EMA_TREND_COUNT_1M - len(pae_seq)) + pae_seq
+            pae_seq_str = (
+                "["
+                + ", ".join(
+                    "None" if v is None else f"{v:.6f}" for v in pae_seq
+                )
+                + "]"
             )
             pae_norm_5m_str = (
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
@@ -296,7 +300,7 @@ async def place_futures_order_async(
                                     else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
-                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | PAE1: {pae_seq_1m_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
+                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | PAE1: {pae_seq_str} | N_PAE5: {pae_norm_5m_str}/{pae_limit_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
