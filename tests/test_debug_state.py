@@ -65,17 +65,14 @@ class DebugStateTests(unittest.TestCase):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
 
-        bot.ema9_1m_d1_hist[sym] = deque([0.1], maxlen=EMA_TREND_COUNT_1M)
+        bot.ema9_1m_d1_hist[sym] = deque(
+            [0.1, 0.2], maxlen=EMA_TREND_COUNT_1M
+        )
         bot.atr_values_1m[sym] = 1.0
 
         recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        recent_pae1 = [None] * (EMA_TREND_COUNT_1M - len(recent_pae1)) + recent_pae1
         expected_seq = (
-            '['
-            + ', '.join(
-                'None' if v is None else f"{v:.6f}" for v in recent_pae1
-            )
-            + ']'
+            '[' + ', '.join(f"{v:.6f}" for v in recent_pae1) + ']'
         )
 
         with patch('builtins.print') as mock_print:
@@ -246,7 +243,7 @@ class DebugStateTests(unittest.TestCase):
                             close_ema_limit=0.2,
                             close_ema_5m_ratio=1.5,
                             close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
-                            pae_seq_1m=[0.25],
+                            pae_seq_1m=[0.25, 0.5],
                             pae_norm_5m=0.5,
                             prev_high=1.1,
                             prev_low=0.9,
@@ -262,14 +259,9 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn(
             f"N_PAE5: {0.5:.6f}/{SLOPE_THRESHOLD:.6f}", sent_text
         )
-        original_seq = [0.25]
-        pae_seq = [None] * (EMA_TREND_COUNT_1M - len(original_seq)) + original_seq
+        pae_seq = [0.25, 0.5]
         expected_seq = (
-            "["
-            + ", ".join(
-                "None" if v is None else f"{v:.6f}" for v in pae_seq
-            )
-            + "]"
+            "[" + ", ".join(f"{v:.6f}" for v in pae_seq) + "]"
         )
         self.assertIn(
             f"PAE1: {expected_seq}",
