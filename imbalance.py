@@ -2123,9 +2123,6 @@ class ImbalanceBot:
                                 )
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
-
-                                self.limpiar_entradas_antiguas(close_time)
-
                                 if (
                                     passed_diff
                                     and passed_strong
