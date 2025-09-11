@@ -1552,22 +1552,27 @@ class ImbalanceBot:
                 ema9_tmp = None
                 ema26_tmp = None
                 ema50_tmp = None
+                ema9_seq = []
                 if len(closes) >= EMA_PERIOD:
                     ema9_tmp = sum(closes[:EMA_PERIOD]) / EMA_PERIOD
+                    ema9_seq.append(ema9_tmp)
                     start_idx = EMA_PERIOD
                     if len(closes) >= 26:
                         for price in closes[EMA_PERIOD:26]:
                             ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
+                            ema9_seq.append(ema9_tmp)
                         ema26_tmp = sum(closes[:26]) / 26
                         start_idx = 26
                         if len(closes) >= 50:
                             for price in closes[26:50]:
                                 ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
+                                ema9_seq.append(ema9_tmp)
                                 ema26_tmp = price * (2 / 27) + ema26_tmp * (1 - 2 / 27)
                             ema50_tmp = sum(closes[:50]) / 50
                             start_idx = 50
                     for price in closes[start_idx:]:
                         ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
+                        ema9_seq.append(ema9_tmp)
                         if ema26_tmp is not None:
                             ema26_tmp = price * (2 / 27) + ema26_tmp * (1 - 2 / 27)
                         if ema50_tmp is not None:
@@ -1576,6 +1581,31 @@ class ImbalanceBot:
                 self.ema9[s] = ema9_tmp
                 self.ema26[s] = ema26_tmp
                 self.ema50[s] = ema50_tmp
+                if ema9_seq:
+                    self.ema9_1m_hist[s] = deque(ema9_seq[-2:], maxlen=2)
+                    d1_seq = [
+                        ema9_seq[i] - ema9_seq[i - 1]
+                        for i in range(1, len(ema9_seq))
+                    ]
+                    if d1_seq:
+                        d1_hist = d1_seq[-EMA_TREND_COUNT_1M:]
+                        if len(d1_hist) < EMA_TREND_COUNT_1M:
+                            last_val = d1_hist[-1]
+                            d1_hist = [last_val] * (
+                                EMA_TREND_COUNT_1M - len(d1_hist)
+                            ) + d1_hist
+                        self.ema9_1m_d1_hist[s] = deque(
+                            d1_hist, maxlen=EMA_TREND_COUNT_1M
+                        )
+                    else:
+                        self.ema9_1m_d1_hist[s] = deque(
+                            maxlen=EMA_TREND_COUNT_1M
+                        )
+                else:
+                    self.ema9_1m_hist[s] = deque(maxlen=2)
+                    self.ema9_1m_d1_hist[s] = deque(
+                        maxlen=EMA_TREND_COUNT_1M
+                    )
                 volume_history_tmp[s] = deque(
                     vols_1m[-VOLUME_WINDOW:], maxlen=VOLUME_WINDOW
                 )
@@ -1641,6 +1671,13 @@ class ImbalanceBot:
             for s in self.symbols
         }
         self.last_volume = {s: last_volume_tmp.get(s) for s in self.symbols}
+        self.ema9_1m_hist = {
+            s: self.ema9_1m_hist.get(s, deque(maxlen=2)) for s in self.symbols
+        }
+        self.ema9_1m_d1_hist = {
+            s: self.ema9_1m_d1_hist.get(s, deque(maxlen=EMA_TREND_COUNT_1M))
+            for s in self.symbols
+        }
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
