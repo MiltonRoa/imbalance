@@ -2130,6 +2130,7 @@ class ImbalanceBot:
                                     passed_diff
                                     and passed_strong
                                     and (not volume_filter_applied or passed_volume)
+                                    and passed_trend1
                                     and passed_trend
                                     and passed_body5
                                     and passed_close_ema
