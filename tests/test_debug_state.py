@@ -61,7 +61,7 @@ class DebugStateTests(unittest.TestCase):
             printed,
         )
 
-    def test_pae_norm_1m_calculated_and_logged(self):
+    def test_pae_1m_sequence_logged(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
 
@@ -71,14 +71,14 @@ class DebugStateTests(unittest.TestCase):
         bot.atr_values_1m[sym] = 1.0
 
         recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        expected_pae_norm_1m = recent_pae1[-1]
+        expected_seq = '[' + ', '.join(f"{v:.6f}" for v in recent_pae1) + ']'
 
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)
 
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
         self.assertIn(
-            f"PAE1: {expected_pae_norm_1m:.6f}",
+            f"PAE1: {expected_seq}",
             printed,
         )
 
@@ -240,7 +240,7 @@ class DebugStateTests(unittest.TestCase):
                             close_ema_limit=0.2,
                             close_ema_5m_ratio=1.5,
                             close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
-                            pae_norm_1m=0.25,
+                            pae_seq_1m=[0.25],
                             pae_norm_5m=0.5,
                             prev_high=1.1,
                             prev_low=0.9,
@@ -257,7 +257,8 @@ class DebugStateTests(unittest.TestCase):
             f"N_PAE5: {0.5:.6f}/{SLOPE_THRESHOLD:.6f}", sent_text
         )
         self.assertIn(
-            f"PAE1: {0.25:.6f}", sent_text
+            "PAE1: [0.250000]",
+            sent_text,
         )
         self.assertIn(
             f"CloseEMA: {0.1:.6f}/{0.2:.6f}",

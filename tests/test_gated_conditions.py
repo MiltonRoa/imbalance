@@ -206,7 +206,7 @@ class GatedConditionTests(unittest.TestCase):
         recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
         expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
         recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        expected_pae_norm_1m = recent_pae1[-1]
+        expected_pae_seq_1m = recent_pae1
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
@@ -265,7 +265,7 @@ class GatedConditionTests(unittest.TestCase):
                 'close_ema_limit': expected_close_ema_limit,
                 'close_ema_5m_ratio': expected_close_ema_5m_ratio,
                 'close_ema_5m_limit': expected_close_ema_5m_limit,
-                'pae_norm_1m': expected_pae_norm_1m,
+                'pae_seq_1m': expected_pae_seq_1m,
                 'pae_norm_5m': expected_pae_norm_5m,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
@@ -600,7 +600,7 @@ class GatedConditionTests(unittest.TestCase):
         recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
         expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
         recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        expected_pae_norm_1m = recent_pae1[-1]
+        expected_pae_seq_1m = recent_pae1
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
@@ -659,7 +659,7 @@ class GatedConditionTests(unittest.TestCase):
                 'close_ema_limit': expected_close_ema_limit,
                 'close_ema_5m_ratio': expected_close_ema_5m_ratio,
                 'close_ema_5m_limit': expected_close_ema_5m_limit,
-                'pae_norm_1m': expected_pae_norm_1m,
+                'pae_seq_1m': expected_pae_seq_1m,
                 'pae_norm_5m': expected_pae_norm_5m,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
