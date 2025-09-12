@@ -1589,6 +1589,11 @@ class ImbalanceBot:
                             d1_hist = [last_val] * (
                                 EMA_TREND_COUNT_1M - len(d1_hist)
                             ) + d1_hist
+                        atr_val = atr_1m_tmp.get(s, 0.0)
+                        if atr_val:
+                            d1_hist = [val / atr_val for val in d1_hist]
+                        else:
+                            d1_hist = [0.0 for _ in d1_hist]
                         self.ema9_1m_d1_hist[s] = deque(
                             d1_hist, maxlen=EMA_TREND_COUNT_1M
                         )
@@ -1815,11 +1820,6 @@ class ImbalanceBot:
                         hist9_1m = self.ema9_1m_hist.setdefault(sym, deque(maxlen=2))
                         prev_ema9_1m = hist9_1m[-1] if hist9_1m else None
                         hist9_1m.append(ema9_tmp)
-                        fd_hist_1m = self.ema9_1m_d1_hist.setdefault(
-                            sym, deque(maxlen=EMA_TREND_COUNT_1M)
-                        )
-                        if prev_ema9_1m is not None:
-                            fd_hist_1m.append(ema9_tmp - prev_ema9_1m)
 
                         prev_close1m = self.prev_close_1m.get(sym)
                         if prev_close1m is not None:
@@ -1834,12 +1834,19 @@ class ImbalanceBot:
                             sym, deque(maxlen=ATR_PERIOD)
                         )
                         hist1m.append(tr)
-                        self.atr_values_1m[sym] = sum(hist1m) / len(hist1m)
+                        atr_1m = sum(hist1m) / len(hist1m) if hist1m else 0.0
+                        self.atr_values_1m[sym] = atr_1m
                         self.prev_close_1m[sym] = close_price
 
-                        atr = self.atr_values_1m.get(sym, 0)
+                        fd_hist_1m = self.ema9_1m_d1_hist.setdefault(
+                            sym, deque(maxlen=EMA_TREND_COUNT_1M)
+                        )
+                        if prev_ema9_1m is not None:
+                            diff = ema9_tmp - prev_ema9_1m
+                            fd_hist_1m.append(diff / atr_1m if atr_1m else 0.0)
+
                         close_ema_diff = abs(close_price - ema9_tmp)
-                        close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * atr
+                        close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * atr_1m
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                             f"[DEBUG_close_ema] {sym} Diff: {close_ema_diff:.6f} Lim: {close_ema_limit:.6f}",
@@ -1875,8 +1882,8 @@ class ImbalanceBot:
                         )
 
                         body = close_price - open_val
-                        body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
-                        body_limit_max = float(BODY_LIMIT_ATR_FACTOR_MAX) * atr
+                        body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr_1m
+                        body_limit_max = float(BODY_LIMIT_ATR_FACTOR_MAX) * atr_1m
                         # Store thresholds early so the bot has them
                         # available from the first candle.
                         self._last_debug.setdefault(sym, {}).update(
@@ -2181,7 +2188,7 @@ class ImbalanceBot:
                                             body_limit_max=body_limit_max,
                                             body_ratio=body_ratio,
                                             body_ratio_5m=body_ratio_5m,
-                                            atr1m=atr,
+                                            atr1m=atr_1m,
                                             close_ema_diff=close_ema_diff,
                                             close_ema_limit=close_ema_limit,
                                             close_ema_5m_ratio=ratio_5m,
