@@ -489,7 +489,7 @@ async def place_futures_order_async(
             qty_tp1_num = math.floor(quantity_num / step_size) * step_size
             qty_tp2_num = 0.0
         else:
-            qty_tp1_num = math.floor((quantity_num * 0.6) / step_size) * step_size
+            qty_tp1_num = math.floor((quantity_num * 0.4) / step_size) * step_size
             qty_tp2_num = quantity_num - qty_tp1_num
             qty_tp2_num = math.floor(qty_tp2_num / step_size) * step_size
             if qty_tp1_num < step_size or qty_tp2_num < step_size:
@@ -499,7 +499,7 @@ async def place_futures_order_async(
             else:
                 remainder = quantity_num - (qty_tp1_num + qty_tp2_num)
                 if remainder > 0:
-                    qty_tp1_num += remainder
+                    qty_tp2_num += remainder
     else:
         qty_tp1_num = math.floor(quantity_num / step_size) * step_size
         qty_tp2_num = 0.0
@@ -2153,10 +2153,10 @@ class ImbalanceBot:
                                     )
                                     if direction == "long":
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
-                                            # Mercado fuerte: SL=1.2×ATR, TP1=1.0×ATR, TP2=1.4×ATR
+                                            # Mercado fuerte: SL=1.2×ATR, TP1=1.0×ATR, TP2=1.6×ATR
                                             sl = close_price - atr_5m * 1.2
                                             tp1 = close_price + atr_5m * 1.0
-                                            tp2 = close_price + atr_5m * 1.4
+                                            tp2 = close_price + atr_5m * 1.6
                                         else:
                                             # Mercado débil/rango: SL=1.0×ATR, TP1=1.0×ATR, sin TP2
                                             sl = close_price - atr_5m * 1.0
@@ -2164,10 +2164,10 @@ class ImbalanceBot:
                                             tp2 = None
                                     else:
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
-                                            # Mercado fuerte: SL=1.2×ATR, TP1=1.0×ATR, TP2=1.4×ATR
+                                            # Mercado fuerte: SL=1.2×ATR, TP1=1.0×ATR, TP2=1.6×ATR
                                             sl = close_price + atr_5m * 1.2
                                             tp1 = close_price - atr_5m * 1.0
-                                            tp2 = close_price - atr_5m * 1.4
+                                            tp2 = close_price - atr_5m * 1.6
                                         else:
                                             # Mercado débil/rango: SL=1.0×ATR, TP1=1.0×ATR, sin TP2
                                             sl = close_price + atr_5m * 1.0
