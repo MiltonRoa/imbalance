@@ -63,6 +63,9 @@ EMA_TREND_COUNT_5M = 2
 
 # Cantidad de valores de la primera derivada de EMA9 (1m) para evaluar la tendencia
 EMA_TREND_COUNT_1M = 2
+# Número mínimo de valores adicionales con el mismo signo requerido
+# (además del más reciente) para validar la tendencia en 1m
+EMA_TREND_SIGN_REQ_1M = 1
 
 # Número de velas de 5 minutos a revisar para comprobar
 # patrones de máximos/mínimos crecientes o decrecientes
@@ -2023,21 +2026,16 @@ class ImbalanceBot:
                                 ):
                                     recent_pae1 = list(ema9_d1_hist_1m)[-EMA_TREND_COUNT_1M:]
                                     pae_seq_1m = recent_pae1
-                                    if break_long:
+                                    last = recent_pae1[-1]
+                                    if break_long and last > 0:
+                                        same_sign = sum(1 for v in recent_pae1 if v > 0)
                                         passed_trend1 = (
-                                            all(v > 0 for v in recent_pae1)
-                                            and all(
-                                                recent_pae1[i] > recent_pae1[i - 1]
-                                                for i in range(1, len(recent_pae1))
-                                            )
+                                            same_sign >= EMA_TREND_SIGN_REQ_1M + 1
                                         )
-                                    elif break_short:
+                                    elif break_short and last < 0:
+                                        same_sign = sum(1 for v in recent_pae1 if v < 0)
                                         passed_trend1 = (
-                                            all(v < 0 for v in recent_pae1)
-                                            and all(
-                                                recent_pae1[i] < recent_pae1[i - 1]
-                                                for i in range(1, len(recent_pae1))
-                                            )
+                                            same_sign >= EMA_TREND_SIGN_REQ_1M + 1
                                         )
 
                                 ema9_d1_hist = self.ema9_5m_d1_hist.get(sym)
