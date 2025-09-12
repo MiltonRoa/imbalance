@@ -164,6 +164,26 @@ def _calc_percentile(values, p):
     return sorted_vals[f] + (sorted_vals[c] - sorted_vals[f]) * (k - f)
 
 
+def _format_pae_seq(seq, atr=None):
+    """Return a formatted string of the last ``EMA_TREND_COUNT_1M`` PAE values.
+
+    ``seq`` may contain raw or already-normalised values. When ``atr`` is
+    provided and non-zero, each numerical element is divided by ``atr`` to
+    ensure normalisation. The result always contains exactly
+    ``EMA_TREND_COUNT_1M`` elements, padding with ``None`` where data is
+    missing.
+    """
+
+    values = list(seq) if seq else []
+    if atr not in (None, 0):
+        values = [v / atr if v is not None else None for v in values]
+    values = values[-EMA_TREND_COUNT_1M:]
+    values = [None] * (EMA_TREND_COUNT_1M - len(values)) + values
+    return "[" + ", ".join(
+        "None" if v is None else f"{v:.6f}" for v in values
+    ) + "]"
+
+
 async def place_futures_order_async(
     client,
     bot,
@@ -264,14 +284,8 @@ async def place_futures_order_async(
             close_ema_5m_limit_str = (
                 f"{close_ema_5m_limit:.6f}" if close_ema_5m_limit is not None else "None"
             )
-            pae_seq = list(pae_seq_1m)[-EMA_TREND_COUNT_1M:] if pae_seq_1m else []
-            pae_seq = [None] * (EMA_TREND_COUNT_1M - len(pae_seq)) + pae_seq
-            pae_seq_str = (
-                "["
-                + ", ".join(
-                    "None" if v is None else f"{v:.6f}" for v in pae_seq
-                )
-                + "]"
+            pae_seq_str = _format_pae_seq(
+                pae_seq_1m, atr1m or bot.atr_values_1m.get(sym)
             )
             pae_norm_5m_str = (
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
@@ -945,15 +959,7 @@ class ImbalanceBot:
         slope_avg = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         slope_avg_str = f"{slope_avg:.6f}" if slope_avg is not None else "None"
 
-        pae_seq = list(pae_hist_1m)[-EMA_TREND_COUNT_1M:] if pae_hist_1m else []
-        pae_seq = [None] * (EMA_TREND_COUNT_1M - len(pae_seq)) + pae_seq
-        pae_seq_str = (
-            "["
-            + ", ".join(
-                "None" if v is None else f"{v:.6f}" for v in pae_seq
-            )
-            + "]"
-        )
+        pae_seq_str = _format_pae_seq(pae_hist_1m)
 
         t_diff_str = f"{atr_factor:.6f}"
 

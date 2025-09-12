@@ -224,6 +224,8 @@ class DebugStateTests(unittest.TestCase):
             coro.close()
             return None
 
+        pae_seq_raw = [0.5, 1.0]
+        atr1m = 2.0
         with patch('imbalance.aiohttp.ClientSession', return_value=mock_session, create=True):
             with patch('asyncio.create_task', side_effect=dummy_create_task):
                 with patch('imbalance.Client', SimpleNamespace(SIDE_BUY='BUY', SIDE_SELL='SELL')):
@@ -243,7 +245,8 @@ class DebugStateTests(unittest.TestCase):
                             close_ema_limit=0.2,
                             close_ema_5m_ratio=1.5,
                             close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
-                            pae_seq_1m=[0.25, 0.5],
+                            pae_seq_1m=pae_seq_raw,
+                            atr1m=atr1m,
                             pae_norm_5m=0.5,
                             prev_high=1.1,
                             prev_low=0.9,
@@ -259,9 +262,9 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn(
             f"N_PAE5: {0.5:.6f}/{SLOPE_THRESHOLD:.6f}", sent_text
         )
-        pae_seq = [0.25, 0.5]
+        normalized_pae = [v / atr1m for v in pae_seq_raw]
         expected_seq = (
-            "[" + ", ".join(f"{v:.6f}" for v in pae_seq) + "]"
+            "[" + ", ".join(f"{v:.6f}" for v in normalized_pae) + "]"
         )
         self.assertIn(
             f"PAE1: {expected_seq}",
