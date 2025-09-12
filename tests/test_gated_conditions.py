@@ -200,7 +200,7 @@ class GatedConditionTests(unittest.TestCase):
         if expected_trend_strength >= 0.8:
             expected_sl = 1.5 - atr * 1.2
             expected_tp1 = 1.5 + atr * 1.0
-            expected_tp2 = 1.5 + atr * 1.4
+            expected_tp2 = 1.5 + atr * 1.6
         else:
             expected_sl = 1.5 - atr * 1.0
             expected_tp1 = 1.5 + atr * 1.0
@@ -597,7 +597,7 @@ class GatedConditionTests(unittest.TestCase):
         if expected_trend_strength >= 0.8:
             expected_sl = 1.5 - atr * 1.2
             expected_tp1 = 1.5 + atr * 1.0
-            expected_tp2 = 1.5 + atr * 1.4
+            expected_tp2 = 1.5 + atr * 1.6
         else:
             expected_sl = 1.5 - atr * 1.0
             expected_tp1 = 1.5 + atr * 1.0

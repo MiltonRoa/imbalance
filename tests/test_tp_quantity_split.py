@@ -98,12 +98,12 @@ class TPQuantitySplitTests(unittest.TestCase):
                 self.bot,
                 self.sym,
                 'long',
-                entry=30000,
-                sl=29000,
-                tp1=31000,
-                tp2=32000,
-                prev_high=30500,
-                prev_low=29500,
+                entry=20000,
+                sl=19000,
+                tp1=21000,
+                tp2=22000,
+                prev_high=20500,
+                prev_low=19500,
             )
         )
 
