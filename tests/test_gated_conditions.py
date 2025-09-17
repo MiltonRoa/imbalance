@@ -158,7 +158,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['diff'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
-        self.assertEqual(c['trend1'], 0)
         self.assertEqual(c['trend5'], 0)
         self.assertEqual(c['body5'], 0)
         self.assertEqual(c['close_ema'], 0)
@@ -188,7 +187,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['diff'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
-        self.assertEqual(c['trend1'], 1)
         self.assertEqual(c['trend5'], 1)
         self.assertEqual(c['body5'], 1)
         self.assertEqual(c['close_ema'], 1)
@@ -207,8 +205,6 @@ class GatedConditionTests(unittest.TestCase):
             expected_tp2 = None
         recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
         expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
-        recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        expected_pae_seq_1m = recent_pae1
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
@@ -267,7 +263,6 @@ class GatedConditionTests(unittest.TestCase):
                 'close_ema_limit': expected_close_ema_limit,
                 'close_ema_5m_ratio': expected_close_ema_5m_ratio,
                 'close_ema_5m_limit': expected_close_ema_5m_limit,
-                'pae_seq_1m': expected_pae_seq_1m,
                 'pae_norm_5m': expected_pae_norm_5m,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
@@ -275,7 +270,7 @@ class GatedConditionTests(unittest.TestCase):
         )
         self.assertNotIn('pae_norm_1m', kwargs)
 
-    def test_long_rejected_when_1m_trend_negative(self):
+    def test_long_not_blocked_by_1m_trend(self):
         bot, sym = self._setup_bot()
         bot.ema9_1m_d1_hist[sym] = deque(
             [-0.2] * (EMA_TREND_SIGN_REQ_1M + 1),
@@ -311,11 +306,10 @@ class GatedConditionTests(unittest.TestCase):
             unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place)
         )
         self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['trend1'], 0)
         self.assertEqual(bot.contadores['trend5'], 1)
-        mock_place.assert_not_called()
+        mock_place.assert_called_once()
 
-    def test_short_rejected_when_1m_trend_positive(self):
+    def test_short_not_blocked_by_1m_trend(self):
         bot, sym = self._setup_bot()
         bot.ema9_1m_d1_hist[sym] = deque(
             [0.2] * (EMA_TREND_SIGN_REQ_1M + 1),
@@ -328,6 +322,7 @@ class GatedConditionTests(unittest.TestCase):
             [-0.5, -0.5], maxlen=EMA_TREND_COUNT_5M
         )
         bot.ema9[sym] = 0.6
+        bot.last_oc_5m[sym] = {"open": 1.0, "close": 0.6, "high": 1.1, "low": 0.5}
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
@@ -358,9 +353,8 @@ class GatedConditionTests(unittest.TestCase):
             unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place)
         )
         self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['trend1'], 0)
         self.assertEqual(bot.contadores['trend5'], 1)
-        mock_place.assert_not_called()
+        mock_place.assert_called_once()
 
     def test_long_blocked_when_ema_decreases(self):
         bot, sym = self._setup_bot()
@@ -604,8 +598,6 @@ class GatedConditionTests(unittest.TestCase):
             expected_tp2 = None
         recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
         expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
-        recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        expected_pae_seq_1m = recent_pae1
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
         )
@@ -664,7 +656,6 @@ class GatedConditionTests(unittest.TestCase):
                 'close_ema_limit': expected_close_ema_limit,
                 'close_ema_5m_ratio': expected_close_ema_5m_ratio,
                 'close_ema_5m_limit': expected_close_ema_5m_limit,
-                'pae_seq_1m': expected_pae_seq_1m,
                 'pae_norm_5m': expected_pae_norm_5m,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
@@ -810,7 +801,6 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_log_counters_includes_trend5_body5_and_close_ema(self):
         bot, sym = self._setup_bot()
-        bot.contadores['trend1'] = 8
         bot.contadores['trend5'] = 7
         bot.contadores['break'] = 2
         bot.contadores['body5'] = 9
@@ -823,13 +813,13 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['break'], 2)
         self.assertEqual(bot.contadores['timestamp'], 0)
         printed_line = mock_print.call_args_list[1][0][0]
-        self.assertIn('Trend1: 8', printed_line)
         self.assertIn('Trend5: 7', printed_line)
         self.assertIn('Body5: 9', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
         self.assertIn('CloseEMA5m: 5', printed_line)
         self.assertIn('AllOk: 4', printed_line)
         self.assertIn('Break: 2', printed_line)
+        self.assertNotIn('Trend1', printed_line)
 
     def test_reader_body_ratio_positive_with_inverted_high_low(self):
         bot, sym = self._setup_bot()
