@@ -61,12 +61,6 @@ ATR_PERIOD = 14
 # Cantidad de valores de la primera derivada de EMA9 (5m) para evaluar la tendencia
 EMA_TREND_COUNT_5M = 2
 
-# Cantidad de valores de la primera derivada de EMA9 (1m) para evaluar la tendencia
-EMA_TREND_COUNT_1M = 2
-# Número mínimo de valores adicionales con el mismo signo requerido
-# (además del más reciente) para validar la tendencia en 1m
-EMA_TREND_SIGN_REQ_1M = 1
-
 # Número de velas de 5 minutos a revisar para comprobar
 # patrones de máximos/mínimos crecientes o decrecientes
 # Umbral para considerar pendiente significativa en la EMA9 (5m)
@@ -685,9 +679,8 @@ class ImbalanceBot:
         # Historial de primera derivada de EMA9 en 5m
         self.ema9_5m_d1_hist = {}
 
-        # Historial de EMA9 (1m) y su primera derivada
+        # Historial de EMA9 (1m)
         self.ema9_1m_hist = {}
-        self.ema9_1m_d1_hist = {}
 
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m = {}
@@ -1410,10 +1403,6 @@ class ImbalanceBot:
         self.ema9_1m_hist = {
             s: self.ema9_1m_hist.get(s, deque(maxlen=2)) for s in self.symbols
         }
-        self.ema9_1m_d1_hist = {
-            s: self.ema9_1m_d1_hist.get(s, deque(maxlen=EMA_TREND_COUNT_1M))
-            for s in self.symbols
-        }
         self.ema50 = {s: self.ema50.get(s) for s in self.symbols}
 
         # 4) Inicializar estructuras por símbolo
@@ -1557,34 +1546,8 @@ class ImbalanceBot:
                 self.ema50[s] = ema50_tmp
                 if ema9_seq:
                     self.ema9_1m_hist[s] = deque(ema9_seq[-2:], maxlen=2)
-                    d1_seq = [
-                        ema9_seq[i] - ema9_seq[i - 1]
-                        for i in range(1, len(ema9_seq))
-                    ]
-                    if d1_seq:
-                        d1_hist = d1_seq[-EMA_TREND_COUNT_1M:]
-                        if len(d1_hist) < EMA_TREND_COUNT_1M:
-                            last_val = d1_hist[-1]
-                            d1_hist = [last_val] * (
-                                EMA_TREND_COUNT_1M - len(d1_hist)
-                            ) + d1_hist
-                        atr_val = atr_1m_tmp.get(s, 0.0)
-                        if atr_val:
-                            d1_hist = [val / atr_val for val in d1_hist]
-                        else:
-                            d1_hist = [0.0 for _ in d1_hist]
-                        self.ema9_1m_d1_hist[s] = deque(
-                            d1_hist, maxlen=EMA_TREND_COUNT_1M
-                        )
-                    else:
-                        self.ema9_1m_d1_hist[s] = deque(
-                            maxlen=EMA_TREND_COUNT_1M
-                        )
                 else:
                     self.ema9_1m_hist[s] = deque(maxlen=2)
-                    self.ema9_1m_d1_hist[s] = deque(
-                        maxlen=EMA_TREND_COUNT_1M
-                    )
                 volume_history_tmp[s] = deque(
                     vols_1m[-VOLUME_WINDOW:], maxlen=VOLUME_WINDOW
                 )
@@ -1652,10 +1615,6 @@ class ImbalanceBot:
         self.last_volume = {s: last_volume_tmp.get(s) for s in self.symbols}
         self.ema9_1m_hist = {
             s: self.ema9_1m_hist.get(s, deque(maxlen=2)) for s in self.symbols
-        }
-        self.ema9_1m_d1_hist = {
-            s: self.ema9_1m_d1_hist.get(s, deque(maxlen=EMA_TREND_COUNT_1M))
-            for s in self.symbols
         }
 
         print(
@@ -1797,7 +1756,6 @@ class ImbalanceBot:
                         self.ema50[sym] = ema50_tmp
 
                         hist9_1m = self.ema9_1m_hist.setdefault(sym, deque(maxlen=2))
-                        prev_ema9_1m = hist9_1m[-1] if hist9_1m else None
                         hist9_1m.append(ema9_tmp)
 
                         prev_close1m = self.prev_close_1m.get(sym)
@@ -1816,13 +1774,6 @@ class ImbalanceBot:
                         atr_1m = sum(hist1m) / len(hist1m) if hist1m else 0.0
                         self.atr_values_1m[sym] = atr_1m
                         self.prev_close_1m[sym] = close_price
-
-                        fd_hist_1m = self.ema9_1m_d1_hist.setdefault(
-                            sym, deque(maxlen=EMA_TREND_COUNT_1M)
-                        )
-                        if prev_ema9_1m is not None:
-                            diff = ema9_tmp - prev_ema9_1m
-                            fd_hist_1m.append(diff / atr_1m if atr_1m else 0.0)
 
                         close_ema_diff = abs(close_price - ema9_tmp)
                         close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * atr_1m
