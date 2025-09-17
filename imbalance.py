@@ -1544,6 +1544,29 @@ class ImbalanceBot:
                 prev_close_1m_tmp[s] = prev_close1m
                 atr_1m_tmp[s] = sum(hist1m) / len(hist1m) if hist1m else 0.0
 
+                closes_seq = list(self.closes_history[s])
+                progress_ratio = None
+                if (
+                    len(closes_seq) > PROGRESS_RATIO_LOOKBACK
+                    and len(hist1m) >= PROGRESS_RATIO_LOOKBACK
+                ):
+                    close_back = closes_seq[-(PROGRESS_RATIO_LOOKBACK + 1)]
+                    atr_window_vals = list(hist1m)[-PROGRESS_RATIO_LOOKBACK:]
+                    atr_window = (
+                        sum(atr_window_vals) / len(atr_window_vals)
+                        if atr_window_vals
+                        else 0.0
+                    )
+                    if atr_window:
+                        progress_ratio = (closes_seq[-1] - close_back) / atr_window
+
+                self._last_debug.setdefault(s, {}).update(
+                    {
+                        "progress_ratio": progress_ratio,
+                        "progress_ratio_threshold": PROGRESS_RATIO_THRESHOLD,
+                    }
+                )
+
                 closes = list(self.closes_history[s])
 
                 ema9_tmp = None
@@ -1765,6 +1788,50 @@ class ImbalanceBot:
                         self.high_history[sym].append(high_val)
                         self.low_history[sym].append(low_val)
 
+                        prev_close1m = self.prev_close_1m.get(sym)
+                        if prev_close1m is not None:
+                            tr = max(
+                                high_val - low_val,
+                                abs(high_val - prev_close1m),
+                                abs(low_val - prev_close1m),
+                            )
+                        else:
+                            tr = high_val - low_val
+                        hist1m = self.tr_history_1m.setdefault(
+                            sym, deque(maxlen=TR_HISTORY_1M_MAXLEN)
+                        )
+                        hist1m.append(tr)
+                        atr_1m = sum(hist1m) / len(hist1m) if hist1m else 0.0
+                        self.atr_values_1m[sym] = atr_1m
+                        self.prev_close_1m[sym] = close_price
+
+                        closes_seq = list(self.closes_history[sym])
+                        progress_ratio = None
+                        if (
+                            len(closes_seq) > PROGRESS_RATIO_LOOKBACK
+                            and len(hist1m) >= PROGRESS_RATIO_LOOKBACK
+                        ):
+                            close_back = closes_seq[-(PROGRESS_RATIO_LOOKBACK + 1)]
+                            atr_window_vals = list(hist1m)[-PROGRESS_RATIO_LOOKBACK:]
+                            atr_window = (
+                                sum(atr_window_vals) / len(atr_window_vals)
+                                if atr_window_vals
+                                else 0.0
+                            )
+                            if atr_window:
+                                progress_ratio = (
+                                    closes_seq[-1] - close_back
+                                ) / atr_window
+
+                        base_progress_ratio_threshold = PROGRESS_RATIO_THRESHOLD
+                        progress_ratio_threshold = base_progress_ratio_threshold
+                        self._last_debug.setdefault(sym, {}).update(
+                            {
+                                "progress_ratio": progress_ratio,
+                                "progress_ratio_threshold": base_progress_ratio_threshold,
+                            }
+                        )
+
                         break_long = break_short = False
                         direction = None
                         if prev_high is not None and prev_low is not None:
@@ -1794,23 +1861,6 @@ class ImbalanceBot:
 
                         hist9_1m = self.ema9_1m_hist.setdefault(sym, deque(maxlen=2))
                         hist9_1m.append(ema9_tmp)
-
-                        prev_close1m = self.prev_close_1m.get(sym)
-                        if prev_close1m is not None:
-                            tr = max(
-                                high_val - low_val,
-                                abs(high_val - prev_close1m),
-                                abs(low_val - prev_close1m),
-                            )
-                        else:
-                            tr = high_val - low_val
-                        hist1m = self.tr_history_1m.setdefault(
-                            sym, deque(maxlen=TR_HISTORY_1M_MAXLEN)
-                        )
-                        hist1m.append(tr)
-                        atr_1m = sum(hist1m) / len(hist1m) if hist1m else 0.0
-                        self.atr_values_1m[sym] = atr_1m
-                        self.prev_close_1m[sym] = close_price
 
                         close_ema_diff = abs(close_price - ema9_tmp)
                         close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * atr_1m
@@ -1869,56 +1919,33 @@ class ImbalanceBot:
                             f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f}",
                         )
 
-                        progress_ratio = None
-                        progress_ratio_threshold = None
                         passed_progress_ratio = False
 
                         if direction:
-                            progress_ratio_threshold = (
-                                PROGRESS_RATIO_THRESHOLD
+                            progress_ratio_threshold_signed = (
+                                base_progress_ratio_threshold
                                 if direction == "long"
-                                else -PROGRESS_RATIO_THRESHOLD
+                                else -base_progress_ratio_threshold
                             )
-                            closes_seq = list(self.closes_history[sym])
-                            tr_window = list(hist1m)
-                            if (
-                                len(closes_seq) > PROGRESS_RATIO_LOOKBACK
-                                and len(tr_window) >= PROGRESS_RATIO_LOOKBACK
-                            ):
-                                close_back = closes_seq[
-                                    -(PROGRESS_RATIO_LOOKBACK + 1)
-                                ]
-                                atr_window_vals = tr_window[-PROGRESS_RATIO_LOOKBACK:]
-                                atr_window = (
-                                    sum(atr_window_vals) / len(atr_window_vals)
-                                    if atr_window_vals
-                                    else 0.0
-                                )
-                                if atr_window:
-                                    progress_ratio = (
-                                        close_price - close_back
-                                    ) / atr_window
-                                    if direction == "long":
-                                        passed_progress_ratio = (
-                                            progress_ratio
-                                            >= PROGRESS_RATIO_THRESHOLD
-                                        )
-                                    else:
-                                        passed_progress_ratio = (
-                                            progress_ratio
-                                            <= -PROGRESS_RATIO_THRESHOLD
-                                        )
-                                    print(
-                                        datetime.now(LOCAL_TZ).strftime(
-                                            "%H:%M:%S"
-                                        ),
-                                        f"[DEBUG_progress_ratio] {sym} PR: {progress_ratio:.6f}/{progress_ratio_threshold:.6f} dir: {direction}",
+                            if progress_ratio is not None:
+                                if direction == "long":
+                                    passed_progress_ratio = (
+                                        progress_ratio >= base_progress_ratio_threshold
                                     )
+                                else:
+                                    passed_progress_ratio = (
+                                        progress_ratio <= -base_progress_ratio_threshold
+                                    )
+                                print(
+                                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                                    f"[DEBUG_progress_ratio] {sym} PR: {progress_ratio:.6f}/{progress_ratio_threshold_signed:.6f} dir: {direction}",
+                                )
 
+                            progress_ratio_threshold = progress_ratio_threshold_signed
                             self._last_debug.setdefault(sym, {}).update(
                                 {
                                     "progress_ratio": progress_ratio,
-                                    "progress_ratio_threshold": progress_ratio_threshold,
+                                    "progress_ratio_threshold": progress_ratio_threshold_signed,
                                 }
                             )
 
