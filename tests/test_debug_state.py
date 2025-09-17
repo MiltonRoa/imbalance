@@ -19,6 +19,7 @@ from imbalance import (
     INIT_CANDLES,
     BODY_RATIO_5M_MIN,
     CLOSE_EMA_5M_FACTOR,
+    PROGRESS_RATIO_THRESHOLD,
 )
 
 
@@ -130,6 +131,22 @@ class DebugStateTests(unittest.TestCase):
         )
         self.assertEqual(bot._last_debug[sym]['close_ema_5m_ratio'], 1.23)
 
+    def test_debug_state_logs_progress_ratio(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+        bot._last_debug[sym] = {
+            'progress_ratio': 0.6,
+            'progress_ratio_threshold': PROGRESS_RATIO_THRESHOLD,
+        }
+        with patch('builtins.print') as mock_print:
+            bot._debug_state(sym)
+        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
+        self.assertIn(
+            f"PR: {0.6:.6f}/{PROGRESS_RATIO_THRESHOLD:.6f}",
+            printed,
+        )
+        self.assertEqual(bot._last_debug[sym]['progress_ratio'], 0.6)
+
     def test_body_ratio_positive_with_reversed_high_low(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -221,6 +238,8 @@ class DebugStateTests(unittest.TestCase):
                             close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
                             atr1m=atr1m,
                             pae_norm_5m=0.5,
+                            progress_ratio=0.75,
+                            progress_ratio_threshold=PROGRESS_RATIO_THRESHOLD,
                             prev_high=1.1,
                             prev_low=0.9,
                         )
@@ -243,6 +262,10 @@ class DebugStateTests(unittest.TestCase):
         )
         self.assertIn(
             f"CloseEMA5m: {1.5:.6f}/{float(CLOSE_EMA_5M_FACTOR):.6f}",
+            sent_text,
+        )
+        self.assertIn(
+            f"PR: {0.75:.6f}/{PROGRESS_RATIO_THRESHOLD:.6f}",
             sent_text,
         )
         self.assertNotIn("CloseEMA: None/None", sent_text)
@@ -326,6 +349,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("Close1m: 1.000000", sent_text)
         self.assertIn("PrevHigh1m: 1.200000", sent_text)
         self.assertIn("PrevLow1m: 0.800000", sent_text)
+        self.assertIn("PR: None/None", sent_text)
 
 
 if __name__ == '__main__':
