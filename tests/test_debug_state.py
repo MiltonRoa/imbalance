@@ -13,7 +13,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from imbalance import (
     ImbalanceBot,
     EMA_TREND_COUNT_5M,
-    EMA_TREND_COUNT_1M,
     place_futures_order_async,
     DIFF_FACTOR,
     SLOPE_THRESHOLD,
@@ -60,22 +59,6 @@ class DebugStateTests(unittest.TestCase):
             f"PAE_N5: {expected_pae_norm_5m:.6f}",
             printed,
         )
-
-    def test_pae_norm_1m_not_logged(self):
-        bot = ImbalanceBot('k', 's')
-        sym = 'TESTUSDT'
-
-        bot.ema9_1m_d1_hist[sym] = deque(
-            [0.1, 0.2], maxlen=EMA_TREND_COUNT_1M
-        )
-        bot.atr_values_1m[sym] = 1.0
-
-        with patch('builtins.print') as mock_print:
-            bot._debug_state(sym)
-
-        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertNotIn("PAE1:", printed)
-        self.assertNotIn("PAE_N1", printed)
 
     def test_trend_strength_calculated_and_logged(self):
         bot = ImbalanceBot('k', 's')

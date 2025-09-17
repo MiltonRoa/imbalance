@@ -26,8 +26,6 @@ from imbalance import (
     INIT_CANDLES,
     ATR_PERIOD,
     EMA_TREND_COUNT_5M,
-    EMA_TREND_COUNT_1M,
-    EMA_TREND_SIGN_REQ_1M,
     BODY_LIMIT_ATR_FACTOR,
     BODY_LIMIT_ATR_FACTOR_MAX,
     BODY_RATIO_MIN,
@@ -75,10 +73,6 @@ class GatedConditionTests(unittest.TestCase):
             [0.2, 0.2], maxlen=EMA_TREND_COUNT_5M
         )
         bot.ema9_1m_hist[sym] = deque([1.0, 1.2], maxlen=2)
-        bot.ema9_1m_d1_hist[sym] = deque(
-            [0.001] * (EMA_TREND_SIGN_REQ_1M + 1),
-            maxlen=EMA_TREND_COUNT_1M,
-        )
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
         bot.tr_history_1m[sym] = deque([1.0]*ATR_PERIOD, maxlen=ATR_PERIOD)
@@ -272,10 +266,6 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_long_not_blocked_by_1m_trend(self):
         bot, sym = self._setup_bot()
-        bot.ema9_1m_d1_hist[sym] = deque(
-            [-0.2] * (EMA_TREND_SIGN_REQ_1M + 1),
-            maxlen=EMA_TREND_COUNT_1M,
-        )
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
@@ -311,10 +301,6 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_short_not_blocked_by_1m_trend(self):
         bot, sym = self._setup_bot()
-        bot.ema9_1m_d1_hist[sym] = deque(
-            [0.2] * (EMA_TREND_SIGN_REQ_1M + 1),
-            maxlen=EMA_TREND_COUNT_1M,
-        )
         bot.ema9_5m[sym] = 0.8
         bot.ema26_5m[sym] = 1.2
         bot.ema9_5m_hist[sym] = deque([1.5, 1.0], maxlen=2)
