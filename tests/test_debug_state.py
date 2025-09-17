@@ -70,19 +70,11 @@ class DebugStateTests(unittest.TestCase):
         )
         bot.atr_values_1m[sym] = 1.0
 
-        recent_pae1 = list(bot.ema9_1m_d1_hist[sym])[-EMA_TREND_COUNT_1M:]
-        expected_seq = (
-            '[' + ', '.join(f"{v:.6f}" for v in recent_pae1) + ']'
-        )
-
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)
 
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn(
-            f"PAE1: {expected_seq}",
-            printed,
-        )
+        self.assertNotIn("PAE1:", printed)
         self.assertNotIn("PAE_N1", printed)
 
     def test_trend_strength_calculated_and_logged(self):
@@ -224,7 +216,6 @@ class DebugStateTests(unittest.TestCase):
             coro.close()
             return None
 
-        pae_seq_raw = [0.5, 1.0]
         atr1m = 2.0
         with patch('imbalance.aiohttp.ClientSession', return_value=mock_session, create=True):
             with patch('asyncio.create_task', side_effect=dummy_create_task):
@@ -245,7 +236,6 @@ class DebugStateTests(unittest.TestCase):
                             close_ema_limit=0.2,
                             close_ema_5m_ratio=1.5,
                             close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
-                            pae_seq_1m=pae_seq_raw,
                             atr1m=atr1m,
                             pae_norm_5m=0.5,
                             prev_high=1.1,
@@ -262,14 +252,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn(
             f"N_PAE5: {0.5:.6f}/{SLOPE_THRESHOLD:.6f}", sent_text
         )
-        normalized_pae = [v / atr1m for v in pae_seq_raw]
-        expected_seq = (
-            "[" + ", ".join(f"{v:.6f}" for v in normalized_pae) + "]"
-        )
-        self.assertIn(
-            f"PAE1: {expected_seq}",
-            sent_text,
-        )
+        self.assertNotIn("PAE1:", sent_text)
         self.assertNotIn("N_PAE1", sent_text)
         self.assertIn(
             f"CloseEMA: {0.1:.6f}/{0.2:.6f}",
