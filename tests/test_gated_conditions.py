@@ -36,6 +36,8 @@ from imbalance import (
     CLOSE_EMA_5M_FACTOR,
     VOLUME_WINDOW,
     VOLUME_PERCENTILE,
+    PROGRESS_RATIO_LOOKBACK,
+    PROGRESS_RATIO_THRESHOLD,
     _calc_percentile,
 )
 
@@ -75,7 +77,8 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema9_1m_hist[sym] = deque([1.0, 1.2], maxlen=2)
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
-        bot.tr_history_1m[sym] = deque([1.0]*ATR_PERIOD, maxlen=ATR_PERIOD)
+        tr_window = max(ATR_PERIOD, PROGRESS_RATIO_LOOKBACK)
+        bot.tr_history_1m[sym] = deque([1.0]*tr_window, maxlen=tr_window)
         bot.tr_history_5m[sym] = deque([0.5]*ATR_PERIOD, maxlen=ATR_PERIOD)
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
@@ -156,6 +159,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['body5'], 0)
         self.assertEqual(c['close_ema'], 0)
         self.assertEqual(c['close_ema_5m'], 0)
+        self.assertEqual(c['progress_ratio'], 0)
         self.assertEqual(c['all_ok'], 0)
 
     def test_counters_increment_with_break(self):
@@ -185,6 +189,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['body5'], 1)
         self.assertEqual(c['close_ema'], 1)
         self.assertEqual(c['close_ema_5m'], 1)
+        self.assertEqual(c['progress_ratio'], 1)
         self.assertEqual(c['all_ok'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
@@ -221,6 +226,11 @@ class GatedConditionTests(unittest.TestCase):
         ) / abs(
             bot.last_oc_5m[sym]['high'] - bot.last_oc_5m[sym]['low']
         )
+        closes_list = list(bot.closes_history[sym])
+        atr_window_vals = list(bot.tr_history_1m[sym])[-PROGRESS_RATIO_LOOKBACK:]
+        expected_progress_ratio = (
+            closes_list[-1] - closes_list[-(PROGRESS_RATIO_LOOKBACK + 1)]
+        ) / (sum(atr_window_vals) / len(atr_window_vals))
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
@@ -258,11 +268,54 @@ class GatedConditionTests(unittest.TestCase):
                 'close_ema_5m_ratio': expected_close_ema_5m_ratio,
                 'close_ema_5m_limit': expected_close_ema_5m_limit,
                 'pae_norm_5m': expected_pae_norm_5m,
+                'progress_ratio': expected_progress_ratio,
+                'progress_ratio_threshold': PROGRESS_RATIO_THRESHOLD,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
             },
         )
         self.assertNotIn('pae_norm_1m', kwargs)
+
+    def test_signal_blocked_when_progress_ratio_below_threshold(self):
+        bot, sym = self._setup_bot()
+        tr_window = max(ATR_PERIOD, PROGRESS_RATIO_LOOKBACK)
+        bot.tr_history_1m[sym] = deque([2.0] * tr_window, maxlen=tr_window)
+        bot.atr_values_1m[sym] = 2.0
+        bot.last_candle_high[sym] = 1.2
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {
+                    'k': {
+                        'o': '1.0',
+                        'c': '1.9',
+                        'h': '3.0',
+                        'l': '1.0',
+                        'v': '1.2',
+                        'x': True,
+                    }
+                },
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        mock_place.assert_not_called()
+        progress_ratio = bot._last_debug[sym]['progress_ratio']
+        self.assertLess(progress_ratio, PROGRESS_RATIO_THRESHOLD)
+        c = bot.contadores
+        self.assertEqual(c['progress_ratio'], 0)
+        self.assertEqual(c['all_ok'], 0)
 
     def test_long_not_blocked_by_1m_trend(self):
         bot, sym = self._setup_bot()
@@ -606,6 +659,11 @@ class GatedConditionTests(unittest.TestCase):
         ) / abs(
             bot.last_oc_5m[sym]['high'] - bot.last_oc_5m[sym]['low']
         )
+        closes_list = list(bot.closes_history[sym])
+        atr_window_vals = list(bot.tr_history_1m[sym])[-PROGRESS_RATIO_LOOKBACK:]
+        expected_progress_ratio = (
+            closes_list[-1] - closes_list[-(PROGRESS_RATIO_LOOKBACK + 1)]
+        ) / (sum(atr_window_vals) / len(atr_window_vals))
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
@@ -643,6 +701,8 @@ class GatedConditionTests(unittest.TestCase):
                 'close_ema_5m_ratio': expected_close_ema_5m_ratio,
                 'close_ema_5m_limit': expected_close_ema_5m_limit,
                 'pae_norm_5m': expected_pae_norm_5m,
+                'progress_ratio': expected_progress_ratio,
+                'progress_ratio_threshold': PROGRESS_RATIO_THRESHOLD,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
             },
@@ -792,6 +852,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.contadores['body5'] = 9
         bot.contadores['close_ema'] = 3
         bot.contadores['close_ema_5m'] = 5
+        bot.contadores['progress_ratio'] = 6
         bot.contadores['all_ok'] = 4
         bot.contadores['timestamp'] = 123
         with unittest.mock.patch('builtins.print') as mock_print:
@@ -803,6 +864,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertIn('Body5: 9', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
         self.assertIn('CloseEMA5m: 5', printed_line)
+        self.assertIn('PR: 6', printed_line)
         self.assertIn('AllOk: 4', printed_line)
         self.assertIn('Break: 2', printed_line)
         self.assertNotIn('Trend1', printed_line)

@@ -57,6 +57,13 @@ EMA_PERIOD = 9
 # Número de períodos para el cálculo del ATR en 5 minutos
 ATR_PERIOD = 14
 
+# Ventana y umbral para el filtro de progress ratio
+PROGRESS_RATIO_LOOKBACK = 5
+PROGRESS_RATIO_THRESHOLD = 0.5
+
+# Tamaño máximo del historial de TR en 1m
+TR_HISTORY_1M_MAXLEN = max(ATR_PERIOD, PROGRESS_RATIO_LOOKBACK)
+
 
 # Cantidad de valores de la primera derivada de EMA9 (5m) para evaluar la tendencia
 EMA_TREND_COUNT_5M = 2
@@ -182,6 +189,8 @@ async def place_futures_order_async(
     close_ema_5m_ratio=None,
     close_ema_5m_limit=None,
     pae_norm_5m=None,
+    progress_ratio=None,
+    progress_ratio_threshold=None,
     prev_high=None,
     prev_low=None,
 ):
@@ -261,6 +270,14 @@ async def place_futures_order_async(
                 f"{pae_norm_5m:.6f}" if pae_norm_5m is not None else "None"
             )
             pae_limit_str = f"{SLOPE_THRESHOLD:.6f}"
+            progress_ratio_str = (
+                f"{progress_ratio:.6f}" if progress_ratio is not None else "None"
+            )
+            progress_ratio_threshold_str = (
+                f"{progress_ratio_threshold:.6f}"
+                if progress_ratio_threshold is not None
+                else "None"
+            )
             prev_high_str = (
                 f"{prev_high:.6f}" if prev_high is not None else "None"
             )
@@ -294,6 +311,7 @@ async def place_futures_order_async(
                                 + f"BodyRatio5m: {body_ratio_5m_str}/{body_ratio_5m_min_str} | "
                                 + f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
+                                + f"PR: {progress_ratio_str}/{progress_ratio_threshold_str} | "
                                 + f"ATR1m: {atr1m_str}"
                             ),
                         },
@@ -710,6 +728,7 @@ class ImbalanceBot:
             "body5": 0,
             "close_ema": 0,
             "close_ema_5m": 0,
+            "progress_ratio": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -771,7 +790,8 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | Trend5: {c['trend5']} | "
             f"Body5: {c['body5']} | CloseEMA: {c['close_ema']} | "
-            f"CloseEMA5m: {c['close_ema_5m']} | AllOk: {c['all_ok']} | Break: {c['break']}"
+            f"CloseEMA5m: {c['close_ema_5m']} | PR: {c['progress_ratio']} | "
+            f"AllOk: {c['all_ok']} | Break: {c['break']}"
         )
         print("-" * 40)
         self.reset_counters(["timestamp"])
@@ -826,6 +846,8 @@ class ImbalanceBot:
         close_ema_limit = last.get("close_ema_limit")
         close_ema_5m_ratio = last.get("close_ema_5m_ratio")
         close_ema_5m_limit = last.get("close_ema_5m_limit")
+        progress_ratio = last.get("progress_ratio")
+        progress_ratio_threshold = last.get("progress_ratio_threshold")
 
         open_5m = last.get("open_5m")
         close_5m = last.get("close_5m")
@@ -923,6 +945,14 @@ class ImbalanceBot:
         close_ema_limit_str = (
             f"{close_ema_limit:.6f}" if close_ema_limit is not None else "None"
         )
+        progress_ratio_str = (
+            f"{progress_ratio:.6f}" if progress_ratio is not None else "None"
+        )
+        progress_ratio_threshold_str = (
+            f"{progress_ratio_threshold:.6f}"
+            if progress_ratio_threshold is not None
+            else "None"
+        )
         slope_avg = self._calc_ema9_slope_5m(pae_hist_5m, atr_5m)
         slope_avg_str = f"{slope_avg:.6f}" if slope_avg is not None else "None"
 
@@ -948,6 +978,7 @@ class ImbalanceBot:
             f"Body5m: {body_ratio_5m_str}/{BODY_RATIO_5M_MIN:.6f} "
             f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
+            f"PR: {progress_ratio_str}/{progress_ratio_threshold_str} "
             f"Vol: {vol_str} min {threshold_str} ",
         )
 
@@ -1246,6 +1277,7 @@ class ImbalanceBot:
             "body5": 0,
             "close_ema": 0,
             "close_ema_5m": 0,
+            "progress_ratio": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -1505,7 +1537,9 @@ class ImbalanceBot:
                     self.last_candle_low[s] = float(last[3])
                     last_volume_tmp[s] = float(last[5])
 
-                hist1m = deque(trs_1m[-ATR_PERIOD:], maxlen=ATR_PERIOD)
+                hist1m = deque(
+                    trs_1m[-TR_HISTORY_1M_MAXLEN:], maxlen=TR_HISTORY_1M_MAXLEN
+                )
                 tr_history_1m_tmp[s] = hist1m
                 prev_close_1m_tmp[s] = prev_close1m
                 atr_1m_tmp[s] = sum(hist1m) / len(hist1m) if hist1m else 0.0
@@ -1600,7 +1634,8 @@ class ImbalanceBot:
         self.last_candle_low = {s: self.last_candle_low.get(s) for s in self.symbols}
 
         self.tr_history_1m = {
-            s: tr_history_1m_tmp.get(s, deque(maxlen=ATR_PERIOD)) for s in self.symbols
+            s: tr_history_1m_tmp.get(s, deque(maxlen=TR_HISTORY_1M_MAXLEN))
+            for s in self.symbols
         }
         self.prev_close_1m = {s: prev_close_1m_tmp.get(s) for s in self.symbols}
         self.atr_values_1m = {s: atr_1m_tmp.get(s, 0.0) for s in self.symbols}
@@ -1770,7 +1805,7 @@ class ImbalanceBot:
                         else:
                             tr = high_val - low_val
                         hist1m = self.tr_history_1m.setdefault(
-                            sym, deque(maxlen=ATR_PERIOD)
+                            sym, deque(maxlen=TR_HISTORY_1M_MAXLEN)
                         )
                         hist1m.append(tr)
                         atr_1m = sum(hist1m) / len(hist1m) if hist1m else 0.0
@@ -1834,7 +1869,59 @@ class ImbalanceBot:
                             f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f}",
                         )
 
+                        progress_ratio = None
+                        progress_ratio_threshold = None
+                        passed_progress_ratio = False
+
                         if direction:
+                            progress_ratio_threshold = (
+                                PROGRESS_RATIO_THRESHOLD
+                                if direction == "long"
+                                else -PROGRESS_RATIO_THRESHOLD
+                            )
+                            closes_seq = list(self.closes_history[sym])
+                            tr_window = list(hist1m)
+                            if (
+                                len(closes_seq) > PROGRESS_RATIO_LOOKBACK
+                                and len(tr_window) >= PROGRESS_RATIO_LOOKBACK
+                            ):
+                                close_back = closes_seq[
+                                    -(PROGRESS_RATIO_LOOKBACK + 1)
+                                ]
+                                atr_window_vals = tr_window[-PROGRESS_RATIO_LOOKBACK:]
+                                atr_window = (
+                                    sum(atr_window_vals) / len(atr_window_vals)
+                                    if atr_window_vals
+                                    else 0.0
+                                )
+                                if atr_window:
+                                    progress_ratio = (
+                                        close_price - close_back
+                                    ) / atr_window
+                                    if direction == "long":
+                                        passed_progress_ratio = (
+                                            progress_ratio
+                                            >= PROGRESS_RATIO_THRESHOLD
+                                        )
+                                    else:
+                                        passed_progress_ratio = (
+                                            progress_ratio
+                                            <= -PROGRESS_RATIO_THRESHOLD
+                                        )
+                                    print(
+                                        datetime.now(LOCAL_TZ).strftime(
+                                            "%H:%M:%S"
+                                        ),
+                                        f"[DEBUG_progress_ratio] {sym} PR: {progress_ratio:.6f}/{progress_ratio_threshold:.6f} dir: {direction}",
+                                    )
+
+                            self._last_debug.setdefault(sym, {}).update(
+                                {
+                                    "progress_ratio": progress_ratio,
+                                    "progress_ratio_threshold": progress_ratio_threshold,
+                                }
+                            )
+
                             oc = self.last_oc_5m.get(sym, {})
                             open_5m = oc.get("open")
                             close_5m = oc.get("close")
@@ -1982,6 +2069,8 @@ class ImbalanceBot:
                                     self.contadores["close_ema"] += 1
                                 if passed_close_ema_5m:
                                     self.contadores["close_ema_5m"] += 1
+                                if passed_progress_ratio:
+                                    self.contadores["progress_ratio"] += 1
 
                                 if (
                                     passed_diff
@@ -1991,6 +2080,7 @@ class ImbalanceBot:
                                     and passed_body5
                                     and passed_close_ema
                                     and passed_close_ema_5m
+                                    and passed_progress_ratio
                                 ):
                                     self.contadores["all_ok"] += 1
 
@@ -2030,6 +2120,21 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – closeEMA5m ok? {passed_close_ema_5m}"
                                 )
+                                pr_val_str = (
+                                    f"{progress_ratio:.6f}"
+                                    if progress_ratio is not None
+                                    else "None"
+                                )
+                                pr_thr_str = (
+                                    f"{progress_ratio_threshold:.6f}"
+                                    if progress_ratio_threshold is not None
+                                    else "None"
+                                )
+                                print(
+                                    f"{sym} – progress_ratio ok? {passed_progress_ratio} "
+                                    f"(total progress_ratio: {self.contadores['progress_ratio']}) "
+                                    f"PR: {pr_val_str}/{pr_thr_str}"
+                                )
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
                                 if (
@@ -2040,6 +2145,7 @@ class ImbalanceBot:
                                     and passed_body5
                                     and passed_close_ema
                                     and passed_close_ema_5m
+                                    and passed_progress_ratio
                                     and self.puede_entrar(sym, close_time)
                                 ):
                                     atr_5m = self.atr_values.get(sym, 0)
@@ -2096,6 +2202,8 @@ class ImbalanceBot:
                                             close_ema_5m_ratio=ratio_5m,
                                             close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
                                             pae_norm_5m=pae_norm_5m,
+                                            progress_ratio=progress_ratio,
+                                            progress_ratio_threshold=progress_ratio_threshold,
                                             prev_high=prev_high,
                                             prev_low=prev_low,
                                         )
