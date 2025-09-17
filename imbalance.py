@@ -51,7 +51,7 @@ INIT_CANDLES = 30
 # antes de permitir una entrada (Diff5 >= ATR5 × DIFF_FACTOR)
 DIFF_FACTOR = Decimal("0.6")
 
-# Periodo de la EMA utilizada para el PAE de 1 minuto
+# Periodo de la EMA de 1 minuto usada en el filtro de proximidad al precio
 EMA_PERIOD = 9
 
 # Número de períodos para el cálculo del ATR en 5 minutos
@@ -1655,9 +1655,11 @@ class ImbalanceBot:
 
     async def _reader(self, ws):
         """
-        Lee todos los mensajes del WebSocket de velas y genera señales
-        cuando el PAE de 1 minuto produce un patrón válido. Las señales se
-        confirman con la tendencia de las EMAs de 5 minutos.
+        Lee los mensajes del WebSocket de velas y genera señales cuando
+        una vela de 1 minuto rompe el máximo o mínimo previo. Cada ruptura
+        pasa por la batería de filtros de 5 minutos (diferencia de EMAs,
+        pendiente de EMA9, volumen y cercanía al precio) antes de disparar
+        una entrada.
         """
         async for msg_str in ws:
             msg = json.loads(msg_str)
