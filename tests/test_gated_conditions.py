@@ -25,8 +25,6 @@ from imbalance import (
     EMA_PERIOD,
     INIT_CANDLES,
     ATR_PERIOD,
-    BODY_LIMIT_ATR_FACTOR,
-    BODY_LIMIT_ATR_FACTOR_MAX,
     BODY_RATIO_MIN,
     BODY_RATIO_5M_MIN,
     DIFF_FACTOR,
@@ -201,10 +199,6 @@ class GatedConditionTests(unittest.TestCase):
         )
         expected_body = 1.5 - 1.0
         expected_volume = bot.last_volume[sym]
-        expected_body_limit = float(BODY_LIMIT_ATR_FACTOR) * bot.atr_values_1m[sym]
-        expected_body_limit_max = (
-            float(BODY_LIMIT_ATR_FACTOR_MAX) * bot.atr_values_1m[sym]
-        )
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
@@ -250,8 +244,6 @@ class GatedConditionTests(unittest.TestCase):
                 'volume': expected_volume,
                 'volume_threshold': expected_threshold,
                 'body': expected_body,
-                'body_limit': expected_body_limit,
-                'body_limit_max': expected_body_limit_max,
                 'body_ratio': expected_body_ratio,
                 'body_ratio_5m': expected_body_ratio_5m,
                 'atr1m': expected_atr1m,
