@@ -77,7 +77,6 @@ VOLUME_WINDOW = 50  # cantidad de velas para el cálculo
 MIN_VOLUME_HISTORY = 5
 
 BODY_RATIO_MIN = Decimal("0.40")
-BODY_RATIO_5M_MIN = Decimal("0.55")
 
 # Máxima distancia permitida entre el cierre y la EMA9 en 1 minuto
 CLOSE_EMA_ATR_FACTOR = Decimal("0.5")
@@ -168,7 +167,6 @@ async def place_futures_order_async(
     volume_threshold=None,
     body=None,
     body_ratio=None,
-    body_ratio_5m=None,
     atr1m=None,
     close_ema_diff=None,
     close_ema_limit=None,
@@ -228,10 +226,6 @@ async def place_futures_order_async(
                 f"{body_ratio:.6f}" if body_ratio is not None else "None"
             )
             body_ratio_min_str = f"{BODY_RATIO_MIN:.6f}"
-            body_ratio_5m_str = (
-                f"{body_ratio_5m:.6f}" if body_ratio_5m is not None else "None"
-            )
-            body_ratio_5m_min_str = f"{BODY_RATIO_5M_MIN:.6f}"
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             close_ema_diff_str = (
                 f"{close_ema_diff:.6f}" if close_ema_diff is not None else "None"
@@ -283,7 +277,6 @@ async def place_futures_order_async(
                                 + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"Body: {body_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
-                                + f"BodyRatio5m: {body_ratio_5m_str}/{body_ratio_5m_min_str} | "
                                 + f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"PR: {progress_ratio_str}/{progress_ratio_threshold_str} | "
@@ -697,7 +690,6 @@ class ImbalanceBot:
             "strong": 0,
             "volume": 0,
             "break": 0,
-            "body5": 0,
             "close_ema": 0,
             "close_ema_5m": 0,
             "progress_ratio": 0,
@@ -761,7 +753,7 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
-            f"Body5: {c['body5']} | CloseEMA: {c['close_ema']} | "
+            f"CloseEMA: {c['close_ema']} | "
             f"CloseEMA5m: {c['close_ema_5m']} | PR: {c['progress_ratio']} | "
             f"AllOk: {c['all_ok']} | Break: {c['break']}"
         )
@@ -825,7 +817,6 @@ class ImbalanceBot:
         close_5m = last.get("close_5m")
         high_5m = last.get("high_5m")
         low_5m = last.get("low_5m")
-        body_ratio_5m = last.get("body_ratio_5m")
 
         ema9_5 = self.ema9_5m.get(sym)
         ema26_5 = self.ema26_5m.get(sym)
@@ -889,9 +880,6 @@ class ImbalanceBot:
         body_ratio_str = (
             f"{body_ratio:.6f}" if body_ratio is not None else "None"
         )
-        body_ratio_5m_str = (
-            f"{body_ratio_5m:.6f}" if body_ratio_5m is not None else "None"
-        )
         close_ema_5m_ratio_str = (
             f"{close_ema_5m_ratio:.6f}" if close_ema_5m_ratio is not None else "None"
         )
@@ -930,7 +918,6 @@ class ImbalanceBot:
             f"Trend: {trend_strength_str} "
             f"Body: {body_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
-            f"Body5m: {body_ratio_5m_str}/{BODY_RATIO_5M_MIN:.6f} "
             f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
             f"PR: {progress_ratio_str}/{progress_ratio_threshold_str} "
@@ -1218,7 +1205,6 @@ class ImbalanceBot:
             "strong": 0,
             "volume": 0,
             "break": 0,
-            "body5": 0,
             "close_ema": 0,
             "close_ema_5m": 0,
             "progress_ratio": 0,
@@ -1431,9 +1417,6 @@ class ImbalanceBot:
                         close5 = float(last5[4])
                         high5 = float(last5[2])
                         low5 = float(last5[3])
-                        body_ratio_5m = calculate_body_ratio(
-                            open5, close5, high5, low5
-                        )
                         self.last_oc_5m[s] = {
                             "open": open5,
                             "close": close5,
@@ -1446,7 +1429,6 @@ class ImbalanceBot:
                                 "close_5m": close5,
                                 "high_5m": high5,
                                 "low_5m": low5,
-                                "body_ratio_5m": body_ratio_5m,
                             }
                         )
 
@@ -1880,26 +1862,12 @@ class ImbalanceBot:
                             close_5m = oc.get("close")
                             high_5m_val = oc.get("high")
                             low_5m_val = oc.get("low")
-                            rng_5m = (
-                                abs(high_5m_val - low_5m_val)
-                                if high_5m_val is not None and low_5m_val is not None
-                                else 0
-                            )
-                            body_ratio_5m = (
-                                abs(close_5m - open_5m) / rng_5m
-                                if open_5m is not None
-                                and close_5m is not None
-                                and rng_5m
-                                else 0.0
-                            )
-                            passed_body5 = body_ratio_5m >= float(BODY_RATIO_5M_MIN)
                             self._last_debug.setdefault(sym, {}).update(
                                 {
                                     "open_5m": open_5m,
                                     "close_5m": close_5m,
                                     "high_5m": high_5m_val,
                                     "low_5m": low_5m_val,
-                                    "body_ratio_5m": body_ratio_5m,
                                 }
                             )
 
@@ -1994,8 +1962,6 @@ class ImbalanceBot:
                                     self.contadores["diff"] += 1
                                 if passed_volume:
                                     self.contadores["volume"] += 1
-                                if passed_body5:
-                                    self.contadores["body5"] += 1
                                 if passed_close_ema:
                                     self.contadores["close_ema"] += 1
                                 if passed_close_ema_5m:
@@ -2007,7 +1973,6 @@ class ImbalanceBot:
                                     passed_diff
                                     and passed_strong
                                     and (not volume_filter_applied or passed_volume)
-                                    and passed_body5
                                     and passed_close_ema
                                     and passed_close_ema_5m
                                     and passed_progress_ratio
@@ -2039,9 +2004,6 @@ class ImbalanceBot:
                                     f"{sym} – volume ok? {passed_volume} (total vol: {self.contadores['volume']})"
                                 )
                                 print(
-                                    f"{sym} – body5 ok? {passed_body5} (total body5: {self.contadores['body5']})",
-                                )
-                                print(
                                     f"{sym} – closeEMA ok? {passed_close_ema}"
                                 )
                                 print(
@@ -2068,7 +2030,6 @@ class ImbalanceBot:
                                     passed_diff
                                     and passed_strong
                                     and (not volume_filter_applied or passed_volume)
-                                    and passed_body5
                                     and passed_close_ema
                                     and passed_close_ema_5m
                                     and passed_progress_ratio
@@ -2119,7 +2080,6 @@ class ImbalanceBot:
                                             volume_threshold=threshold,
                                             body=body,
                                             body_ratio=body_ratio,
-                                            body_ratio_5m=body_ratio_5m,
                                             atr1m=atr_1m,
                                             close_ema_diff=close_ema_diff,
                                             close_ema_limit=close_ema_limit,
@@ -2141,9 +2101,6 @@ class ImbalanceBot:
                 open_5m = float(k5.get("o", 0))
                 is_closed_5m = k5.get("x", False)
                 if is_closed_5m:
-                    body_ratio_5m = calculate_body_ratio(
-                        open_5m, close_5m, high_5m, low_5m
-                    )
                     self.last_oc_5m[sym] = {
                         "open": open_5m,
                         "close": close_5m,
@@ -2156,7 +2113,6 @@ class ImbalanceBot:
                             "close_5m": close_5m,
                             "high_5m": high_5m,
                             "low_5m": low_5m,
-                            "body_ratio_5m": body_ratio_5m,
                         }
                     )
                     self._debug_state(sym)
@@ -2207,8 +2163,7 @@ class ImbalanceBot:
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
                         f"EMA50_5m: {ema50_new:.6f} Diff5: {diff5:.6f} ATR5: {atr:.6f} "
-                        f"ATRxF: {atr_factor:.6f} "
-                        f"BodyRatio5m: {body_ratio_5m:.6f}/{float(BODY_RATIO_5M_MIN):.6f}",
+                        f"ATRxF: {atr_factor:.6f}"
                     )
             else:
                 self._debug_state(sym)
