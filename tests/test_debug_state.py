@@ -1,5 +1,4 @@
 import asyncio
-import json
 import unittest
 from collections import deque
 from types import SimpleNamespace
@@ -15,7 +14,6 @@ from imbalance import (
     place_futures_order_async,
     DIFF_FACTOR,
     INIT_CANDLES,
-    BODY_RATIO_5M_MIN,
     CLOSE_EMA_5M_FACTOR,
     PROGRESS_RATIO_THRESHOLD,
 )
@@ -72,7 +70,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn('PrevHigh1m: 1.400000', printed)
         self.assertIn('PrevLow1m: 0.900000', printed)
 
-    def test_body5m_logged_and_saved(self):
+    def test_debug_state_does_not_log_body_ratio_5m(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
         bot._last_debug[sym] = {
@@ -80,16 +78,12 @@ class DebugStateTests(unittest.TestCase):
             'close_5m': 1.3,
             'high_5m': 1.4,
             'low_5m': 1.0,
-            'body_ratio_5m': 0.75,
         }
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn(
-            f"Body5m: 0.750000/{float(BODY_RATIO_5M_MIN):.6f}",
-            printed,
-        )
-        self.assertEqual(bot._last_debug[sym]['body_ratio_5m'], 0.75)
+        self.assertNotIn("Body5m", printed)
+        self.assertNotIn('body_ratio_5m', bot._last_debug[sym])
 
     def test_close_ema_5m_logged(self):
         bot = ImbalanceBot('k', 's')
@@ -237,6 +231,7 @@ class DebugStateTests(unittest.TestCase):
             f"CloseEMA5m: {1.5:.6f}/{float(CLOSE_EMA_5M_FACTOR):.6f}",
             sent_text,
         )
+        self.assertNotIn("BodyRatio5m", sent_text)
         self.assertIn(
             f"PR: {0.75:.6f}/{PROGRESS_RATIO_THRESHOLD:.6f}",
             sent_text,
