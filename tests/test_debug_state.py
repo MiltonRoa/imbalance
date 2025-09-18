@@ -12,10 +12,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from imbalance import (
     ImbalanceBot,
-    EMA_TREND_COUNT_5M,
     place_futures_order_async,
     DIFF_FACTOR,
-    SLOPE_THRESHOLD,
     INIT_CANDLES,
     BODY_RATIO_5M_MIN,
     CLOSE_EMA_5M_FACTOR,
@@ -39,28 +37,6 @@ class DummyWS:
 
 
 class DebugStateTests(unittest.TestCase):
-    def test_pae_norm_5m_calculated_and_logged(self):
-        bot = ImbalanceBot('k', 's')
-        sym = 'TESTUSDT'
-
-        # Valores mínimos requeridos para que _debug_state calcule PAE5
-        bot.ema9_5m_d1_hist[sym] = deque(
-            [0.1, 0.2], maxlen=EMA_TREND_COUNT_5M
-        )
-        bot.atr_values[sym] = 0.5
-
-        recent_pae = list(bot.ema9_5m_d1_hist[sym])[-EMA_TREND_COUNT_5M:]
-        expected_pae_norm_5m = sum(recent_pae) / len(recent_pae) / bot.atr_values[sym]
-
-        with patch('builtins.print') as mock_print:
-            bot._debug_state(sym)
-
-        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn(
-            f"PAE_N5: {expected_pae_norm_5m:.6f}",
-            printed,
-        )
-
     def test_trend_strength_calculated_and_logged(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -167,7 +143,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertEqual(body_ratio, expected)
         self.assertGreater(body_ratio, Decimal("0"))
 
-    def test_place_futures_order_async_formats_n_pae5(self):
+    def test_place_futures_order_async_formats_message(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
 
@@ -237,7 +213,6 @@ class DebugStateTests(unittest.TestCase):
                             close_ema_5m_ratio=1.5,
                             close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
                             atr1m=atr1m,
-                            pae_norm_5m=0.5,
                             progress_ratio=0.75,
                             progress_ratio_threshold=PROGRESS_RATIO_THRESHOLD,
                             prev_high=1.1,
@@ -251,9 +226,7 @@ class DebugStateTests(unittest.TestCase):
             f"Diff5: {0.3:.6f}/{expected_diff5_lim:.6f}",
             sent_text,
         )
-        self.assertIn(
-            f"N_PAE5: {0.5:.6f}/{SLOPE_THRESHOLD:.6f}", sent_text
-        )
+        self.assertNotIn("N_PAE5", sent_text)
         self.assertNotIn("PAE1:", sent_text)
         self.assertNotIn("N_PAE1", sent_text)
         self.assertIn(
