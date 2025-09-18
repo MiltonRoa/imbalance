@@ -76,9 +76,6 @@ VOLUME_WINDOW = 50  # cantidad de velas para el cálculo
 # el filtro de volumen
 MIN_VOLUME_HISTORY = 5
 
-# Factor multiplicador de ATR para determinar el límite del cuerpo
-BODY_LIMIT_ATR_FACTOR = Decimal("0.4")
-BODY_LIMIT_ATR_FACTOR_MAX = Decimal("2.8")
 BODY_RATIO_MIN = Decimal("0.40")
 BODY_RATIO_5M_MIN = Decimal("0.55")
 
@@ -170,8 +167,6 @@ async def place_futures_order_async(
     volume=None,
     volume_threshold=None,
     body=None,
-    body_limit=None,
-    body_limit_max=None,
     body_ratio=None,
     body_ratio_5m=None,
     atr1m=None,
@@ -229,12 +224,6 @@ async def place_futures_order_async(
                 f"{volume_threshold:.6f}" if volume_threshold is not None else "None"
             )
             body_str = f"{body:.6f}" if body is not None else "None"
-            body_lim_str = (
-                f"{body_limit:.6f}" if body_limit is not None else "None"
-            )
-            body_lim_max_str = (
-                f"{body_limit_max:.6f}" if body_limit_max is not None else "None"
-            )
             body_ratio_str = (
                 f"{body_ratio:.6f}" if body_ratio is not None else "None"
             )
@@ -292,7 +281,7 @@ async def place_futures_order_async(
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
                                 + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
-                                + f"Body: {body_str}/{body_lim_str}/{body_lim_max_str} | "
+                                + f"Body: {body_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"BodyRatio5m: {body_ratio_5m_str}/{body_ratio_5m_min_str} | "
                                 + f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} | "
@@ -870,8 +859,6 @@ class ImbalanceBot:
         # ---- Expansión eliminada ----
 
         body = last.get("body")
-        body_limit = last.get("body_limit")
-        body_limit_max = last.get("body_limit_max")
         body_ratio = last.get("body_ratio")
         if (
             close_price is not None
@@ -879,10 +866,7 @@ class ImbalanceBot:
             and high_val is not None
             and low_val is not None
         ):
-            atr = self.atr_values_1m.get(sym, 0)
             body = close_price - open_price
-            body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr
-            body_limit_max = float(BODY_LIMIT_ATR_FACTOR_MAX) * atr
             rng = abs(high_val - low_val)
             body_ratio = (
                 Decimal(abs(close_price - open_price) / rng)
@@ -896,18 +880,12 @@ class ImbalanceBot:
                 "high_val": high_val,
                 "low_val": low_val,
                 "body": body,
-                "body_limit": body_limit,
-                "body_limit_max": body_limit_max,
                 "body_ratio": body_ratio,
                 "ema9_1m": ema9_1m,
                 "ema26_1m": ema26_1m,
             }
 
         body_str = f"{body:.6f}" if body is not None else "None"
-        body_lim_str = f"{body_limit:.6f}" if body_limit is not None else "None"
-        body_lim_max_str = (
-            f"{body_limit_max:.6f}" if body_limit_max is not None else "None"
-        )
         body_ratio_str = (
             f"{body_ratio:.6f}" if body_ratio is not None else "None"
         )
@@ -950,7 +928,7 @@ class ImbalanceBot:
             f"PrevHigh1m: {prev_high_str} PrevLow1m: {prev_low_str} "
             f"Diff5: {diff5_str} T_Diff: {t_diff_str} "
             f"Trend: {trend_strength_str} "
-            f"Body: {body_str} T_Body: {body_lim_str}/{body_lim_max_str} "
+            f"Body: {body_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"Body5m: {body_ratio_5m_str}/{BODY_RATIO_5M_MIN:.6f} "
             f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} "
@@ -1851,15 +1829,11 @@ class ImbalanceBot:
                         )
 
                         body = close_price - open_val
-                        body_limit = float(BODY_LIMIT_ATR_FACTOR) * atr_1m
-                        body_limit_max = float(BODY_LIMIT_ATR_FACTOR_MAX) * atr_1m
                         # Store thresholds early so the bot has them
                         # available from the first candle.
                         self._last_debug.setdefault(sym, {}).update(
                             {
                                 "body": body,
-                                "body_limit": body_limit,
-                                "body_limit_max": body_limit_max,
                                 "body_ratio": body_ratio,
                                 "close_ema_diff": close_ema_diff,
                                 "close_ema_limit": close_ema_limit,
@@ -1867,7 +1841,7 @@ class ImbalanceBot:
                         )
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                            f"[DEBUG_strong] Body: {body:.6f} Lim: {body_limit:.6f}/{body_limit_max:.6f} "
+                            f"[DEBUG_strong] Body: {body:.6f} "
                             f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f}",
                         )
 
@@ -1984,14 +1958,16 @@ class ImbalanceBot:
                                 if break_long:
                                     passed_strong = (
                                         body > 0
-                                        and body_limit < abs(body) < body_limit_max
-                                        and wick_filter(open_val, high_val, low_val, close_price)
+                                        and wick_filter(
+                                            open_val, high_val, low_val, close_price
+                                        )
                                     )
                                 else:
                                     passed_strong = (
                                         body < 0
-                                        and body_limit < abs(body) < body_limit_max
-                                        and wick_filter(open_val, high_val, low_val, close_price)
+                                        and wick_filter(
+                                            open_val, high_val, low_val, close_price
+                                        )
                                     )
 
                                 vol_hist = self.volume_history.get(sym, [])
@@ -2142,8 +2118,6 @@ class ImbalanceBot:
                                             volume=volume,
                                             volume_threshold=threshold,
                                             body=body,
-                                            body_limit=body_limit,
-                                            body_limit_max=body_limit_max,
                                             body_ratio=body_ratio,
                                             body_ratio_5m=body_ratio_5m,
                                             atr1m=atr_1m,
