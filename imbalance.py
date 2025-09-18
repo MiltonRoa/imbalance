@@ -221,7 +221,6 @@ async def place_futures_order_async(
             threshold_str = (
                 f"{volume_threshold:.6f}" if volume_threshold is not None else "None"
             )
-            body_str = f"{body:.6f}" if body is not None else "None"
             body_ratio_str = (
                 f"{body_ratio:.6f}" if body_ratio is not None else "None"
             )
@@ -275,7 +274,6 @@ async def place_futures_order_async(
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
                                 + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
-                                + f"Body: {body_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
@@ -876,7 +874,6 @@ class ImbalanceBot:
                 "ema26_1m": ema26_1m,
             }
 
-        body_str = f"{body:.6f}" if body is not None else "None"
         body_ratio_str = (
             f"{body_ratio:.6f}" if body_ratio is not None else "None"
         )
@@ -916,7 +913,6 @@ class ImbalanceBot:
             f"PrevHigh1m: {prev_high_str} PrevLow1m: {prev_low_str} "
             f"Diff5: {diff5_str} T_Diff: {t_diff_str} "
             f"Trend: {trend_strength_str} "
-            f"Body: {body_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
@@ -1823,8 +1819,8 @@ class ImbalanceBot:
                         )
                         print(
                             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                            f"[DEBUG_strong] Body: {body:.6f} "
-                            f"Ratio: {body_ratio:.6f} LimRatio: {float(BODY_RATIO_MIN):.6f}",
+                            f"[DEBUG_strong] Ratio: {body_ratio:.6f} "
+                            f"LimRatio: {float(BODY_RATIO_MIN):.6f}",
                         )
 
                         passed_progress_ratio = False
