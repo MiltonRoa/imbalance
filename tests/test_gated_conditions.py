@@ -26,7 +26,6 @@ from imbalance import (
     INIT_CANDLES,
     ATR_PERIOD,
     BODY_RATIO_MIN,
-    BODY_RATIO_5M_MIN,
     DIFF_FACTOR,
     MIN_VOLUME_HISTORY,
     CLOSE_EMA_ATR_FACTOR,
@@ -149,7 +148,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['diff'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
-        self.assertEqual(c['body5'], 0)
         self.assertEqual(c['close_ema'], 0)
         self.assertEqual(c['close_ema_5m'], 0)
         self.assertEqual(c['progress_ratio'], 0)
@@ -178,7 +176,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['diff'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
-        self.assertEqual(c['body5'], 1)
         self.assertEqual(c['close_ema'], 1)
         self.assertEqual(c['close_ema_5m'], 1)
         self.assertEqual(c['progress_ratio'], 1)
@@ -207,11 +204,6 @@ class GatedConditionTests(unittest.TestCase):
             bot.last_oc_5m[sym]['close'] - bot.ema9_5m[sym]
         ) / bot.atr_values[sym]
         expected_close_ema_5m_limit = float(CLOSE_EMA_5M_FACTOR)
-        expected_body_ratio_5m = abs(
-            bot.last_oc_5m[sym]['close'] - bot.last_oc_5m[sym]['open']
-        ) / abs(
-            bot.last_oc_5m[sym]['high'] - bot.last_oc_5m[sym]['low']
-        )
         closes_list = list(bot.closes_history[sym])
         atr_window_vals = list(bot.tr_history_1m[sym])[-PROGRESS_RATIO_LOOKBACK:]
         expected_progress_ratio = (
@@ -245,7 +237,6 @@ class GatedConditionTests(unittest.TestCase):
                 'volume_threshold': expected_threshold,
                 'body': expected_body,
                 'body_ratio': expected_body_ratio,
-                'body_ratio_5m': expected_body_ratio_5m,
                 'atr1m': expected_atr1m,
                 'close_ema_diff': expected_close_ema_diff,
                 'close_ema_limit': expected_close_ema_limit,
@@ -634,8 +625,10 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['strong'], 1)
         mock_place.assert_called_once()
 
-    def test_body5_counter_increments_when_ratio_above_limit(self):
+    def test_signal_sent_even_when_recent_5m_body_was_small(self):
         bot, sym = self._setup_bot()
+        # Configure a previous 5m candle with a very small body ratio.
+        bot.last_oc_5m[sym] = {"open": 1.0, "close": 1.05, "high": 1.4, "low": 0.5}
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
@@ -655,44 +648,12 @@ class GatedConditionTests(unittest.TestCase):
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
-        self.assertGreaterEqual(
-            bot._last_debug[sym]['body_ratio_5m'], float(BODY_RATIO_5M_MIN)
-        )
-        self.assertEqual(bot.contadores['body5'], 1)
         mock_place.assert_called_once()
+        self.assertNotIn('body_ratio_5m', bot._last_debug[sym])
 
-    def test_signal_not_sent_when_body_ratio_5m_below_limit(self):
-        bot, sym = self._setup_bot()
-        bot.last_oc_5m[sym] = {"open": 1.0, "close": 1.1, "high": 1.4, "low": 0.5}
-        msg = json.dumps(
-            {
-                'stream': sym.lower() + '@kline_1m',
-                'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}},
-            }
-        )
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot,
-                '_debug_state',
-                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-            )
-        )
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        self._run_reader(bot, ws, patches)
-        self.assertLess(
-            bot._last_debug[sym]['body_ratio_5m'], float(BODY_RATIO_5M_MIN)
-        )
-        self.assertEqual(bot.contadores['body5'], 0)
-        mock_place.assert_not_called()
-
-    def test_log_counters_includes_body5_and_close_ema(self):
+    def test_log_counters_omits_removed_body5_counter(self):
         bot, sym = self._setup_bot()
         bot.contadores['break'] = 2
-        bot.contadores['body5'] = 9
         bot.contadores['close_ema'] = 3
         bot.contadores['close_ema_5m'] = 5
         bot.contadores['progress_ratio'] = 6
@@ -703,7 +664,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['break'], 2)
         self.assertEqual(bot.contadores['timestamp'], 0)
         printed_line = mock_print.call_args_list[1][0][0]
-        self.assertIn('Body5: 9', printed_line)
+        self.assertNotIn('Body5', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
         self.assertIn('CloseEMA5m: 5', printed_line)
         self.assertIn('PR: 6', printed_line)
