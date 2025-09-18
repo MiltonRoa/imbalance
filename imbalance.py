@@ -27,6 +27,33 @@ logger = logging.getLogger(__name__)
 LEVERAGE = 30
 RISK_PER_TRADE = Decimal("2")
 
+FIXED_SYMBOLS = [
+    "BTCUSDT",
+    "ETHUSDT",
+    "BNBUSDT",
+    "XRPUSDT",
+    "ADAUSDT",
+    "DOGEUSDT",
+    "SOLUSDT",
+    "MATICUSDT",
+    "TRXUSDT",
+    "DOTUSDT",
+    "LTCUSDT",
+    "SHIBUSDT",
+    "AVAXUSDT",
+    "UNIUSDT",
+    "ATOMUSDT",
+    "LINKUSDT",
+    "XLMUSDT",
+    "ETCUSDT",
+    "XMRUSDT",
+    "BCHUSDT",
+    "ALGOUSDT",
+    "VETUSDT",
+    "ICPUSDT",
+    "FILUSDT",
+]
+
 # Cada cuánto enviamos ping al WebSocket
 WS_PING_INTERVAL = 10
 WS_PING_TIMEOUT = 60
@@ -39,10 +66,6 @@ COOLDOWN = 30 * 60  # 30 minutos
 
 # Zona horaria local
 LOCAL_TZ = ZoneInfo("America/Asuncion")
-
-# Parámetros para seleccionar pares
-TOP_VOLUME = 70
-TOP_VOLATILITY = 25  # Número de pares a seleccionar por volatilidad
 
 # Número de velas iniciales para precargar datos
 INIT_CANDLES = 30
@@ -1191,8 +1214,8 @@ class ImbalanceBot:
 
     async def _init_symbols(self):
         """
-        1) Tomar todos los tickers USDT de Futures.
-        2) Calcular ATR(5 min) para cada símbolo y quedarnos con los más altos.
+        1) Tomar una lista fija de símbolos y validarla contra los filtros.
+        2) Calcular ATR(5 min) para cada símbolo resultante.
         3) Inicializar estructuras para cada símbolo final.
         """
         # Reiniciar contadores cada vez que se filtran símbolos
@@ -1207,38 +1230,35 @@ class ImbalanceBot:
             "all_ok": 0,
             "timestamp": 0,
         }
-        # 1) Obtener todos los tickers USDT y su volumen negociado en las
-        #    últimas 24 horas. Se llama una sola vez a futures_ticker() y
-        #    se reutiliza la respuesta para el listado y el diccionario de
-        #    volúmenes negociados.
-        ticker_info = await self.client.futures_ticker()
-        vol_dict = {
-            t["symbol"]: float(t["quoteVolume"])
-            for t in ticker_info
-            if t["symbol"].endswith("USDT")
-        }
-        usdt_tickers = [
-            t["symbol"] for t in ticker_info if t["symbol"].endswith("USDT")
+        # 1) Partir de la lista fija y quedarnos únicamente con símbolos
+        #    para los que se hayan cargado filtros previamente.
+        seen = set()
+        ordered_symbols = []
+        for sym in FIXED_SYMBOLS:
+            if sym not in seen:
+                ordered_symbols.append(sym)
+                seen.add(sym)
+
+        available_symbols = [
+            sym for sym in ordered_symbols if sym in self.symbol_filters
         ]
-        # Excluir explícitamente BTCUSDT, ETHUSDT y algunos adicionales
-        usdt_tickers = [
-            s
-            for s in usdt_tickers
-            if s not in ("BTCUSDT", "ETHUSDT", "PAXGUSDT", "BNBUSDT", "BCHUSDT")
+        missing_symbols = [
+            sym for sym in ordered_symbols if sym not in self.symbol_filters
         ]
-        # Ordenar por volumen y quedarnos con los TOP_VOLUME
-        usdt_tickers = sorted(
-            usdt_tickers, key=lambda s: vol_dict.get(s, 0), reverse=True
-        )[:TOP_VOLUME]
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "[INIT] Total tickers USDT:",
-            len(usdt_tickers),
+            f"[INIT] Usando lista fija de símbolos ({len(available_symbols)}/{len(ordered_symbols)})",
         )
+        if missing_symbols:
+            missing_str = ", ".join(missing_symbols)
+            print(
+                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                "[INIT] Filtros faltantes para:",
+                missing_str,
+            )
 
         # 2) Calcular ATR(5 min) para cada símbolo. Se guarda el ATR absoluto
-        #    para uso posterior (SL/TP) y se utiliza el ATR relativo para rankear
-        atr_dict = {}
+        #    para uso posterior (SL/TP) y el ATR relativo para métricas internas
         self.atr_values = {}
         self.atr_pct_values = {}
         tr_history_tmp = {}
@@ -1249,7 +1269,7 @@ class ImbalanceBot:
         volume_history_tmp = {}
         volume_threshold_tmp = {}
         last_volume_tmp = {}
-        for sym in usdt_tickers:
+        for sym in available_symbols:
             klines = await self.client.futures_klines(
                 symbol=sym, interval="5m", limit=60
             )
@@ -1265,7 +1285,6 @@ class ImbalanceBot:
             )
             close_price = float(klines[-1][4])
             atr_pct = atr_abs / close_price if close_price else 0.0
-            atr_dict[sym] = atr_pct
             self.atr_values[sym] = atr_abs
             self.atr_pct_values[sym] = atr_pct
             tr_history_tmp[sym] = deque(trs[-ATR_PERIOD:], maxlen=ATR_PERIOD)
@@ -1326,12 +1345,11 @@ class ImbalanceBot:
             else:
                 self.ema9_5m_hist[sym] = deque(maxlen=2)
 
-        # 3) Quedarnos con los top TOP_VOLATILITY por ATR relativo
-        sorted_by_atr = sorted(atr_dict.keys(), key=lambda s: atr_dict[s], reverse=True)
-        self.symbols = sorted_by_atr[:TOP_VOLATILITY]
+        # 3) Mantener el orden original definido en FIXED_SYMBOLS
+        self.symbols = list(available_symbols)
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "[INIT] TOP_VOLATILITY symbols:",
+            "[INIT] Símbolos iniciales (orden fijo):",
             self.symbols,
         )
 

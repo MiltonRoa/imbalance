@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from imbalance import ImbalanceBot, INIT_CANDLES, CLOSE_EMA_5M_FACTOR
 
@@ -11,7 +11,7 @@ class InitSymbolsCloseEMATests(unittest.TestCase):
         bot = ImbalanceBot('k', 's')
 
         sym = 'AAAUSDT'
-        ticker_data = [{'symbol': sym, 'quoteVolume': '1000'}]
+        bot.symbol_filters = {sym: {}}
 
         kline_5m_60 = [[0, '1.0', '1.0', '1.0', '1.0', '0', 0] for _ in range(60)]
         kline_1m = [[0, '1.0', '1.0', '1.0', '1.0', '1.0', 0] for _ in range(INIT_CANDLES)]
@@ -27,11 +27,11 @@ class InitSymbolsCloseEMATests(unittest.TestCase):
             raise AssertionError('Unexpected params')
 
         bot.client = SimpleNamespace(
-            futures_ticker=AsyncMock(return_value=ticker_data),
             futures_klines=AsyncMock(side_effect=fake_futures_klines),
         )
 
-        asyncio.run(bot._init_symbols())
+        with patch('imbalance.FIXED_SYMBOLS', [sym]):
+            asyncio.run(bot._init_symbols())
 
         self.assertEqual(bot._last_debug[sym]['close_ema_diff'], 0.0)
         self.assertEqual(bot._last_debug[sym]['close_ema_limit'], 0.0)
