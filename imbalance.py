@@ -2058,10 +2058,10 @@ class ImbalanceBot:
                                     )
                                     if direction == "long":
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
-                                            # Mercado fuerte: SL=1.2×ATR, TP1=1.0×ATR, TP2=1.6×ATR
-                                            sl = close_price - atr_5m * 1.2
-                                            tp1 = close_price + atr_5m * 1.0
-                                            tp2 = close_price + atr_5m * 1.6
+                                            # Mercado fuerte: SL=1.5×ATR, TP1=1.2×ATR, TP2=1.8×ATR
+                                            sl = close_price - atr_5m * 1.5
+                                            tp1 = close_price + atr_5m * 1.2
+                                            tp2 = close_price + atr_5m * 1.8
                                         else:
                                             # Mercado débil/rango: SL=1.0×ATR, TP1=1.0×ATR, sin TP2
                                             sl = close_price - atr_5m * 1.0
@@ -2069,10 +2069,10 @@ class ImbalanceBot:
                                             tp2 = None
                                     else:
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
-                                            # Mercado fuerte: SL=1.2×ATR, TP1=1.0×ATR, TP2=1.6×ATR
-                                            sl = close_price + atr_5m * 1.2
-                                            tp1 = close_price - atr_5m * 1.0
-                                            tp2 = close_price - atr_5m * 1.6
+                                            # Mercado fuerte: SL=1.5×ATR, TP1=1.2×ATR, TP2=1.8×ATR
+                                            sl = close_price + atr_5m * 1.5
+                                            tp1 = close_price - atr_5m * 1.2
+                                            tp2 = close_price - atr_5m * 1.8
                                         else:
                                             # Mercado débil/rango: SL=1.0×ATR, TP1=1.0×ATR, sin TP2
                                             sl = close_price + atr_5m * 1.0
