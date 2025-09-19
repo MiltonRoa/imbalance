@@ -34,6 +34,7 @@ from imbalance import (
     VOLUME_PERCENTILE,
     PROGRESS_RATIO_LOOKBACK,
     PROGRESS_RATIO_THRESHOLD,
+    TREND_STRENGTH_THRESHOLD,
     _calc_percentile,
 )
 
@@ -184,12 +185,12 @@ class GatedConditionTests(unittest.TestCase):
         atr = bot.atr_values[sym]
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
         if expected_trend_strength >= 0.8:
-            expected_sl = 1.5 - atr * 1.2
-            expected_tp1 = 1.5 + atr * 1.0
-            expected_tp2 = 1.5 + atr * 1.6
+            expected_sl = 1.5 - atr * 1.5
+            expected_tp1 = 1.5 + atr * 1.2
+            expected_tp2 = 1.5 + atr * 1.8
         else:
-            expected_sl = 1.5 - atr * 1.0
-            expected_tp1 = 1.5 + atr * 1.0
+            expected_sl = 1.5 - atr * 1.2
+            expected_tp1 = 1.5 + atr * 1.4
             expected_tp2 = None
         expected_threshold = _calc_percentile(
             list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
@@ -326,9 +327,9 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_short_not_blocked_by_1m_trend(self):
         bot, sym = self._setup_bot()
-        bot.ema9_5m[sym] = 0.8
+        bot.ema9_5m[sym] = 0.85
         bot.ema26_5m[sym] = 1.2
-        bot.ema9_5m_hist[sym] = deque([1.5, 1.0], maxlen=2)
+        bot.ema9_5m_hist[sym] = deque([1.5, 0.85], maxlen=2)
         bot.ema9[sym] = 0.6
         bot.last_oc_5m[sym] = {"open": 1.0, "close": 0.6, "high": 1.1, "low": 0.5}
         msg = json.dumps(
@@ -362,6 +363,27 @@ class GatedConditionTests(unittest.TestCase):
         )
         self._run_reader(bot, ws, patches)
         mock_place.assert_called_once()
+        args, kwargs = mock_place.call_args
+        atr = bot.atr_values[sym]
+        expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
+        expected_trend_strength = expected_diff5 / atr if atr else 0.0
+        expected_sl = 0.5 + atr * 1.2
+        expected_tp1 = 0.5 - atr * 1.4
+        self.assertLess(expected_trend_strength, float(TREND_STRENGTH_THRESHOLD))
+        self.assertEqual(
+            args,
+            (
+                bot.client,
+                bot,
+                sym,
+                "short",
+                0.5,
+                expected_sl,
+                expected_tp1,
+                None,
+            ),
+        )
+        self.assertAlmostEqual(kwargs['trend_strength'], expected_trend_strength)
 
     def test_long_blocked_when_ema_decreases(self):
         bot, sym = self._setup_bot()
