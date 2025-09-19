@@ -459,20 +459,37 @@ async def place_futures_order_async(
                 quantity,
             )
 
-    # 11) Calcular cantidades parciales para TP1 y TP2
+    # 11) Calcular cantidades parciales para TP1 (20 %) y TP2 (80 %)
     if tp2 is not None:
         if quantity_num < 2 * step_size:
             tp2 = None
             qty_tp1_num = math.floor(quantity_num / step_size) * step_size
             qty_tp2_num = 0.0
         else:
-            qty_tp1_num = math.floor((quantity_num * 0.4) / step_size) * step_size
+            qty_tp1_num = math.floor((quantity_num * 0.2) / step_size) * step_size
             qty_tp2_num = quantity_num - qty_tp1_num
             qty_tp2_num = math.floor(qty_tp2_num / step_size) * step_size
-            if qty_tp1_num < step_size or qty_tp2_num < step_size:
-                tp2 = None
-                qty_tp1_num = quantity_num
-                qty_tp2_num = 0.0
+
+            if qty_tp1_num < step_size:
+                potential_tp1 = step_size
+                potential_tp2 = quantity_num - potential_tp1
+                if potential_tp2 >= step_size:
+                    qty_tp1_num = potential_tp1
+                    qty_tp2_num = potential_tp2
+                else:
+                    tp2 = None
+                    qty_tp1_num = quantity_num
+                    qty_tp2_num = 0.0
+            elif qty_tp2_num < step_size:
+                potential_tp2 = step_size
+                potential_tp1 = quantity_num - potential_tp2
+                if potential_tp1 >= step_size:
+                    qty_tp1_num = potential_tp1
+                    qty_tp2_num = potential_tp2
+                else:
+                    tp2 = None
+                    qty_tp1_num = quantity_num
+                    qty_tp2_num = 0.0
             else:
                 remainder = quantity_num - (qty_tp1_num + qty_tp2_num)
                 if remainder > 0:
@@ -482,6 +499,14 @@ async def place_futures_order_async(
         qty_tp2_num = 0.0
     qty_tp1 = f"{qty_tp1_num:.{precision_qty}f}"
     qty_tp2 = f"{qty_tp2_num:.{precision_qty}f}"
+
+    if tp2 is not None:
+        print(
+            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+            "– Reparto 20%/80% (qty TP1/TP2):",
+            qty_tp1,
+            qty_tp2,
+        )
 
     # 12) Formatear SL y TPs al tickSize correspondiente
     sl_price = f"{sl:.{precision_price}f}"
