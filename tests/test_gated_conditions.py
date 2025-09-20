@@ -248,7 +248,6 @@ class GatedConditionTests(unittest.TestCase):
             kwargs,
             {
                 'trend_strength': expected_trend_strength,
-                'diff5': expected_diff5,
                 'volume': expected_volume,
                 'volume_threshold': expected_threshold,
                 'body': expected_body,
