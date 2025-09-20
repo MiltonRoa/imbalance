@@ -12,7 +12,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from imbalance import (
     ImbalanceBot,
     place_futures_order_async,
-    DIFF_FACTOR,
     INIT_CANDLES,
     CLOSE_EMA_5M_FACTOR,
     PROGRESS_RATIO_THRESHOLD,
@@ -53,10 +52,15 @@ class DebugStateTests(unittest.TestCase):
             f"Trend: {expected_trend_strength:.6f}",
             printed,
         )
+        self.assertIn("EMAAlign:", printed)
+        self.assertNotIn("Diff5:", printed)
         self.assertEqual(
             bot._last_debug[sym]['trend_strength'],
             expected_trend_strength,
         )
+        self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bullish')
+        self.assertNotIn('diff5', bot._last_debug[sym])
+        self.assertNotIn('atr_factor', bot._last_debug[sym])
 
     def test_logs_close_and_prev_high_low(self):
         bot = ImbalanceBot('k', 's')
@@ -187,6 +191,7 @@ class DebugStateTests(unittest.TestCase):
             return None
 
         atr1m = 2.0
+        bot.atr_values[sym] = 0.75
         with patch('imbalance.aiohttp.ClientSession', return_value=mock_session, create=True):
             with patch('asyncio.create_task', side_effect=dummy_create_task):
                 with patch('imbalance.Client', SimpleNamespace(SIDE_BUY='BUY', SIDE_SELL='SELL')):
@@ -201,7 +206,6 @@ class DebugStateTests(unittest.TestCase):
                             tp1=1.2,
                             tp2=1.3,
                             trend_strength=0.5,
-                            diff5=0.3,
                             close_ema_diff=0.1,
                             close_ema_limit=0.2,
                             close_ema_5m_ratio=1.5,
@@ -215,11 +219,11 @@ class DebugStateTests(unittest.TestCase):
                     )
 
         sent_text = mock_session.data["text"]
-        expected_diff5_lim = (0.3 / 0.5) * float(DIFF_FACTOR)
         self.assertIn(
-            f"Diff5: {0.3:.6f}/{expected_diff5_lim:.6f}",
+            f"ATR5m: {bot.atr_values[sym]:.6f}",
             sent_text,
         )
+        self.assertNotIn("Diff5:", sent_text)
         self.assertNotIn("N_PAE5", sent_text)
         self.assertNotIn("PAE1:", sent_text)
         self.assertNotIn("N_PAE1", sent_text)
