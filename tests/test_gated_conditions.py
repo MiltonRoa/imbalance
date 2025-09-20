@@ -34,6 +34,9 @@ from imbalance import (
     VOLUME_PERCENTILE,
     PROGRESS_RATIO_LOOKBACK,
     PROGRESS_RATIO_THRESHOLD,
+    POSITION_RANGE_LOOKBACK,
+    POSITION_RANGE_LONG_THRESHOLD,
+    POSITION_RANGE_SHORT_THRESHOLD,
     TREND_STRENGTH_THRESHOLD,
     _calc_percentile,
 )
@@ -61,8 +64,12 @@ class GatedConditionTests(unittest.TestCase):
         req = EMA_PERIOD
         bot.symbols = [sym]
         bot.closes_history[sym] = deque([1.0]*req, maxlen=INIT_CANDLES)
-        bot.high_history[sym] = deque([1.0]*3, maxlen=INIT_CANDLES)
-        bot.low_history[sym] = deque([0.5]*3, maxlen=INIT_CANDLES)
+        bot.high_history[sym] = deque(
+            [1.0] * POSITION_RANGE_LOOKBACK, maxlen=INIT_CANDLES
+        )
+        bot.low_history[sym] = deque(
+            [0.5] * POSITION_RANGE_LOOKBACK, maxlen=INIT_CANDLES
+        )
         bot.ema9[sym] = 1.19
         bot.ema26[sym] = 5.0
         bot.ema9_5m[sym] = 1.2
@@ -151,6 +158,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['close_ema'], 0)
         self.assertEqual(c['close_ema_5m'], 0)
         self.assertEqual(c['progress_ratio'], 0)
+        self.assertEqual(c['range_position'], 0)
         self.assertEqual(c['all_ok'], 0)
 
     def test_counters_increment_with_break(self):
@@ -179,6 +187,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['close_ema'], 1)
         self.assertEqual(c['close_ema_5m'], 1)
         self.assertEqual(c['progress_ratio'], 1)
+        self.assertEqual(c['range_position'], 1)
         self.assertEqual(c['all_ok'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
@@ -209,6 +218,13 @@ class GatedConditionTests(unittest.TestCase):
         expected_progress_ratio = (
             closes_list[-1] - closes_list[-(PROGRESS_RATIO_LOOKBACK + 1)]
         ) / (sum(atr_window_vals) / len(atr_window_vals))
+        expected_range_position = bot._last_debug[sym]['range_position']
+        expected_range_threshold = bot._last_debug[sym]['range_position_threshold']
+        self.assertIsNotNone(expected_range_position)
+        self.assertIsNotNone(expected_range_threshold)
+        self.assertGreaterEqual(
+            expected_range_position, expected_range_threshold
+        )
         self.assertEqual(
             bot._last_debug[sym]['volume_threshold'], expected_threshold
         )
@@ -244,6 +260,8 @@ class GatedConditionTests(unittest.TestCase):
                 'close_ema_5m_limit': expected_close_ema_5m_limit,
                 'progress_ratio': expected_progress_ratio,
                 'progress_ratio_threshold': PROGRESS_RATIO_THRESHOLD,
+                'range_position': expected_range_position,
+                'range_position_threshold': expected_range_threshold,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
             },
@@ -252,8 +270,8 @@ class GatedConditionTests(unittest.TestCase):
     def test_signal_blocked_when_progress_ratio_below_threshold(self):
         bot, sym = self._setup_bot()
         tr_window = max(ATR_PERIOD, PROGRESS_RATIO_LOOKBACK)
-        bot.tr_history_1m[sym] = deque([2.0] * tr_window, maxlen=tr_window)
-        bot.atr_values_1m[sym] = 2.0
+        bot.tr_history_1m[sym] = deque([3.0] * tr_window, maxlen=tr_window)
+        bot.atr_values_1m[sym] = 3.0
         bot.last_candle_high[sym] = 1.2
         msg = json.dumps(
             {
@@ -262,7 +280,7 @@ class GatedConditionTests(unittest.TestCase):
                     'k': {
                         'o': '1.0',
                         'c': '1.9',
-                        'h': '3.0',
+                        'h': '1.9',
                         'l': '1.0',
                         'v': '1.2',
                         'x': True,
@@ -288,6 +306,63 @@ class GatedConditionTests(unittest.TestCase):
         self.assertLess(progress_ratio, PROGRESS_RATIO_THRESHOLD)
         c = bot.contadores
         self.assertEqual(c['progress_ratio'], 0)
+        self.assertEqual(c['range_position'], 1)
+        self.assertEqual(c['all_ok'], 0)
+
+    def test_long_blocked_when_range_position_below_threshold(self):
+        bot, sym = self._setup_bot()
+        bot.last_candle_high[sym] = 0.9
+        bot.high_history[sym] = deque(
+            [1.2] * POSITION_RANGE_LOOKBACK, maxlen=INIT_CANDLES
+        )
+        bot.low_history[sym] = deque(
+            [0.5] * POSITION_RANGE_LOOKBACK, maxlen=INIT_CANDLES
+        )
+        bot.closes_history[sym] = deque(
+            [0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.92, 0.95, 0.97],
+            maxlen=INIT_CANDLES,
+        )
+        tr_window = max(ATR_PERIOD, PROGRESS_RATIO_LOOKBACK)
+        bot.tr_history_1m[sym] = deque([0.2] * tr_window, maxlen=tr_window)
+        bot.atr_values_1m[sym] = sum(bot.tr_history_1m[sym]) / len(
+            bot.tr_history_1m[sym]
+        )
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {
+                    'k': {
+                        'o': '0.3',
+                        'c': '1.0',
+                        'h': '1.2',
+                        'l': '0.5',
+                        'v': '1.2',
+                        'x': True,
+                    }
+                },
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        mock_place.assert_not_called()
+        range_pos = bot._last_debug[sym]['range_position']
+        range_thr = bot._last_debug[sym]['range_position_threshold']
+        self.assertIsNotNone(range_pos)
+        self.assertIsNotNone(range_thr)
+        self.assertLess(range_pos, range_thr)
+        c = bot.contadores
+        self.assertEqual(c['range_position'], 0)
         self.assertEqual(c['all_ok'], 0)
 
     def test_long_not_blocked_by_1m_trend(self):
@@ -323,6 +398,16 @@ class GatedConditionTests(unittest.TestCase):
         )
         self._run_reader(bot, ws, patches)
         mock_place.assert_called_once()
+        _, kwargs = mock_place.call_args
+        self.assertIn('range_position', kwargs)
+        self.assertIn('range_position_threshold', kwargs)
+        self.assertGreaterEqual(
+            kwargs['range_position'], kwargs['range_position_threshold']
+        )
+        self.assertEqual(
+            kwargs['range_position_threshold'],
+            float(POSITION_RANGE_LONG_THRESHOLD),
+        )
 
     def test_short_not_blocked_by_1m_trend(self):
         bot, sym = self._setup_bot()
@@ -383,6 +468,15 @@ class GatedConditionTests(unittest.TestCase):
             ),
         )
         self.assertAlmostEqual(kwargs['trend_strength'], expected_trend_strength)
+        self.assertIn('range_position', kwargs)
+        self.assertIn('range_position_threshold', kwargs)
+        self.assertLessEqual(
+            kwargs['range_position'], kwargs['range_position_threshold']
+        )
+        self.assertEqual(
+            kwargs['range_position_threshold'],
+            float(POSITION_RANGE_SHORT_THRESHOLD),
+        )
 
     def test_long_blocked_when_ema_decreases(self):
         bot, sym = self._setup_bot()
