@@ -748,7 +748,7 @@ class ImbalanceBot:
 
         # Contadores de condiciones para depurar señales
         self.contadores = {
-            "diff": 0,
+            "ema_alignment": 0,
             "strong": 0,
             "volume": 0,
             "break": 0,
@@ -814,7 +814,7 @@ class ImbalanceBot:
         c = self.contadores
         print("-" * 40)
         print(
-            f"{sym} – Contadores (ts: {c['timestamp']}) | Diff: {c['diff']} | "
+            f"{sym} – Contadores (ts: {c['timestamp']}) | EMAAlign: {c['ema_alignment']} | "
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"CloseEMA: {c['close_ema']} | "
             f"CloseEMA5m: {c['close_ema_5m']} | PR: {c['progress_ratio']} | "
@@ -1282,7 +1282,7 @@ class ImbalanceBot:
         """
         # Reiniciar contadores cada vez que se filtran símbolos
         self.contadores = {
-            "diff": 0,
+            "ema_alignment": 0,
             "strong": 0,
             "volume": 0,
             "break": 0,
@@ -2059,13 +2059,19 @@ class ImbalanceBot:
                                 if ema9_5 is not None and ema26_5 is not None
                                 else 0
                             )
-                            atr_factor = atr_5m * float(DIFF_FACTOR)
+                            ema_alignment_ok = False
+                            if ema9_5 is not None and ema26_5 is not None:
+                                if direction == "long":
+                                    ema_alignment_ok = ema9_5 > ema26_5
+                                elif direction == "short":
+                                    ema_alignment_ok = ema9_5 < ema26_5
+
                             self._last_debug.setdefault(sym, {}).update(
                                 {
                                     "ema9_5": ema9_5,
                                     "ema26_5": ema26_5,
                                     "diff5": diff5,
-                                    "diff5_limit": atr_factor,
+                                    "ema_alignment": ema_alignment_ok,
                                     "direction": direction,
                                 }
                             )
@@ -2076,16 +2082,7 @@ class ImbalanceBot:
                                 and ema9_5 is not None
                                 and ema26_5 is not None
                             ):
-                                if direction == "long":
-                                    passed_diff = (
-                                        ema9_5 > ema26_5 and diff5 >= atr_factor
-                                    )
-                                elif direction == "short":
-                                    passed_diff = (
-                                        ema9_5 < ema26_5 and diff5 >= atr_factor
-                                    )
-                                else:
-                                    passed_diff = False
+                                passed_ema_alignment = ema_alignment_ok
 
                                 if break_long:
                                     passed_strong = (
@@ -2122,8 +2119,8 @@ class ImbalanceBot:
 
                                 if passed_strong:
                                     self.contadores["strong"] += 1
-                                if passed_diff:
-                                    self.contadores["diff"] += 1
+                                if passed_ema_alignment:
+                                    self.contadores["ema_alignment"] += 1
                                 if passed_volume:
                                     self.contadores["volume"] += 1
                                 if passed_close_ema:
@@ -2136,7 +2133,7 @@ class ImbalanceBot:
                                     self.contadores["range_position"] += 1
 
                                 if (
-                                    passed_diff
+                                    passed_ema_alignment
                                     and passed_strong
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_close_ema
@@ -2162,7 +2159,7 @@ class ImbalanceBot:
                                     )
 
                                 print(
-                                    f"{sym} – diff ok? {passed_diff} (total diff: {self.contadores['diff']}) dir: {direction}",
+                                    f"{sym} – EMA alignment ok? {passed_ema_alignment} (total EMA alignment: {self.contadores['ema_alignment']}) dir: {direction}",
                                 )
                                 print(
                                     f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
@@ -2209,7 +2206,7 @@ class ImbalanceBot:
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
                                 if (
-                                    passed_diff
+                                    passed_ema_alignment
                                     and passed_strong
                                     and (not volume_filter_applied or passed_volume)
                                     and passed_close_ema
