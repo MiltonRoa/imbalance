@@ -29,13 +29,10 @@ symbol.
 
 Signals are generated in real time when the 1‑minute EMA conditions trigger.
 Once this occurs, the bot requires that on the 1‑minute chart EMA₉ sits
-above EMA₂₆ for longs (below for shorts) and that the 5‑minute EMAs confirm
-the direction.
-
-
-The bot also requires the distance between the 5‑minute EMA₉ and EMA₂₆ to
-exceed a configurable minimum. This threshold is controlled by
-`DIFF_FACTOR` (default `0.6`).
+above EMA₂₆ for longs (below for shorts) and that the 5‑minute EMA₉/EMA₂₆
+pair is aligned in the same direction. The entry condition now depends
+exclusively on that EMA 9/26 alignment on the 5‑minute timeframe—no
+additional distance threshold is applied.
 
 
 Al abrir una operación se calculan el `STOP_MARKET` y los objetivos de

@@ -26,7 +26,6 @@ from imbalance import (
     INIT_CANDLES,
     ATR_PERIOD,
     BODY_RATIO_MIN,
-    DIFF_FACTOR,
     MIN_VOLUME_HISTORY,
     CLOSE_EMA_ATR_FACTOR,
     CLOSE_EMA_5M_FACTOR,
@@ -182,6 +181,8 @@ class GatedConditionTests(unittest.TestCase):
         c = bot.contadores
         self.assertEqual(c['break'], 1)
         self.assertEqual(c['ema_alignment'], 1)
+        self.assertTrue(bot._last_debug[sym]['ema_alignment'])
+        self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bullish')
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['close_ema'], 1)
@@ -523,11 +524,11 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         self.assertEqual(bot.contadores['break'], 1)
 
-    def test_diff_very_large_allows_entry(self):
+    def test_long_allows_entry_with_small_ema_alignment(self):
         bot, sym = self._setup_bot()
-        atr5 = bot.atr_values[sym]
-        diff_exceeds = atr5 * float(DIFF_FACTOR) * 5
-        bot.ema9_5m[sym] = bot.ema26_5m[sym] + diff_exceeds
+        bot.ema26_5m[sym] = 1.0
+        bot.ema9_5m[sym] = 1.01  # Diff smaller than the previous ATR-based gate
+        bot.ema9_5m_hist[sym] = deque([1.0, 1.01], maxlen=2)
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
@@ -549,6 +550,39 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         mock_place.assert_called_once()
         self.assertEqual(bot.contadores['ema_alignment'], 1)
+        self.assertTrue(bot._last_debug[sym]['ema_alignment'])
+        self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bullish')
+
+    def test_short_allows_entry_with_small_ema_alignment(self):
+        bot, sym = self._setup_bot()
+        bot.ema26_5m[sym] = 1.0
+        bot.ema9_5m[sym] = 0.99
+        bot.ema9_5m_hist[sym] = deque([1.1, 0.99], maxlen=2)
+        bot.ema9[sym] = 0.6
+        bot.last_oc_5m[sym] = {"open": 1.0, "close": 0.6, "high": 1.1, "low": 0.5}
+        msg = json.dumps(
+            {
+                'stream': sym.lower() + '@kline_1m',
+                'data': {'k': {'o': '1.5', 'c': '0.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}},
+            }
+        )
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        mock_place.assert_called_once()
+        self.assertEqual(bot.contadores['ema_alignment'], 1)
+        self.assertTrue(bot._last_debug[sym]['ema_alignment'])
+        self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bearish')
 
     def test_volume_filter_skipped_without_history(self):
         bot, sym = self._setup_bot()
