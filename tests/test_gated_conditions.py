@@ -152,7 +152,7 @@ class GatedConditionTests(unittest.TestCase):
         mock_place.assert_not_called()
         c = bot.contadores
         self.assertEqual(c['break'], 0)
-        self.assertEqual(c['diff'], 0)
+        self.assertEqual(c['ema_alignment'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['volume'], 0)
         self.assertEqual(c['close_ema'], 0)
@@ -181,7 +181,7 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         c = bot.contadores
         self.assertEqual(c['break'], 1)
-        self.assertEqual(c['diff'], 1)
+        self.assertEqual(c['ema_alignment'], 1)
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['volume'], 1)
         self.assertEqual(c['close_ema'], 1)
@@ -549,7 +549,7 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         mock_place.assert_called_once()
-        self.assertEqual(bot.contadores['diff'], 1)
+        self.assertEqual(bot.contadores['ema_alignment'], 1)
 
     def test_volume_filter_skipped_without_history(self):
         bot, sym = self._setup_bot()
