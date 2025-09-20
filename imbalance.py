@@ -190,7 +190,6 @@ async def place_futures_order_async(
     tp1,
     tp2=None,
     trend_strength=None,
-    diff5=None,
     volume=None,
     volume_threshold=None,
     body=None,
@@ -232,21 +231,14 @@ async def place_futures_order_async(
     # 1) Notificar a Telegram (si falla, se ignora)
     try:
         async with aiohttp.ClientSession() as session:
-            diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
             trend_strength_str = (
                 f"{trend_strength:.6f}" if trend_strength is not None else "None"
             )
-            atr_5m = (
-                diff5 / trend_strength
-                if diff5 is not None and trend_strength not in (None, 0)
-                else None
-            )
-            atr_5m_str = f"{atr_5m:.6f}" if atr_5m is not None else "None"
-            diff5_limit = (
-                atr_5m * float(DIFF_FACTOR) if atr_5m is not None else None
-            )
-            diff5_lim_str = (
-                f"{diff5_limit:.6f}" if diff5_limit is not None else "None"
+            atr_5m = bot.atr_values.get(sym) if hasattr(bot, "atr_values") else None
+            atr_5m_str = (
+                f"{atr_5m:.6f}"
+                if atr_5m is not None
+                else "None"
             )
             vol_str = f"{volume:.6f}" if volume is not None else "None"
             threshold_str = (
@@ -313,7 +305,7 @@ async def place_futures_order_async(
                                     else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
-                                + f"Trend: {trend_strength_str} | ATR5m: {atr_5m_str} | Diff5: {diff5_str}/{diff5_lim_str} | "
+                                + f"Trend: {trend_strength_str} | ATR5m: {atr_5m_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} | "
@@ -887,27 +879,36 @@ class ImbalanceBot:
 
         ema9_5 = self.ema9_5m.get(sym)
         ema26_5 = self.ema26_5m.get(sym)
-        diff5 = (
+        atr_5m = self.atr_values.get(sym, 0)
+        ema_gap = (
             abs(ema9_5 - ema26_5)
             if ema9_5 is not None and ema26_5 is not None
             else None
         )
-        atr_5m = self.atr_values.get(sym, 0)
         trend_strength = (
-            diff5 / atr_5m if diff5 is not None and atr_5m > 0 else None
+            ema_gap / atr_5m if ema_gap is not None and atr_5m > 0 else None
         )
         trend_strength_str = (
             f"{trend_strength:.6f}" if trend_strength is not None else "None"
         )
-        diff5_str = f"{diff5:.6f}" if diff5 is not None else "None"
-        atr_factor = atr_5m * float(DIFF_FACTOR)
 
-        last = {
-            **last,
+        ema_alignment_state = None
+        if ema9_5 is not None and ema26_5 is not None:
+            if ema9_5 > ema26_5:
+                ema_alignment_state = "bullish"
+            elif ema9_5 < ema26_5:
+                ema_alignment_state = "bearish"
+            else:
+                ema_alignment_state = "flat"
+
+        updated_values = {
             "trend_strength": trend_strength,
-            "atr_factor": atr_factor,
             "atr_5m": atr_5m,
         }
+        if ema_alignment_state is not None:
+            updated_values["ema_alignment_state"] = ema_alignment_state
+
+        last = {**last, **updated_values}
         self._last_debug[sym] = last
 
         threshold = self.volume_threshold.get(sym, 0)
@@ -978,8 +979,6 @@ class ImbalanceBot:
             else "None"
         )
         range_position_dir_str = range_position_direction or "None"
-        t_diff_str = f"{atr_factor:.6f}"
-
         prev_high_1m = self.last_candle_high.get(sym)
         prev_low_1m = self.last_candle_low.get(sym)
         close_str = f"{close_price:.6f}" if close_price is not None else "None"
@@ -989,14 +988,29 @@ class ImbalanceBot:
         prev_low_str = f"{prev_low_1m:.6f}" if prev_low_1m is not None else "None"
 
         atr_5m_str = f"{atr_5m:.6f}"
+        ema_alignment_ok = last.get("ema_alignment")
+        direction = last.get("direction")
+        ema_alignment_state = last.get("ema_alignment_state")
+        if ema_alignment_state is None:
+            ema_alignment_str = "None"
+        else:
+            status = None
+            if ema_alignment_ok is not None:
+                status = "ok" if ema_alignment_ok else "mismatch"
+            if status and direction:
+                ema_alignment_str = f"{ema_alignment_state} ({status} for {direction})"
+            elif status:
+                ema_alignment_str = f"{ema_alignment_state} ({status})"
+            else:
+                ema_alignment_str = ema_alignment_state
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] Close1m: {close_str} "
             f"PrevHigh1m: {prev_high_str} PrevLow1m: {prev_low_str} "
             f"ATR5m: {atr_5m_str} "
-            f"Diff5: {diff5_str} T_Diff: {t_diff_str} "
             f"Trend: {trend_strength_str} "
+            f"EMAAlign: {ema_alignment_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
@@ -2066,15 +2080,27 @@ class ImbalanceBot:
                                 elif direction == "short":
                                     ema_alignment_ok = ema9_5 < ema26_5
 
+                            ema_alignment_state = None
+                            if ema9_5 is not None and ema26_5 is not None:
+                                if ema9_5 > ema26_5:
+                                    ema_alignment_state = "bullish"
+                                elif ema9_5 < ema26_5:
+                                    ema_alignment_state = "bearish"
+                                else:
+                                    ema_alignment_state = "flat"
+
                             self._last_debug.setdefault(sym, {}).update(
                                 {
                                     "ema9_5": ema9_5,
                                     "ema26_5": ema26_5,
-                                    "diff5": diff5,
                                     "ema_alignment": ema_alignment_ok,
                                     "direction": direction,
                                 }
                             )
+                            if ema_alignment_state is not None:
+                                self._last_debug[sym][
+                                    "ema_alignment_state"
+                                ] = ema_alignment_state
 
                             if (
                                 now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
@@ -2263,7 +2289,6 @@ class ImbalanceBot:
                                             tp1,
                                             tp2,
                                             trend_strength=trend_strength,
-                                            diff5=diff5,
                                             volume=volume,
                                             volume_threshold=threshold,
                                             body=body,
@@ -2347,13 +2372,17 @@ class ImbalanceBot:
                     self.atr_pct_values[sym] = atr / close_5m if close_5m else 0.0
                     self.prev_close_5m[sym] = close_5m
 
-                    diff5 = abs(ema9_new - ema26_new)
-                    atr_factor = atr * float(DIFF_FACTOR)
+                    if ema9_new > ema26_new:
+                        ema_alignment_state = "bullish"
+                    elif ema9_new < ema26_new:
+                        ema_alignment_state = "bearish"
+                    else:
+                        ema_alignment_state = "flat"
                     print(
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
                         f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
-                        f"EMA50_5m: {ema50_new:.6f} Diff5: {diff5:.6f} ATR5: {atr:.6f} "
-                        f"ATRxF: {atr_factor:.6f}"
+                        f"EMA50_5m: {ema50_new:.6f} ATR5: {atr:.6f} "
+                        f"EMAAlign: {ema_alignment_state}"
                     )
             else:
                 self._debug_state(sym)
