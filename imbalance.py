@@ -234,6 +234,7 @@ async def place_futures_order_async(
                 if diff5 is not None and trend_strength not in (None, 0)
                 else None
             )
+            atr_5m_str = f"{atr_5m:.6f}" if atr_5m is not None else "None"
             diff5_limit = (
                 atr_5m * float(DIFF_FACTOR) if atr_5m is not None else None
             )
@@ -295,7 +296,7 @@ async def place_futures_order_async(
                                     else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
-                                + f"Trend: {trend_strength_str} | Diff5: {diff5_str}/{diff5_lim_str} | "
+                                + f"Trend: {trend_strength_str} | ATR5m: {atr_5m_str} | Diff5: {diff5_str}/{diff5_lim_str} | "
                                 + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} | "
@@ -885,6 +886,7 @@ class ImbalanceBot:
             **last,
             "trend_strength": trend_strength,
             "atr_factor": atr_factor,
+            "atr_5m": atr_5m,
         }
         self._last_debug[sym] = last
 
@@ -955,10 +957,13 @@ class ImbalanceBot:
         )
         prev_low_str = f"{prev_low_1m:.6f}" if prev_low_1m is not None else "None"
 
+        atr_5m_str = f"{atr_5m:.6f}"
+
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] Close1m: {close_str} "
             f"PrevHigh1m: {prev_high_str} PrevLow1m: {prev_low_str} "
+            f"ATR5m: {atr_5m_str} "
             f"Diff5: {diff5_str} T_Diff: {t_diff_str} "
             f"Trend: {trend_strength_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
