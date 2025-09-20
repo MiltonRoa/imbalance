@@ -199,9 +199,6 @@ async def place_futures_order_async(
     progress_ratio_threshold=None,
     prev_high=None,
     prev_low=None,
-    slope_actual=None,
-    slope_prev=None,
-    slope_delta=None,
 ):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y dos órdenes
@@ -223,22 +220,7 @@ async def place_futures_order_async(
     ts_str = (
         f"{trend_strength:.6f}" if trend_strength is not None else "None"
     )
-    slope_actual_str = (
-        f"{slope_actual:.6f}" if slope_actual is not None else "None"
-    )
-    slope_prev_str = f"{slope_prev:.6f}" if slope_prev is not None else "None"
-    slope_delta_str = (
-        f"{slope_delta:.6f}" if slope_delta is not None else "None"
-    )
-
     print(now_str, "– trend_strength:", ts_str)
-    print(
-        now_str,
-        "– slope:",
-        slope_actual_str,
-        slope_prev_str,
-        slope_delta_str,
-    )
 
     # 1) Notificar a Telegram (si falla, se ignora)
     try:
@@ -294,9 +276,6 @@ async def place_futures_order_async(
             prev_low_str = (
                 f"{prev_low:.6f}" if prev_low is not None else "None"
             )
-            slope_text = (
-                f"{slope_actual_str}/{slope_prev_str}/{slope_delta_str}"
-            )
             # Entry se usa como precio de cierre de la vela de 1m
             entry_str = f"{entry:.6f}"
             close1m_str = entry_str
@@ -323,8 +302,7 @@ async def place_futures_order_async(
                                 + f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"PR: {progress_ratio_str}/{progress_ratio_threshold_str} | "
-                                + f"ATR1m: {atr1m_str} | "
-                                + f"Slope: {slope_text}"
+                                + f"ATR1m: {atr1m_str}"
                             ),
                         },
                     )
@@ -732,9 +710,6 @@ class ImbalanceBot:
         self.ema50_5m = {}
         self.ema9_5m_hist = {}
 
-        # Historial de EMA9 (1m)
-        self.ema9_1m_hist = {}
-
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m = {}
         self.prev_close_5m = {}
@@ -762,7 +737,6 @@ class ImbalanceBot:
             "close_ema": 0,
             "close_ema_5m": 0,
             "progress_ratio": 0,
-            "slope_diff": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -825,7 +799,6 @@ class ImbalanceBot:
             f"Strong: {c['strong']} | Vol: {c['volume']} | "
             f"CloseEMA: {c['close_ema']} | "
             f"CloseEMA5m: {c['close_ema_5m']} | PR: {c['progress_ratio']} | "
-            f"Slope: {c['slope_diff']} | "
             f"AllOk: {c['all_ok']} | Break: {c['break']}"
         )
         print("-" * 40)
@@ -883,11 +856,6 @@ class ImbalanceBot:
         close_ema_5m_limit = last.get("close_ema_5m_limit")
         progress_ratio = last.get("progress_ratio")
         progress_ratio_threshold = last.get("progress_ratio_threshold")
-
-        slope_delta = last.get("slope_delta")
-        slope_delta_str = (
-            f"{slope_delta:.6f}" if slope_delta is not None else "None"
-        )
 
         open_5m = last.get("open_5m")
         close_5m = last.get("close_5m")
@@ -999,7 +967,6 @@ class ImbalanceBot:
             f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
             f"PR: {progress_ratio_str}/{progress_ratio_threshold_str} "
-            f"SlopeΔ: {slope_delta_str} "
             f"Vol: {vol_str} min {threshold_str} ",
         )
 
@@ -1287,7 +1254,6 @@ class ImbalanceBot:
             "close_ema": 0,
             "close_ema_5m": 0,
             "progress_ratio": 0,
-            "slope_diff": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -1423,9 +1389,6 @@ class ImbalanceBot:
         self.ema9_5m_hist = {
             s: self.ema9_5m_hist.get(s, deque(maxlen=2)) for s in self.symbols
         }
-        self.ema9_1m_hist = {
-            s: self.ema9_1m_hist.get(s, deque(maxlen=3)) for s in self.symbols
-        }
         self.ema50 = {s: self.ema50.get(s) for s in self.symbols}
 
         # 4) Inicializar estructuras por símbolo
@@ -1559,27 +1522,22 @@ class ImbalanceBot:
                 ema9_tmp = None
                 ema26_tmp = None
                 ema50_tmp = None
-                ema9_seq = []
                 if len(closes) >= EMA_PERIOD:
                     ema9_tmp = sum(closes[:EMA_PERIOD]) / EMA_PERIOD
-                    ema9_seq.append(ema9_tmp)
                     start_idx = EMA_PERIOD
                     if len(closes) >= 26:
                         for price in closes[EMA_PERIOD:26]:
                             ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
-                            ema9_seq.append(ema9_tmp)
                         ema26_tmp = sum(closes[:26]) / 26
                         start_idx = 26
                         if len(closes) >= 50:
                             for price in closes[26:50]:
                                 ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
-                                ema9_seq.append(ema9_tmp)
                                 ema26_tmp = price * (2 / 27) + ema26_tmp * (1 - 2 / 27)
                             ema50_tmp = sum(closes[:50]) / 50
                             start_idx = 50
                     for price in closes[start_idx:]:
                         ema9_tmp = price * (2 / 10) + ema9_tmp * (1 - 2 / 10)
-                        ema9_seq.append(ema9_tmp)
                         if ema26_tmp is not None:
                             ema26_tmp = price * (2 / 27) + ema26_tmp * (1 - 2 / 27)
                         if ema50_tmp is not None:
@@ -1588,10 +1546,6 @@ class ImbalanceBot:
                 self.ema9[s] = ema9_tmp
                 self.ema26[s] = ema26_tmp
                 self.ema50[s] = ema50_tmp
-                if ema9_seq:
-                    self.ema9_1m_hist[s] = deque(ema9_seq[-3:], maxlen=3)
-                else:
-                    self.ema9_1m_hist[s] = deque(maxlen=3)
                 volume_history_tmp[s] = deque(
                     vols_1m[-VOLUME_WINDOW:], maxlen=VOLUME_WINDOW
                 )
@@ -1658,9 +1612,6 @@ class ImbalanceBot:
             for s in self.symbols
         }
         self.last_volume = {s: last_volume_tmp.get(s) for s in self.symbols}
-        self.ema9_1m_hist = {
-            s: self.ema9_1m_hist.get(s, deque(maxlen=3)) for s in self.symbols
-        }
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -1845,39 +1796,6 @@ class ImbalanceBot:
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
                         self.ema50[sym] = ema50_tmp
-
-                        hist9_1m = self.ema9_1m_hist.setdefault(sym, deque(maxlen=3))
-                        hist9_1m.append(ema9_tmp)
-
-                        slope_actual = slope_prev = slope_delta = None
-                        if len(hist9_1m) >= 3:
-                            slope_prev = hist9_1m[-2] - hist9_1m[-3]
-                            slope_actual = hist9_1m[-1] - hist9_1m[-2]
-                            slope_delta = slope_actual - slope_prev
-                            print(
-                                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                f"[DEBUG_slope] {sym} now: {slope_actual:.6f} "
-                                f"prev: {slope_prev:.6f} delta: {slope_delta:.6f}",
-                            )
-                        slope_filter_applied = slope_delta is not None and direction
-                        passed_slope = not slope_filter_applied
-                        if slope_filter_applied:
-                            if direction == "long":
-                                passed_slope = slope_delta > 0
-                            else:
-                                passed_slope = slope_delta < 0
-                            if passed_slope:
-                                self.contadores["slope_diff"] += 1
-
-                        self._last_debug.setdefault(sym, {}).update(
-                            {
-                                "slope_actual": slope_actual,
-                                "slope_prev": slope_prev,
-                                "slope_delta": slope_delta,
-                                "passed_slope": passed_slope,
-                                "slope_filter_applied": slope_filter_applied,
-                            }
-                        )
 
                         close_ema_diff = abs(close_price - ema9_tmp)
                         close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * atr_1m
@@ -2081,7 +1999,6 @@ class ImbalanceBot:
                                     and passed_close_ema
                                     and passed_close_ema_5m
                                     and passed_progress_ratio
-                                    and passed_slope
                                 ):
                                     self.contadores["all_ok"] += 1
 
@@ -2115,17 +2032,6 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – closeEMA5m ok? {passed_close_ema_5m}"
                                 )
-                                slope_delta_str = (
-                                    f"{slope_delta:.6f}"
-                                    if slope_delta is not None
-                                    else "None"
-                                )
-                                print(
-                                    f"{sym} – slope ok? {passed_slope} "
-                                    f"(total slope: {self.contadores['slope_diff']}) "
-                                    f"Δ: {slope_delta_str} "
-                                    f"applied: {slope_filter_applied}"
-                                )
                                 pr_val_str = (
                                     f"{progress_ratio:.6f}"
                                     if progress_ratio is not None
@@ -2150,7 +2056,6 @@ class ImbalanceBot:
                                     and passed_close_ema
                                     and passed_close_ema_5m
                                     and passed_progress_ratio
-                                    and passed_slope
                                     and self.puede_entrar(sym, close_time)
                                 ):
                                     atr_5m = self.atr_values.get(sym, 0)
@@ -2215,9 +2120,6 @@ class ImbalanceBot:
                                             progress_ratio_threshold=progress_ratio_threshold,
                                             prev_high=prev_high,
                                             prev_low=prev_low,
-                                            slope_actual=slope_actual,
-                                            slope_prev=slope_prev,
-                                            slope_delta=slope_delta,
                                         )
                                     )
                                     self._track_order_task(task, sym, now_ts)
