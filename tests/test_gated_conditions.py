@@ -247,6 +247,9 @@ class GatedConditionTests(unittest.TestCase):
                 'progress_ratio_threshold': PROGRESS_RATIO_THRESHOLD,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
+                'slope_actual': None,
+                'slope_prev': None,
+                'slope_delta': None,
             },
         )
 
