@@ -117,6 +117,17 @@ class DebugStateTests(unittest.TestCase):
         )
         self.assertEqual(bot._last_debug[sym]['progress_ratio'], 0.6)
 
+    def test_debug_state_logs_slope_delta(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+        bot._last_debug[sym] = {
+            'slope_delta': 0.123456,
+        }
+        with patch('builtins.print') as mock_print:
+            bot._debug_state(sym)
+        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
+        self.assertIn("SlopeΔ: 0.123456", printed)
+
     def test_body_ratio_positive_with_reversed_high_low(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -211,6 +222,9 @@ class DebugStateTests(unittest.TestCase):
                             progress_ratio_threshold=PROGRESS_RATIO_THRESHOLD,
                             prev_high=1.1,
                             prev_low=0.9,
+                            slope_actual=0.02,
+                            slope_prev=0.01,
+                            slope_delta=0.005,
                         )
                     )
 
@@ -234,6 +248,10 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("BodyRatio5m", sent_text)
         self.assertIn(
             f"PR: {0.75:.6f}/{PROGRESS_RATIO_THRESHOLD:.6f}",
+            sent_text,
+        )
+        self.assertIn(
+            "Slope: 0.020000/0.010000/0.005000",
             sent_text,
         )
         self.assertNotIn("CloseEMA: None/None", sent_text)
@@ -318,6 +336,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("PrevHigh1m: 1.200000", sent_text)
         self.assertIn("PrevLow1m: 0.800000", sent_text)
         self.assertIn("PR: None/None", sent_text)
+        self.assertIn("Slope: None/None/None", sent_text)
 
 
 if __name__ == '__main__':
