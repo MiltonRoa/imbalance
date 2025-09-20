@@ -61,6 +61,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bullish')
         self.assertNotIn('diff5', bot._last_debug[sym])
         self.assertNotIn('atr_factor', bot._last_debug[sym])
+        self.assertNotIn('diff_threshold', bot._last_debug[sym])
 
     def test_logs_close_and_prev_high_low(self):
         bot = ImbalanceBot('k', 's')
@@ -192,6 +193,12 @@ class DebugStateTests(unittest.TestCase):
 
         atr1m = 2.0
         bot.atr_values[sym] = 0.75
+        bot._last_debug[sym] = {
+            'ema_alignment': True,
+            'ema_alignment_state': 'bullish',
+            'direction': 'long',
+        }
+
         with patch('imbalance.aiohttp.ClientSession', return_value=mock_session, create=True):
             with patch('asyncio.create_task', side_effect=dummy_create_task):
                 with patch('imbalance.Client', SimpleNamespace(SIDE_BUY='BUY', SIDE_SELL='SELL')):
