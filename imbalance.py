@@ -1289,6 +1289,7 @@ class ImbalanceBot:
             "close_ema": 0,
             "close_ema_5m": 0,
             "progress_ratio": 0,
+            "range_position": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
