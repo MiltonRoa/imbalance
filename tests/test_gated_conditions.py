@@ -68,7 +68,6 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema9_5m[sym] = 1.2
         bot.ema26_5m[sym] = 0.8
         bot.ema9_5m_hist[sym] = deque([1.0, 1.2], maxlen=2)
-        bot.ema9_1m_hist[sym] = deque([1.0, 1.2], maxlen=2)
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
         tr_window = max(ATR_PERIOD, PROGRESS_RATIO_LOOKBACK)
@@ -247,9 +246,6 @@ class GatedConditionTests(unittest.TestCase):
                 'progress_ratio_threshold': PROGRESS_RATIO_THRESHOLD,
                 'prev_high': expected_prev_high,
                 'prev_low': expected_prev_low,
-                'slope_actual': None,
-                'slope_prev': None,
-                'slope_delta': None,
             },
         )
 
