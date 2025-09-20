@@ -1555,6 +1555,51 @@ class ImbalanceBot:
 
                 closes = list(self.closes_history[s])
 
+                range_position = None
+                range_position_threshold = None
+                range_position_direction = None
+                high_max = None
+                low_min = None
+                span = None
+                if (
+                    closes
+                    and len(self.high_history[s]) >= POSITION_RANGE_LOOKBACK
+                    and len(self.low_history[s]) >= POSITION_RANGE_LOOKBACK
+                ):
+                    recent_highs = list(self.high_history[s])[
+                        -POSITION_RANGE_LOOKBACK:
+                    ]
+                    recent_lows = list(self.low_history[s])[-POSITION_RANGE_LOOKBACK:]
+                    if recent_highs and recent_lows:
+                        high_max = max(recent_highs)
+                        low_min = min(recent_lows)
+                        span = high_max - low_min
+                        if span > 0:
+                            last_close = closes[-1]
+                            range_position = (last_close - low_min) / span
+                            if range_position >= float(
+                                POSITION_RANGE_LONG_THRESHOLD
+                            ):
+                                range_position_threshold = float(
+                                    POSITION_RANGE_LONG_THRESHOLD
+                                )
+                                range_position_direction = "long"
+                            elif range_position <= float(
+                                POSITION_RANGE_SHORT_THRESHOLD
+                            ):
+                                range_position_threshold = float(
+                                    POSITION_RANGE_SHORT_THRESHOLD
+                                )
+                                range_position_direction = "short"
+
+                self._last_debug.setdefault(s, {}).update(
+                    {
+                        "range_position": range_position,
+                        "range_position_threshold": range_position_threshold,
+                        "range_position_direction": range_position_direction,
+                    }
+                )
+
                 ema9_tmp = None
                 ema26_tmp = None
                 ema50_tmp = None
