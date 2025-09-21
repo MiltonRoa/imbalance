@@ -71,6 +71,24 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn('PrevHigh1m', printed)
         self.assertNotIn('PrevLow1m', printed)
 
+    def test_debug_state_logs_ema_1m_values(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+
+        with patch('builtins.print') as mock_print:
+            bot._debug_state(sym, ema9_1m=1.2345, ema26_1m=2.3456)
+
+        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
+        self.assertIn('EMA9_1m: 1.234500', printed)
+        self.assertIn('EMA26_1m: 2.345600', printed)
+
+        with patch('builtins.print') as mock_print:
+            bot._debug_state(sym)
+
+        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
+        self.assertIn('EMA9_1m: 1.234500', printed)
+        self.assertIn('EMA26_1m: 2.345600', printed)
+
     def test_debug_state_does_not_log_body_ratio_5m(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'

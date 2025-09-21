@@ -729,24 +729,24 @@ class ImbalanceBot:
         ema26_1m=None,
     ):
         """Imprime los valores actuales de los indicadores principales."""
-        last = self._last_debug.get(sym, {})
+        previous_values = self._last_debug.get(sym, {})
         if close_price is None:
-            close_price = last.get("close_price")
+            close_price = previous_values.get("close_price")
         if open_price is None:
-            open_price = last.get("open_price")
+            open_price = previous_values.get("open_price")
         if high_val is None:
-            high_val = last.get("high_val")
+            high_val = previous_values.get("high_val")
         if low_val is None:
-            low_val = last.get("low_val")
+            low_val = previous_values.get("low_val")
         if ema9_1m is None:
-            ema9_1m = last.get("ema9_1m")
+            ema9_1m = previous_values.get("ema9_1m")
         if ema26_1m is None:
-            ema26_1m = last.get("ema26_1m")
+            ema26_1m = previous_values.get("ema26_1m")
 
-        open_5m = last.get("open_5m")
-        close_5m = last.get("close_5m")
-        high_5m = last.get("high_5m")
-        low_5m = last.get("low_5m")
+        open_5m = previous_values.get("open_5m")
+        close_5m = previous_values.get("close_5m")
+        high_5m = previous_values.get("high_5m")
+        low_5m = previous_values.get("low_5m")
 
         ema9_5 = self.ema9_5m.get(sym)
         ema26_5 = self.ema26_5m.get(sym)
@@ -778,9 +778,12 @@ class ImbalanceBot:
         }
         if ema_alignment_state is not None:
             updated_values["ema_alignment_state"] = ema_alignment_state
+        if ema9_1m is not None:
+            updated_values["ema9_1m"] = ema9_1m
+        if ema26_1m is not None:
+            updated_values["ema26_1m"] = ema26_1m
 
-        last = {**last, **updated_values}
-        self._last_debug[sym] = last
+        last = {**previous_values, **updated_values}
 
         body = last.get("body")
         body_ratio = last.get("body_ratio")
@@ -797,22 +800,29 @@ class ImbalanceBot:
                 if rng
                 else Decimal("0")
             )
-            self._last_debug[sym] = {
-                **last,
+            updates = {
                 "close_price": close_price,
                 "open_price": open_price,
                 "high_val": high_val,
                 "low_val": low_val,
                 "body": body,
                 "body_ratio": body_ratio,
-                "ema9_1m": ema9_1m,
-                "ema26_1m": ema26_1m,
             }
+            if ema9_1m is not None:
+                updates["ema9_1m"] = ema9_1m
+            if ema26_1m is not None:
+                updates["ema26_1m"] = ema26_1m
+            last.update(updates)
+
+        self._last_debug[sym] = last
 
         body_ratio_str = (
             f"{body_ratio:.6f}" if body_ratio is not None else "None"
         )
         close_str = f"{close_price:.6f}" if close_price is not None else "None"
+
+        ema9_1m_str = f"{ema9_1m:.6f}" if ema9_1m is not None else "None"
+        ema26_1m_str = f"{ema26_1m:.6f}" if ema26_1m is not None else "None"
 
         atr_5m_str = f"{atr_5m:.6f}"
         ema_alignment_ok = last.get("ema_alignment")
@@ -836,6 +846,8 @@ class ImbalanceBot:
             f"[DEBUG_reader] Close1m: {close_str} "
             f"ATR5m: {atr_5m_str} "
             f"Trend: {trend_strength_str} "
+            f"EMA9_1m: {ema9_1m_str} "
+            f"EMA26_1m: {ema26_1m_str} "
             f"EMAAlign: {ema_alignment_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
         )
