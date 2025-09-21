@@ -440,14 +440,14 @@ async def place_futures_order_async(
                 quantity,
             )
 
-    # 11) Calcular cantidades parciales para TP1 (20 %) y TP2 (80 %)
+    # 11) Calcular cantidades parciales para TP1 (30 %) y TP2 (70 %)
     if tp2 is not None:
         if quantity_num < 2 * step_size:
             tp2 = None
             qty_tp1_num = math.floor(quantity_num / step_size) * step_size
             qty_tp2_num = 0.0
         else:
-            qty_tp1_num = math.floor((quantity_num * 0.2) / step_size) * step_size
+            qty_tp1_num = math.floor((quantity_num * 0.3) / step_size) * step_size
             qty_tp2_num = quantity_num - qty_tp1_num
             qty_tp2_num = math.floor(qty_tp2_num / step_size) * step_size
 
@@ -484,7 +484,7 @@ async def place_futures_order_async(
     if tp2 is not None:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "– Reparto 20%/80% (qty TP1/TP2):",
+            "– Reparto 30%/70% (qty TP1/TP2):",
             qty_tp1,
             qty_tp2,
         )
