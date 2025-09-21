@@ -78,8 +78,6 @@ class TPQuantitySplitTests(unittest.TestCase):
                 sl=99000,
                 tp1=101000,
                 tp2=102000,
-                prev_high=101500,
-                prev_low=99500,
             )
         )
 
@@ -102,8 +100,6 @@ class TPQuantitySplitTests(unittest.TestCase):
                 sl=19000,
                 tp1=21000,
                 tp2=22000,
-                prev_high=20500,
-                prev_low=19500,
             )
         )
 
