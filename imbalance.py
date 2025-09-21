@@ -92,14 +92,6 @@ TR_HISTORY_1M_MAXLEN = ATR_PERIOD
 # Número de velas consecutivas para el filtro direccional
 # (se usaba para el filtro direccional, pero se eliminó)
 
-# Parámetros para el filtro de volumen basados en percentiles
-VOLUME_PERCENTILE = 60  # percentil requerido
-VOLUME_WINDOW = 50  # cantidad de velas para el cálculo
-
-# Mínimo de valores de historial de volumen requeridos antes de aplicar
-# el filtro de volumen
-MIN_VOLUME_HISTORY = 5
-
 BODY_RATIO_MIN = Decimal("0.40")
 
 # Máxima distancia permitida entre el cierre y la EMA9 en 1 minuto
@@ -156,26 +148,6 @@ def calculate_body_ratio(open_price, close_price, high_price, low_price):
     return abs(close_f - open_f) / rng if rng else 0.0
 
 
-def _calc_percentile(values, p):
-    """Return the pth percentile of ``values``.
-
-    Uses linear interpolation between closest ranks and requires no
-    external libraries. ``p`` must be between 0 and 100.
-    """
-    if not values:
-        raise ValueError("values must be non-empty")
-    if not 0 <= p <= 100:
-        raise ValueError("p must be between 0 and 100")
-
-    sorted_vals = sorted(values)
-    k = (len(sorted_vals) - 1) * p / 100
-    f = math.floor(k)
-    c = math.ceil(k)
-    if f == c:
-        return sorted_vals[int(k)]
-    return sorted_vals[f] + (sorted_vals[c] - sorted_vals[f]) * (k - f)
-
-
 async def place_futures_order_async(
     client,
     bot,
@@ -186,8 +158,6 @@ async def place_futures_order_async(
     tp1,
     tp2=None,
     trend_strength=None,
-    volume=None,
-    volume_threshold=None,
     body=None,
     body_ratio=None,
     atr1m=None,
@@ -233,10 +203,6 @@ async def place_futures_order_async(
                 f"{atr_5m:.6f}"
                 if atr_5m is not None
                 else "None"
-            )
-            vol_str = f"{volume:.6f}" if volume is not None else "None"
-            threshold_str = (
-                f"{volume_threshold:.6f}" if volume_threshold is not None else "None"
             )
             body_ratio_str = (
                 f"{body_ratio:.6f}" if body_ratio is not None else "None"
@@ -292,7 +258,6 @@ async def place_futures_order_async(
                                 )
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
                                 + f"Trend: {trend_strength_str} | ATR5m: {atr_5m_str} | "
-                                + f"Vol: {vol_str} min {threshold_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} | "
                                 + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
@@ -689,9 +654,6 @@ class ImbalanceBot:
         self.closes_history = {}
         self.high_history = {}
         self.low_history = {}
-        self.volume_history = {}
-        self.volume_threshold = {}
-        self.last_volume = {}
         # Últimos valores OHLC de vela 5m cerrada
         self.last_oc_5m = {}
 
@@ -727,7 +689,6 @@ class ImbalanceBot:
         self.contadores = {
             "ema_alignment": 0,
             "strong": 0,
-            "volume": 0,
             "break": 0,
             "close_ema": 0,
             "close_ema_5m": 0,
@@ -791,7 +752,7 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | EMAAlign: {c['ema_alignment']} | "
-            f"Strong: {c['strong']} | Vol: {c['volume']} | "
+            f"Strong: {c['strong']} | "
             f"CloseEMA: {c['close_ema']} | "
             f"CloseEMA5m: {c['close_ema_5m']} | "
             f"RangePos: {c['range_position']} | "
@@ -893,13 +854,6 @@ class ImbalanceBot:
         last = {**last, **updated_values}
         self._last_debug[sym] = last
 
-        threshold = self.volume_threshold.get(sym, 0)
-        last_vol = self.last_volume.get(sym)
-        vol_str = f"{last_vol:.6f}" if last_vol is not None else "None"
-        threshold_str = f"{threshold:.6f}"
-
-        # ---- Expansión eliminada ----
-
         body = last.get("body")
         body_ratio = last.get("body_ratio")
         if (
@@ -989,7 +943,6 @@ class ImbalanceBot:
             f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} "
             f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
             f"RangePos: {range_position_str}/{range_position_threshold_str} ({range_position_dir_str}) "
-            f"Vol: {vol_str} min {threshold_str} ",
         )
 
     @staticmethod
@@ -1271,7 +1224,6 @@ class ImbalanceBot:
         self.contadores = {
             "ema_alignment": 0,
             "strong": 0,
-            "volume": 0,
             "break": 0,
             "close_ema": 0,
             "close_ema_5m": 0,
@@ -1315,9 +1267,6 @@ class ImbalanceBot:
         tr_history_1m_tmp = {}
         prev_close_1m_tmp = {}
         atr_1m_tmp = {}
-        volume_history_tmp = {}
-        volume_threshold_tmp = {}
-        last_volume_tmp = {}
         for sym in available_symbols:
             klines = await self.client.futures_klines(
                 symbol=sym, interval="5m", limit=60
@@ -1419,8 +1368,6 @@ class ImbalanceBot:
             self.closes_history[s] = deque(maxlen=INIT_CANDLES)
             self.high_history[s] = deque(maxlen=INIT_CANDLES)
             self.low_history[s] = deque(maxlen=INIT_CANDLES)
-            self.volume_history[s] = deque(maxlen=VOLUME_WINDOW)
-            self.last_volume[s] = None
             self.ema9[s] = None
             self.ema26[s] = None
             self.ema50[s] = None
@@ -1434,7 +1381,6 @@ class ImbalanceBot:
                 success = False
                 trs_1m = []
                 prev_close1m = None
-                vols_1m = []
                 for attempt in range(2):
                     klines = await self.client.futures_klines(
                         symbol=s, interval="1m", limit=INIT_CANDLES
@@ -1445,16 +1391,13 @@ class ImbalanceBot:
                     self.low_history[s].clear()
                     trs_1m = []
                     prev_close1m = None
-                    vols_1m = []
                     for candle in klines:
                         high_v = float(candle[2])
                         low_v = float(candle[3])
                         close_v = float(candle[4])
-                        vol_v = float(candle[5])
                         self.closes_history[s].append(close_v)
                         self.high_history[s].append(high_v)
                         self.low_history[s].append(low_v)
-                        vols_1m.append(vol_v)
                         if prev_close1m is not None:
                             tr = max(
                                 high_v - low_v,
@@ -1507,7 +1450,6 @@ class ImbalanceBot:
                     last = klines[-1]
                     self.last_candle_high[s] = float(last[2])
                     self.last_candle_low[s] = float(last[3])
-                    last_volume_tmp[s] = float(last[5])
 
                 hist1m = deque(
                     trs_1m[-TR_HISTORY_1M_MAXLEN:], maxlen=TR_HISTORY_1M_MAXLEN
@@ -1590,13 +1532,6 @@ class ImbalanceBot:
                 self.ema9[s] = ema9_tmp
                 self.ema26[s] = ema26_tmp
                 self.ema50[s] = ema50_tmp
-                volume_history_tmp[s] = deque(
-                    vols_1m[-VOLUME_WINDOW:], maxlen=VOLUME_WINDOW
-                )
-                if volume_history_tmp[s]:
-                    volume_threshold_tmp[s] = _calc_percentile(
-                        volume_history_tmp[s], VOLUME_PERCENTILE
-                    )
 
                 # Precompute close/EMA9 distance limits so they're
                 # available immediately after startup.
@@ -1647,15 +1582,6 @@ class ImbalanceBot:
         }
         self.prev_close_1m = {s: prev_close_1m_tmp.get(s) for s in self.symbols}
         self.atr_values_1m = {s: atr_1m_tmp.get(s, 0.0) for s in self.symbols}
-        self.volume_history = {
-            s: volume_history_tmp.get(s, deque(maxlen=VOLUME_WINDOW))
-            for s in self.symbols
-        }
-        self.volume_threshold = {
-            s: volume_threshold_tmp.get(s)
-            for s in self.symbols
-        }
-        self.last_volume = {s: last_volume_tmp.get(s) for s in self.symbols}
 
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -1698,7 +1624,7 @@ class ImbalanceBot:
         Lee los mensajes del WebSocket de velas y genera señales cuando
         una vela de 1 minuto rompe el máximo o mínimo previo. Cada ruptura
         pasa por la batería de filtros de 5 minutos (diferencia de EMAs,
-        pendiente de EMA9, volumen y cercanía al precio) antes de disparar
+        pendiente de EMA9 y cercanía al precio) antes de disparar
         una entrada.
         """
         async for msg_str in ws:
@@ -1720,7 +1646,6 @@ class ImbalanceBot:
                 open_val = float(k.get("o", 0))
                 high_val = float(k.get("h", 0))
                 low_val = float(k.get("l", 0))
-                volume = float(k.get("v", 0))
                 close_time = int(k.get("T", 0))
                 is_closed = k.get("x", False)
 
@@ -2018,30 +1943,10 @@ class ImbalanceBot:
                                         )
                                     )
 
-                                vol_hist = self.volume_history.get(sym, [])
-                                threshold = self.volume_threshold.get(sym)
-                                if (
-                                    len(vol_hist) >= MIN_VOLUME_HISTORY
-                                    and threshold is not None
-                                ):
-                                    passed_volume = volume >= threshold
-                                    volume_filter_applied = True
-                                else:
-                                    passed_volume = True
-                                    volume_filter_applied = False
-                                debug_data = {
-                                    "volume_filter_applied": volume_filter_applied
-                                }
-                                if threshold is not None:
-                                    debug_data["volume_threshold"] = threshold
-                                self._last_debug.setdefault(sym, {}).update(debug_data)
-
                                 if passed_strong:
                                     self.contadores["strong"] += 1
                                 if passed_ema_alignment:
                                     self.contadores["ema_alignment"] += 1
-                                if passed_volume:
-                                    self.contadores["volume"] += 1
                                 if passed_close_ema:
                                     self.contadores["close_ema"] += 1
                                 if passed_close_ema_5m:
@@ -2052,36 +1957,17 @@ class ImbalanceBot:
                                 if (
                                     passed_ema_alignment
                                     and passed_strong
-                                    and (not volume_filter_applied or passed_volume)
                                     and passed_close_ema
                                     and passed_close_ema_5m
                                     and passed_range_position
                                 ):
                                     self.contadores["all_ok"] += 1
 
-                                lim_str = (
-                                    f"{threshold:.6f}" if threshold is not None else "None"
-                                )
-                                print(
-                                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                    f"[DEBUG_volume] {sym} Vol: {volume:.6f} min {lim_str}",
-                                )
-
-                                self.volume_history[sym].append(volume)
-                                self.last_volume[sym] = volume
-                                if self.volume_history[sym]:
-                                    self.volume_threshold[sym] = _calc_percentile(
-                                        self.volume_history[sym], VOLUME_PERCENTILE
-                                    )
-
                                 print(
                                     f"{sym} – EMA alignment ok? {passed_ema_alignment} (total EMA alignment: {self.contadores['ema_alignment']}) dir: {direction}",
                                 )
                                 print(
                                     f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
-                                )
-                                print(
-                                    f"{sym} – volume ok? {passed_volume} (total vol: {self.contadores['volume']})"
                                 )
                                 print(
                                     f"{sym} – closeEMA ok? {passed_close_ema}"
@@ -2109,7 +1995,6 @@ class ImbalanceBot:
                                 if (
                                     passed_ema_alignment
                                     and passed_strong
-                                    and (not volume_filter_applied or passed_volume)
                                     and passed_close_ema
                                     and passed_close_ema_5m
                                     and passed_range_position
@@ -2163,8 +2048,6 @@ class ImbalanceBot:
                                             tp1,
                                             tp2,
                                             trend_strength=trend_strength,
-                                            volume=volume,
-                                            volume_threshold=threshold,
                                             body=body,
                                             body_ratio=body_ratio,
                                             atr1m=atr_1m,
