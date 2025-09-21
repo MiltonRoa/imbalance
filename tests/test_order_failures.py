@@ -63,8 +63,6 @@ class PlaceFuturesOrderFailureTests(unittest.TestCase):
                     100.0,
                     99.0,
                     101.0,
-                    prev_high=101.0,
-                    prev_low=99.0,
                 )
             )
         self.assertFalse(result)

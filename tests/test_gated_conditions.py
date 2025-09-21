@@ -75,8 +75,6 @@ class GatedConditionTests(unittest.TestCase):
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
         bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0, "high": 1.1, "low": 0.6}
-        bot.last_candle_high[sym] = 1.4
-        bot.last_candle_low[sym] = 0.9
         bot.client = SimpleNamespace()
         return bot, sym
 
@@ -117,10 +115,10 @@ class GatedConditionTests(unittest.TestCase):
         )
         self._run_reader(bot, ws, patches)
 
-    def test_counters_skip_without_break(self):
+    def test_counters_skip_when_body_flat(self):
         bot, sym = self._setup_bot()
         bot.ema9[sym] = 1.21
-        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.3', 'c': '1.4', 'h': '1.5', 'l': '1.3', 'v': '1.2', 'x': True}}})
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.3', 'c': '1.3', 'h': '1.5', 'l': '1.3', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
@@ -136,16 +134,13 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         mock_place.assert_not_called()
         c = bot.contadores
-        self.assertEqual(c['break'], 0)
         self.assertEqual(c['ema_alignment'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['range_position'], 0)
         self.assertEqual(c['all_ok'], 0)
 
-    def test_counters_increment_with_break(self):
+    def test_counters_increment_with_bullish_body(self):
         bot, sym = self._setup_bot()
-        expected_prev_high = bot.last_candle_high[sym]
-        expected_prev_low = bot.last_candle_low[sym]
         msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
         ws = DummyWS(msg)
         patches = ExitStack()
@@ -161,7 +156,6 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         c = bot.contadores
-        self.assertEqual(c['break'], 1)
         self.assertEqual(c['ema_alignment'], 1)
         self.assertTrue(bot._last_debug[sym]['ema_alignment'])
         self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bullish')
@@ -215,14 +209,11 @@ class GatedConditionTests(unittest.TestCase):
                 'atr1m': expected_atr1m,
                 'range_position': expected_range_position,
                 'range_position_threshold': expected_range_threshold,
-                'prev_high': expected_prev_high,
-                'prev_low': expected_prev_low,
             },
         )
 
     def test_long_blocked_when_range_position_below_threshold(self):
         bot, sym = self._setup_bot()
-        bot.last_candle_high[sym] = 0.9
         bot.high_history[sym] = deque(
             [1.2] * POSITION_RANGE_LOOKBACK, maxlen=INIT_CANDLES
         )
@@ -391,6 +382,8 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_long_blocked_when_ema_decreases(self):
         bot, sym = self._setup_bot()
+        bot.ema9_5m[sym] = 0.7
+        bot.ema26_5m[sym] = 0.9
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
@@ -410,10 +403,14 @@ class GatedConditionTests(unittest.TestCase):
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['break'], 1)
+        mock_place.assert_not_called()
+        self.assertEqual(bot.contadores['ema_alignment'], 0)
+        self.assertEqual(bot.contadores['strong'], 1)
 
     def test_short_blocked_when_ema_increases(self):
         bot, sym = self._setup_bot()
+        bot.ema9_5m[sym] = 1.2
+        bot.ema26_5m[sym] = 1.0
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
@@ -433,7 +430,9 @@ class GatedConditionTests(unittest.TestCase):
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
-        self.assertEqual(bot.contadores['break'], 1)
+        mock_place.assert_not_called()
+        self.assertEqual(bot.contadores['ema_alignment'], 0)
+        self.assertEqual(bot.contadores['strong'], 1)
 
     def test_long_allows_entry_with_small_ema_alignment(self):
         bot, sym = self._setup_bot()
@@ -604,7 +603,6 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_log_counters_omits_removed_body5_counter(self):
         bot, sym = self._setup_bot()
-        bot.contadores['break'] = 2
         bot.contadores['ema_alignment'] = 3
         bot.contadores['strong'] = 5
         bot.contadores['range_position'] = 6
@@ -612,7 +610,6 @@ class GatedConditionTests(unittest.TestCase):
         bot.contadores['timestamp'] = 123
         with unittest.mock.patch('builtins.print') as mock_print:
             bot._log_counters(sym)
-        self.assertEqual(bot.contadores['break'], 2)
         self.assertEqual(bot.contadores['timestamp'], 0)
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertNotIn('Body5', printed_line)
@@ -621,7 +618,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertIn('Strong: 5', printed_line)
         self.assertIn('RangePos: 6', printed_line)
         self.assertIn('AllOk: 4', printed_line)
-        self.assertIn('Break: 2', printed_line)
+        self.assertNotIn('Break:', printed_line)
         self.assertNotIn('PR:', printed_line)
         self.assertNotIn('Trend1', printed_line)
 
