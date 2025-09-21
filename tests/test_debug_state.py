@@ -13,6 +13,7 @@ from imbalance import (
     ImbalanceBot,
     place_futures_order_async,
     INIT_CANDLES,
+    EMA_SLOPE_THRESHOLD,
 )
 
 
@@ -131,6 +132,19 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn('PrevHigh1m', printed)
         self.assertNotIn('PrevLow1m', printed)
 
+
+    def test_debug_state_logs_slope_values(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+
+        with patch('builtins.print') as mock_print:
+            bot._debug_state(sym, ema9_slope=0.2, ema9_slope_limit=0.12)
+
+        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
+        self.assertIn('EMA9Slope: 0.200000/0.120000', printed)
+        self.assertEqual(bot._last_debug[sym]['ema9_slope'], 0.2)
+        self.assertEqual(bot._last_debug[sym]['ema9_slope_limit'], 0.12)
+
     def test_debug_state_logs_ema_1m_values(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -220,6 +234,8 @@ class DebugStateTests(unittest.TestCase):
             'ema_alignment': True,
             'ema_alignment_state': 'bullish',
             'direction': 'long',
+            'ema9_slope': 0.2,
+            'ema9_slope_limit': float(EMA_SLOPE_THRESHOLD),
         }
         bot.ema9[sym] = Decimal('1.111111')
         bot.ema26[sym] = Decimal('1.222222')
@@ -251,6 +267,8 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("BodyRatio: 0.600000/0.400000", sent_text)
         self.assertIn("EMA9_1m: 1.111111", sent_text)
         self.assertIn("EMA26_1m: 1.222222", sent_text)
+        expected_limit = f"{float(EMA_SLOPE_THRESHOLD):.6f}"
+        self.assertIn(f"EMA9Slope: 0.200000/{expected_limit}", sent_text)
         self.assertNotIn("RangePos", sent_text)
         self.assertNotIn("FD1m", sent_text)
         self.assertNotIn("FD5m", sent_text)
@@ -289,6 +307,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("TP2:", sent_text)
         self.assertIn("EMA9_1m: None (missing)", sent_text)
         self.assertIn("EMA26_1m: None (missing)", sent_text)
+        self.assertIn(f"EMA9Slope: None/{float(EMA_SLOPE_THRESHOLD):.6f}", sent_text)
 
 if __name__ == '__main__':
     unittest.main()
