@@ -191,6 +191,46 @@ async def place_futures_order_async(
             entry_str = f"{entry:.6f}"
             close1m_str = entry_str
 
+            def _resolve_ema(container_attr, debug_key):
+                value = None
+                container = getattr(bot, container_attr, None)
+                if container is not None and hasattr(container, "get"):
+                    value = container.get(sym)
+                if value is None:
+                    last_debug = getattr(bot, "_last_debug", None)
+                    if last_debug and hasattr(last_debug, "get"):
+                        symbol_debug = last_debug.get(sym, {})
+                        if isinstance(symbol_debug, dict):
+                            value = symbol_debug.get(debug_key)
+                return value
+
+            ema9_1m_value = _resolve_ema("ema9", "ema9_1m")
+            ema26_1m_value = _resolve_ema("ema26", "ema26_1m")
+
+            def _format_ema(value):
+                return f"{value:.6f}" if value is not None else "None (missing)"
+
+            ema9_1m_str = _format_ema(ema9_1m_value)
+            ema26_1m_str = _format_ema(ema26_1m_value)
+
+            price_line = (
+                f"Entry: {entry_str}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
+                if tp2 is not None
+                else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
+            )
+
+            metrics_line = " | ".join(
+                [
+                    f"Close1m: {close1m_str}",
+                    f"Trend: {trend_strength_str}",
+                    f"ATR5m: {atr_5m_str}",
+                    f"BodyRatio: {body_ratio_str}/{body_ratio_min_str}",
+                    f"ATR1m: {atr1m_str}",
+                    f"EMA9_1m: {ema9_1m_str}",
+                    f"EMA26_1m: {ema26_1m_str}",
+                ]
+            )
+
             max_retries = 3
             delay = 1
             for attempt in range(max_retries):
@@ -201,14 +241,8 @@ async def place_futures_order_async(
                             "chat_id": TELEGRAM_CHAT_ID,
                             "text": (
                                 f"🔔 {signal.upper()} {sym}\n"
-                                + (
-                                    f"Entry: {entry_str}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
-                                    if tp2 is not None
-                                    else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
-                                )
-                                + f"Close1m: {close1m_str} | Trend: {trend_strength_str} | ATR5m: {atr_5m_str} | "
-                                + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
-                                + f"ATR1m: {atr1m_str}"
+                                + price_line
+                                + metrics_line
                             ),
                         },
                     )
