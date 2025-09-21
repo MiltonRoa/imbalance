@@ -202,12 +202,12 @@ class GatedConditionTests(unittest.TestCase):
         atr = bot.atr_values[sym]
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
         if expected_trend_strength >= 0.8:
-            expected_sl = 1.5 - atr * 1.5
-            expected_tp1 = 1.5 + atr * 1.2
-            expected_tp2 = 1.5 + atr * 1.8
+            expected_sl = 1.5 - atr * 2.0
+            expected_tp1 = 1.5 + atr * 1.0
+            expected_tp2 = 1.5 + atr * 1.5
         else:
-            expected_sl = 1.5 - atr * 1.2
-            expected_tp1 = 1.5 + atr * 1.4
+            expected_sl = 1.5 - atr * 1.8
+            expected_tp1 = 1.5 + atr * 1.5
             expected_tp2 = None
         expected_body = 1.5 - 1.0
         expected_atr1m = bot.atr_values_1m[sym]
@@ -369,8 +369,8 @@ class GatedConditionTests(unittest.TestCase):
         atr = bot.atr_values[sym]
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
-        expected_sl = 0.5 + atr * 1.2
-        expected_tp1 = 0.5 - atr * 1.4
+        expected_sl = 0.5 + atr * 1.8
+        expected_tp1 = 0.5 - atr * 1.5
         self.assertLess(expected_trend_strength, float(TREND_STRENGTH_THRESHOLD))
         self.assertEqual(
             args,
