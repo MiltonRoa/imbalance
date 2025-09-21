@@ -86,7 +86,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("Body5m", printed)
         self.assertNotIn('body_ratio_5m', bot._last_debug[sym])
 
-    def test_range_position_logged(self):
+    def test_range_position_not_logged_anymore(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
         bot._last_debug[sym] = {
@@ -97,7 +97,7 @@ class DebugStateTests(unittest.TestCase):
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn("RangePos: 0.800000/0.750000 (long)", printed)
+        self.assertNotIn("RangePos", printed)
         self.assertEqual(bot._last_debug[sym]['range_position'], 0.8)
 
     def test_body_ratio_positive_with_reversed_high_low(self):
@@ -194,8 +194,6 @@ class DebugStateTests(unittest.TestCase):
                             body=0.5,
                             body_ratio=Decimal('0.6'),
                             atr1m=atr1m,
-                            range_position=0.8,
-                            range_position_threshold=0.75,
                         )
                     )
 
@@ -218,7 +216,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("TP1:", sent_text)
         self.assertIn("TP2:", sent_text)
         self.assertIn("BodyRatio: 0.600000/0.400000", sent_text)
-        self.assertIn("RangePos: 0.800000/0.750000", sent_text)
+        self.assertNotIn("RangePos", sent_text)
         self.assertNotIn("FD1m", sent_text)
         self.assertNotIn("FD5m", sent_text)
 
