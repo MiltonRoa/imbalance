@@ -63,13 +63,13 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema26_5m[sym] = 0.8
         bot.ema9_5m_hist[sym] = deque([1.0, 1.2], maxlen=2)
         bot.atr_values[sym] = 0.5
-        bot.atr_values_1m[sym] = 0.1
+        bot.atr_values_1m[sym] = 1.0
         bot.ema9_history_1m[sym] = deque(
             [0.5 + 0.1 * i for i in range(EMA_SLOPE_LOOKBACK)],
             maxlen=EMA_SLOPE_LOOKBACK + 1,
         )
         tr_window = TR_HISTORY_1M_MAXLEN
-        bot.tr_history_1m[sym] = deque([0.1] * tr_window, maxlen=tr_window)
+        bot.tr_history_1m[sym] = deque([1.0] * tr_window, maxlen=tr_window)
         bot.tr_history_5m[sym] = deque([0.5]*ATR_PERIOD, maxlen=ATR_PERIOD)
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
@@ -193,7 +193,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['anti_tarde'], 1)
         self.assertTrue(bot._last_debug[sym]['passed_anti_tarde'])
-        self.assertGreaterEqual(
+        self.assertLessEqual(
             bot._last_debug[sym]['anti_tarde_distance'],
             bot._last_debug[sym]['anti_tarde_threshold'],
         )
@@ -248,7 +248,7 @@ class GatedConditionTests(unittest.TestCase):
             maxlen=INIT_CANDLES,
         )
         tr_window = TR_HISTORY_1M_MAXLEN
-        bot.tr_history_1m[sym] = deque([0.2] * tr_window, maxlen=tr_window)
+        bot.tr_history_1m[sym] = deque([1.0] * tr_window, maxlen=tr_window)
         bot.atr_values_1m[sym] = sum(bot.tr_history_1m[sym]) / len(
             bot.tr_history_1m[sym]
         )

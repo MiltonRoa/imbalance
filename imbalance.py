@@ -267,7 +267,7 @@ async def place_futures_order_async(
                     f"EMA9_1m: {ema9_1m_str}",
                     f"EMA26_1m: {ema26_1m_str}",
                     f"EMA9Slope: {slope_value_str}/{slope_limit_str}",
-                    f"AntiTardeDist: {anti_tarde_dist_str}/{anti_tarde_threshold_str}",
+                    f"AntiTardeDist: {anti_tarde_dist_str} <= {anti_tarde_threshold_str}",
                 ]
             )
 
@@ -967,7 +967,7 @@ class ImbalanceBot:
             f"EMA9Slope: {ema9_slope_str}/{ema9_slope_limit_str} "
             f"EMAAlign: {ema_alignment_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
-            f"AntiTardeDist: {anti_tarde_distance_str}/{anti_tarde_threshold_str} "
+            f"AntiTardeDist: {anti_tarde_distance_str} <= {anti_tarde_threshold_str} "
         )
 
     async def _monitor_trade(self, sym):
@@ -1683,7 +1683,7 @@ class ImbalanceBot:
                                 abs(close_price - ema26_for_distance) / atr_1m
                             )
                             passed_anti_tarde = (
-                                anti_tarde_distance >= anti_tarde_threshold_value
+                                anti_tarde_distance <= anti_tarde_threshold_value
                             )
 
                         debug_entry = self._last_debug.setdefault(sym, {})
@@ -1950,7 +1950,7 @@ class ImbalanceBot:
                                     f"{sym} – EMA9 slope ok? {passed_ema_slope} (total slope: {self.contadores['ema_slope']}) slope: {slope_value_str} limit: {slope_limit_str}"
                                 )
                                 print(
-                                    f"{sym} – Anti tarde ok? {passed_anti_tarde} (total anti tarde: {self.contadores['anti_tarde']}) dist: {anti_tarde_distance_str}/{anti_tarde_threshold_str}"
+                                    f"{sym} – Anti tarde ok? {passed_anti_tarde} (total anti tarde: {self.contadores['anti_tarde']}) dist<=thr: {anti_tarde_distance_str}/{anti_tarde_threshold_str}"
                                 )
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
