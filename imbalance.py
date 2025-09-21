@@ -630,6 +630,7 @@ class ImbalanceBot:
         # Contadores de condiciones para depurar señales
         self.contadores = {
             "ema_alignment": 0,
+            "ema_alignment_1m": 0,
             "strong": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -689,6 +690,7 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | EMAAlign: {c['ema_alignment']} | "
+            f"EMAAlign1m: {c['ema_alignment_1m']} | "
             f"Strong: {c['strong']} | "
             f"AllOk: {c['all_ok']}"
         )
@@ -1110,6 +1112,7 @@ class ImbalanceBot:
         # Reiniciar contadores cada vez que se filtran símbolos
         self.contadores = {
             "ema_alignment": 0,
+            "ema_alignment_1m": 0,
             "strong": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -1535,6 +1538,32 @@ class ImbalanceBot:
                         self.ema26[sym] = ema26_tmp
                         self.ema50[sym] = ema50_tmp
 
+                        ema_alignment_1m_state = None
+                        if (
+                            ema9_tmp is not None
+                            and ema26_tmp is not None
+                        ):
+                            if ema9_tmp > ema26_tmp:
+                                ema_alignment_1m_state = "bullish"
+                            elif ema9_tmp < ema26_tmp:
+                                ema_alignment_1m_state = "bearish"
+                            else:
+                                ema_alignment_1m_state = "flat"
+
+                        passed_ema_1m = False
+                        if direction == "long" and ema_alignment_1m_state == "bullish":
+                            passed_ema_1m = True
+                        elif direction == "short" and ema_alignment_1m_state == "bearish":
+                            passed_ema_1m = True
+
+                        debug_entry = self._last_debug.setdefault(sym, {})
+                        if ema_alignment_1m_state is not None:
+                            debug_entry["ema_alignment_1m_state"] = (
+                                ema_alignment_1m_state
+                            )
+                        if direction is not None or ema_alignment_1m_state is not None:
+                            debug_entry["ema_alignment_1m"] = passed_ema_1m
+
                         open_val = float(k.get("o", 0))
                         rng = abs(high_val - low_val)
                         body_ratio = (
@@ -1562,7 +1591,7 @@ class ImbalanceBot:
 
                         # Store thresholds early so the bot has them
                         # available from the first candle.
-                        self._last_debug.setdefault(sym, {}).update(
+                        debug_entry.update(
                             {
                                 "body": body,
                                 "body_ratio": body_ratio,
@@ -1580,7 +1609,7 @@ class ImbalanceBot:
                             close_5m = oc.get("close")
                             high_5m_val = oc.get("high")
                             low_5m_val = oc.get("low")
-                            self._last_debug.setdefault(sym, {}).update(
+                            debug_entry.update(
                                 {
                                     "open_5m": open_5m,
                                     "close_5m": close_5m,
@@ -1613,7 +1642,7 @@ class ImbalanceBot:
                                 else:
                                     ema_alignment_state = "flat"
 
-                            self._last_debug.setdefault(sym, {}).update(
+                            debug_entry.update(
                                 {
                                     "ema9_5": ema9_5,
                                     "ema26_5": ema26_5,
@@ -1622,9 +1651,9 @@ class ImbalanceBot:
                                 }
                             )
                             if ema_alignment_state is not None:
-                                self._last_debug[sym][
-                                    "ema_alignment_state"
-                                ] = ema_alignment_state
+                                debug_entry["ema_alignment_state"] = (
+                                    ema_alignment_state
+                                )
 
                             if (
                                 now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
@@ -1651,14 +1680,23 @@ class ImbalanceBot:
 
                                 if passed_strong:
                                     self.contadores["strong"] += 1
+                                if passed_ema_1m:
+                                    self.contadores["ema_alignment_1m"] += 1
                                 if passed_ema_alignment:
                                     self.contadores["ema_alignment"] += 1
 
-                                if passed_ema_alignment and passed_strong:
+                                if (
+                                    passed_ema_alignment
+                                    and passed_strong
+                                    and passed_ema_1m
+                                ):
                                     self.contadores["all_ok"] += 1
 
                                 print(
                                     f"{sym} – EMA alignment ok? {passed_ema_alignment} (total EMA alignment: {self.contadores['ema_alignment']}) dir: {direction}",
+                                )
+                                print(
+                                    f"{sym} – EMA alignment 1m ok? {passed_ema_1m} (total EMA alignment 1m: {self.contadores['ema_alignment_1m']}) dir: {direction}"
                                 )
                                 print(
                                     f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
@@ -1668,6 +1706,7 @@ class ImbalanceBot:
                                 if (
                                     passed_ema_alignment
                                     and passed_strong
+                                    and passed_ema_1m
                                     and self.puede_entrar(sym, close_time)
                                 ):
                                     atr_5m = self.atr_values.get(sym, 0)
