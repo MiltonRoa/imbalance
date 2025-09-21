@@ -10,13 +10,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from imbalance import (
     ImbalanceBot,
     INIT_CANDLES,
-    POSITION_RANGE_LONG_THRESHOLD,
-    POSITION_RANGE_SHORT_THRESHOLD,
 )
 
 
 class InitSymbolsRangeTests(unittest.TestCase):
-    def test_precomputes_range_position_defaults(self):
+    def test_init_symbols_does_not_store_range_position(self):
         bot = ImbalanceBot('k', 's')
 
         sym = 'AAAUSDT'
@@ -43,14 +41,13 @@ class InitSymbolsRangeTests(unittest.TestCase):
             asyncio.run(bot._init_symbols())
 
         debug = bot._last_debug[sym]
-        self.assertIn('range_position', debug)
-        self.assertIsNone(debug['range_position'])
-        self.assertIn('range_position_threshold', debug)
-        self.assertIsNone(debug['range_position_threshold'])
-        self.assertIn('range_position_direction', debug)
-        self.assertIsNone(debug['range_position_direction'])
+        self.assertNotIn('range_position', debug)
+        self.assertNotIn('range_position_threshold', debug)
+        self.assertNotIn('range_position_direction', debug)
+        self.assertIn('open_5m', debug)
+        self.assertIn('close_5m', debug)
 
-    def test_preloads_range_position_debug_long(self):
+    def test_preloads_debug_values_without_range_long(self):
         bot = ImbalanceBot('k', 's')
 
         sym = 'LONGUSDT'
@@ -81,16 +78,11 @@ class InitSymbolsRangeTests(unittest.TestCase):
             asyncio.run(bot._init_symbols())
 
         debug = bot._last_debug[sym]
-        self.assertIsNotNone(debug['range_position'])
-        self.assertGreaterEqual(
-            debug['range_position'], float(POSITION_RANGE_LONG_THRESHOLD)
-        )
-        self.assertEqual(
-            debug['range_position_threshold'], float(POSITION_RANGE_LONG_THRESHOLD)
-        )
-        self.assertEqual(debug['range_position_direction'], 'long')
+        self.assertNotIn('range_position', debug)
+        self.assertIn('open_5m', debug)
+        self.assertIn(sym, bot.ema9)
 
-    def test_preloads_range_position_debug_short(self):
+    def test_preloads_debug_values_without_range_short(self):
         bot = ImbalanceBot('k', 's')
 
         sym = 'SHORTUSDT'
@@ -121,14 +113,8 @@ class InitSymbolsRangeTests(unittest.TestCase):
             asyncio.run(bot._init_symbols())
 
         debug = bot._last_debug[sym]
-        self.assertIsNotNone(debug['range_position'])
-        self.assertLessEqual(
-            debug['range_position'], float(POSITION_RANGE_SHORT_THRESHOLD)
-        )
-        self.assertEqual(
-            debug['range_position_threshold'], float(POSITION_RANGE_SHORT_THRESHOLD)
-        )
-        self.assertEqual(debug['range_position_direction'], 'short')
+        self.assertNotIn('range_position', debug)
+        self.assertIn('open_5m', debug)
 
 
 if __name__ == '__main__':
