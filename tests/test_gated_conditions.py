@@ -57,7 +57,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.high_history[sym] = deque([1.0] * history_len, maxlen=INIT_CANDLES)
         bot.low_history[sym] = deque([0.5] * history_len, maxlen=INIT_CANDLES)
         bot.ema9[sym] = 1.19
-        bot.ema26[sym] = 5.0
+        bot.ema26[sym] = 1.0
         bot.ema9_5m[sym] = 1.2
         bot.ema26_5m[sym] = 0.8
         bot.ema9_5m_hist[sym] = deque([1.0, 1.2], maxlen=2)
@@ -129,9 +129,36 @@ class GatedConditionTests(unittest.TestCase):
         mock_place.assert_not_called()
         c = bot.contadores
         self.assertEqual(c['ema_alignment'], 0)
+        self.assertEqual(c['ema_alignment_1m'], 0)
         self.assertEqual(c['strong'], 0)
         self.assertEqual(c['all_ok'], 0)
         self.assertNotIn('range_position', c)
+
+    def test_signal_blocked_when_ema1m_misaligned(self):
+        bot, sym = self._setup_bot()
+        bot.ema26[sym] = 5.0
+        msg = json.dumps({'stream': sym.lower()+'@kline_1m', 'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}}})
+        ws = DummyWS(msg)
+        patches = ExitStack()
+        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                '_debug_state',
+                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
+            )
+        )
+        mock_place = unittest.mock.Mock()
+        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
+        self._run_reader(bot, ws, patches)
+        mock_place.assert_not_called()
+        c = bot.contadores
+        self.assertEqual(c['ema_alignment'], 1)
+        self.assertEqual(c['ema_alignment_1m'], 0)
+        self.assertEqual(c['strong'], 1)
+        self.assertEqual(c['all_ok'], 0)
+        self.assertFalse(bot._last_debug[sym]['ema_alignment_1m'])
+        self.assertEqual(bot._last_debug[sym]['ema_alignment_1m_state'], 'bearish')
 
     def test_counters_increment_with_bullish_body(self):
         bot, sym = self._setup_bot()
@@ -151,8 +178,13 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         c = bot.contadores
         self.assertEqual(c['ema_alignment'], 1)
+        self.assertEqual(c['ema_alignment_1m'], 1)
         self.assertTrue(bot._last_debug[sym]['ema_alignment'])
+        self.assertTrue(bot._last_debug[sym]['ema_alignment_1m'])
         self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bullish')
+        self.assertEqual(
+            bot._last_debug[sym]['ema_alignment_1m_state'], 'bullish'
+        )
         self.assertEqual(c['strong'], 1)
         self.assertEqual(c['all_ok'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
