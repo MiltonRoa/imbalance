@@ -83,6 +83,12 @@ ATR_PERIOD = 14
 # Tamaño máximo del historial de TR en 1m
 TR_HISTORY_1M_MAXLEN = ATR_PERIOD
 
+# Número de velas usadas para calcular la inclinación normalizada de la EMA9
+EMA_SLOPE_LOOKBACK = 4
+
+# Umbral mínimo para la inclinación normalizada de la EMA9
+EMA_SLOPE_THRESHOLD = Decimal("0.12")
+
 
 # Número de velas consecutivas para el filtro direccional
 # (se usaba para el filtro direccional, pero se eliminó)
@@ -213,6 +219,21 @@ async def place_futures_order_async(
             ema9_1m_str = _format_ema(ema9_1m_value)
             ema26_1m_str = _format_ema(ema26_1m_value)
 
+            slope_value = None
+            slope_limit_value = None
+            last_debug = getattr(bot, "_last_debug", None)
+            if last_debug and hasattr(last_debug, "get"):
+                symbol_debug = last_debug.get(sym, {})
+                if isinstance(symbol_debug, dict):
+                    slope_value = symbol_debug.get("ema9_slope")
+                    slope_limit_value = symbol_debug.get("ema9_slope_limit")
+            if slope_limit_value is None:
+                slope_limit_value = float(EMA_SLOPE_THRESHOLD)
+            slope_value_str = (
+                f"{slope_value:.6f}" if slope_value is not None else "None"
+            )
+            slope_limit_str = f"{slope_limit_value:.6f}"
+
             price_line = (
                 f"Entry: {entry_str}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
                 if tp2 is not None
@@ -228,6 +249,7 @@ async def place_futures_order_async(
                     f"ATR1m: {atr1m_str}",
                     f"EMA9_1m: {ema9_1m_str}",
                     f"EMA26_1m: {ema26_1m_str}",
+                    f"EMA9Slope: {slope_value_str}/{slope_limit_str}",
                 ]
             )
 
@@ -641,6 +663,8 @@ class ImbalanceBot:
         self.ema9 = {}
         self.ema26 = {}
         self.ema50 = {}
+        # Historial de EMA9 en 1 minuto para calcular pendientes
+        self.ema9_history_1m = {}
         # EMAs en marco temporal de 5 minutos
         self.ema9_5m = {}
         self.ema26_5m = {}
@@ -666,6 +690,7 @@ class ImbalanceBot:
             "ema_alignment": 0,
             "ema_alignment_1m": 0,
             "strong": 0,
+            "ema_slope": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -726,6 +751,7 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | EMAAlign: {c['ema_alignment']} | "
             f"EMAAlign1m: {c['ema_alignment_1m']} | "
             f"Strong: {c['strong']} | "
+            f"Slope: {c['ema_slope']} | "
             f"AllOk: {c['all_ok']}"
         )
         print("-" * 40)
@@ -761,6 +787,8 @@ class ImbalanceBot:
         low_val=None,
         ema9_1m=None,
         ema26_1m=None,
+        ema9_slope=None,
+        ema9_slope_limit=None,
     ):
         """Imprime los valores actuales de los indicadores principales."""
         previous_values = self._last_debug.get(sym, {})
@@ -776,6 +804,12 @@ class ImbalanceBot:
             ema9_1m = previous_values.get("ema9_1m")
         if ema26_1m is None:
             ema26_1m = previous_values.get("ema26_1m")
+        if ema9_slope is None:
+            ema9_slope = previous_values.get("ema9_slope")
+        if ema9_slope_limit is None:
+            ema9_slope_limit = previous_values.get("ema9_slope_limit")
+        if ema9_slope_limit is None:
+            ema9_slope_limit = float(EMA_SLOPE_THRESHOLD)
 
         open_5m = previous_values.get("open_5m")
         close_5m = previous_values.get("close_5m")
@@ -816,6 +850,10 @@ class ImbalanceBot:
             updated_values["ema9_1m"] = ema9_1m
         if ema26_1m is not None:
             updated_values["ema26_1m"] = ema26_1m
+        if ema9_slope is not None:
+            updated_values["ema9_slope"] = ema9_slope
+        if ema9_slope_limit is not None:
+            updated_values["ema9_slope_limit"] = ema9_slope_limit
 
         last = {**previous_values, **updated_values}
 
@@ -846,6 +884,10 @@ class ImbalanceBot:
                 updates["ema9_1m"] = ema9_1m
             if ema26_1m is not None:
                 updates["ema26_1m"] = ema26_1m
+            if ema9_slope is not None:
+                updates["ema9_slope"] = ema9_slope
+            if ema9_slope_limit is not None:
+                updates["ema9_slope_limit"] = ema9_slope_limit
             last.update(updates)
 
         self._last_debug[sym] = last
@@ -857,6 +899,12 @@ class ImbalanceBot:
 
         ema9_1m_str = f"{ema9_1m:.6f}" if ema9_1m is not None else "None"
         ema26_1m_str = f"{ema26_1m:.6f}" if ema26_1m is not None else "None"
+        ema9_slope_str = (
+            f"{ema9_slope:.6f}" if ema9_slope is not None else "None"
+        )
+        ema9_slope_limit_str = (
+            f"{ema9_slope_limit:.6f}" if ema9_slope_limit is not None else "None"
+        )
 
         atr_5m_str = f"{atr_5m:.6f}"
         ema_alignment_ok = last.get("ema_alignment")
@@ -882,6 +930,7 @@ class ImbalanceBot:
             f"Trend: {trend_strength_str} "
             f"EMA9_1m: {ema9_1m_str} "
             f"EMA26_1m: {ema26_1m_str} "
+            f"EMA9Slope: {ema9_slope_str}/{ema9_slope_limit_str} "
             f"EMAAlign: {ema_alignment_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
         )
@@ -1160,6 +1209,7 @@ class ImbalanceBot:
             "ema_alignment": 0,
             "ema_alignment_1m": 0,
             "strong": 0,
+            "ema_slope": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -1199,6 +1249,7 @@ class ImbalanceBot:
         tr_history_1m_tmp = {}
         prev_close_1m_tmp = {}
         atr_1m_tmp = {}
+        ema9_history_tmp = {}
         for sym in available_symbols:
             klines = await self.client.futures_klines(
                 symbol=sym, interval="5m", limit=60
@@ -1398,6 +1449,19 @@ class ImbalanceBot:
                         if ema50_tmp is not None:
                             ema50_tmp = price * (2 / 51) + ema50_tmp * (1 - 2 / 51)
 
+                ema9_history_vals = []
+                if len(closes) >= EMA_PERIOD:
+                    multiplier_ema9 = 2 / (EMA_PERIOD + 1)
+                    ema_calc = sum(closes[:EMA_PERIOD]) / EMA_PERIOD
+                    ema9_history_vals.append(ema_calc)
+                    for price in closes[EMA_PERIOD:]:
+                        ema_calc = price * multiplier_ema9 + ema_calc * (1 - multiplier_ema9)
+                        ema9_history_vals.append(ema_calc)
+                ema9_history_tmp[s] = deque(
+                    ema9_history_vals[-(EMA_SLOPE_LOOKBACK + 1):],
+                    maxlen=EMA_SLOPE_LOOKBACK + 1,
+                )
+
                 self.ema9[s] = ema9_tmp
                 self.ema26[s] = ema26_tmp
                 self.ema50[s] = ema50_tmp
@@ -1427,14 +1491,21 @@ class ImbalanceBot:
         self.low_history = {
             s: self.low_history.get(s, deque(maxlen=INIT_CANDLES)) for s in self.symbols
         }
+
         self.ema9 = {s: self.ema9.get(s) for s in self.symbols}
         self.ema26 = {s: self.ema26.get(s) for s in self.symbols}
         self.ema50 = {s: self.ema50.get(s) for s in self.symbols}
+
+        self.ema9_history_1m = {
+            s: ema9_history_tmp.get(s, deque(maxlen=EMA_SLOPE_LOOKBACK + 1))
+            for s in self.symbols
+        }
 
         self.tr_history_1m = {
             s: tr_history_1m_tmp.get(s, deque(maxlen=TR_HISTORY_1M_MAXLEN))
             for s in self.symbols
         }
+
         self.prev_close_1m = {s: prev_close_1m_tmp.get(s) for s in self.symbols}
         self.atr_values_1m = {s: atr_1m_tmp.get(s, 0.0) for s in self.symbols}
 
@@ -1558,9 +1629,24 @@ class ImbalanceBot:
                             sym, deque(maxlen=TR_HISTORY_1M_MAXLEN)
                         )
                         hist1m.append(tr)
+
                         atr_1m = sum(hist1m) / len(hist1m) if hist1m else 0.0
                         self.atr_values_1m[sym] = atr_1m
                         self.prev_close_1m[sym] = close_price
+
+                        ema9_slope = None
+                        ema9_history = self.ema9_history_1m.setdefault(
+                            sym, deque(maxlen=EMA_SLOPE_LOOKBACK + 1)
+                        )
+                        if ema9_tmp is not None:
+                            ema9_history.append(ema9_tmp)
+                            if (
+                                atr_1m > 0
+                                and len(ema9_history) >= EMA_SLOPE_LOOKBACK + 1
+                            ):
+                                ema9_slope = (
+                                    ema9_history[-1] - ema9_history[0]
+                                ) / (EMA_SLOPE_LOOKBACK * atr_1m)
 
                         body = close_price - open_val
                         if body > 0:
@@ -1570,15 +1656,40 @@ class ImbalanceBot:
                         else:
                             direction = None
 
-                        self._debug_state(
-                            sym,
-                            close_price=close_price,
-                            open_price=open_val,
-                            high_val=high_val,
-                            low_val=low_val,
-                            ema9_1m=ema9_tmp,
-                            ema26_1m=ema26_tmp,
-                        )
+                        slope_threshold = float(EMA_SLOPE_THRESHOLD)
+                        slope_limit = slope_threshold
+                        if direction == "short":
+                            slope_limit = -slope_threshold
+
+                        passed_ema_slope = False
+                        if ema9_slope is not None:
+                            if direction == "long":
+                                passed_ema_slope = ema9_slope >= slope_threshold
+                            elif direction == "short":
+                                passed_ema_slope = ema9_slope <= -slope_threshold
+
+                        try:
+                            self._debug_state(
+                                sym,
+                                close_price=close_price,
+                                open_price=open_val,
+                                high_val=high_val,
+                                low_val=low_val,
+                                ema9_1m=ema9_tmp,
+                                ema26_1m=ema26_tmp,
+                                ema9_slope=ema9_slope,
+                                ema9_slope_limit=slope_limit,
+                            )
+                        except TypeError:
+                            self._debug_state(
+                                sym,
+                                close_price=close_price,
+                                open_price=open_val,
+                                high_val=high_val,
+                                low_val=low_val,
+                                ema9_1m=ema9_tmp,
+                                ema26_1m=ema26_tmp,
+                            )
 
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
@@ -1609,6 +1720,10 @@ class ImbalanceBot:
                             )
                         if direction is not None or ema_alignment_1m_state is not None:
                             debug_entry["ema_alignment_1m"] = passed_ema_1m
+
+                        debug_entry["ema9_slope"] = ema9_slope
+                        debug_entry["ema9_slope_limit"] = slope_limit
+                        debug_entry["ema9_slope_passed"] = passed_ema_slope
 
                         open_val = float(k.get("o", 0))
                         rng = abs(high_val - low_val)
@@ -1730,13 +1845,23 @@ class ImbalanceBot:
                                     self.contadores["ema_alignment_1m"] += 1
                                 if passed_ema_alignment:
                                     self.contadores["ema_alignment"] += 1
+                                if passed_ema_slope:
+                                    self.contadores["ema_slope"] += 1
 
                                 if (
                                     passed_ema_alignment
                                     and passed_strong
                                     and passed_ema_1m
+                                    and passed_ema_slope
                                 ):
                                     self.contadores["all_ok"] += 1
+
+                                slope_value_str = (
+                                    f"{ema9_slope:.6f}" if ema9_slope is not None else "None"
+                                )
+                                slope_limit_str = (
+                                    f"{slope_limit:.6f}" if slope_limit is not None else "None"
+                                )
 
                                 print(
                                     f"{sym} – EMA alignment ok? {passed_ema_alignment} (total EMA alignment: {self.contadores['ema_alignment']}) dir: {direction}",
@@ -1747,12 +1872,16 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
                                 )
+                                print(
+                                    f"{sym} – EMA9 slope ok? {passed_ema_slope} (total slope: {self.contadores['ema_slope']}) slope: {slope_value_str} limit: {slope_limit_str}"
+                                )
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
                                 if (
                                     passed_ema_alignment
                                     and passed_strong
                                     and passed_ema_1m
+                                    and passed_ema_slope
                                     and self.puede_entrar(sym, close_time)
                                 ):
                                     atr_5m = self.atr_values.get(sym, 0)

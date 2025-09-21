@@ -28,6 +28,7 @@ from imbalance import (
     BODY_RATIO_MIN,
     TREND_STRENGTH_THRESHOLD,
     TR_HISTORY_1M_MAXLEN,
+    EMA_SLOPE_LOOKBACK,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -63,6 +64,10 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema9_5m_hist[sym] = deque([1.0, 1.2], maxlen=2)
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
+        bot.ema9_history_1m[sym] = deque(
+            [0.5 + 0.1 * i for i in range(EMA_SLOPE_LOOKBACK)],
+            maxlen=EMA_SLOPE_LOOKBACK + 1,
+        )
         tr_window = TR_HISTORY_1M_MAXLEN
         bot.tr_history_1m[sym] = deque([1.0]*tr_window, maxlen=tr_window)
         bot.tr_history_5m[sym] = deque([0.5]*ATR_PERIOD, maxlen=ATR_PERIOD)
@@ -313,6 +318,10 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_short_not_blocked_by_1m_trend(self):
         bot, sym = self._setup_bot()
+        bot.ema9_history_1m[sym] = deque(
+            [1.6 - 0.1 * i for i in range(EMA_SLOPE_LOOKBACK)],
+            maxlen=EMA_SLOPE_LOOKBACK + 1,
+        )
         bot.ema9_5m[sym] = 0.85
         bot.ema26_5m[sym] = 1.2
         bot.ema9_5m_hist[sym] = deque([1.5, 0.85], maxlen=2)
@@ -458,6 +467,10 @@ class GatedConditionTests(unittest.TestCase):
 
     def test_short_allows_entry_with_small_ema_alignment(self):
         bot, sym = self._setup_bot()
+        bot.ema9_history_1m[sym] = deque(
+            [1.6 - 0.1 * i for i in range(EMA_SLOPE_LOOKBACK)],
+            maxlen=EMA_SLOPE_LOOKBACK + 1,
+        )
         bot.ema26_5m[sym] = 1.0
         bot.ema9_5m[sym] = 0.99
         bot.ema9_5m_hist[sym] = deque([1.1, 0.99], maxlen=2)
