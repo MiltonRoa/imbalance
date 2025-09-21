@@ -13,7 +13,6 @@ from imbalance import (
     ImbalanceBot,
     place_futures_order_async,
     INIT_CANDLES,
-    CLOSE_EMA_5M_FACTOR,
 )
 
 
@@ -89,21 +88,19 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("Body5m", printed)
         self.assertNotIn('body_ratio_5m', bot._last_debug[sym])
 
-    def test_close_ema_5m_logged(self):
+    def test_range_position_logged(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
         bot._last_debug[sym] = {
-            'close_ema_5m_ratio': 1.23,
-            'close_ema_5m_limit': float(CLOSE_EMA_5M_FACTOR),
+            'range_position': 0.8,
+            'range_position_threshold': 0.75,
+            'range_position_direction': 'long',
         }
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn(
-            f"CloseEMA5m: {1.23:.6f}/{float(CLOSE_EMA_5M_FACTOR):.6f}",
-            printed,
-        )
-        self.assertEqual(bot._last_debug[sym]['close_ema_5m_ratio'], 1.23)
+        self.assertIn("RangePos: 0.800000/0.750000 (long)", printed)
+        self.assertEqual(bot._last_debug[sym]['range_position'], 0.8)
 
     def test_body_ratio_positive_with_reversed_high_low(self):
         bot = ImbalanceBot('k', 's')
@@ -196,11 +193,11 @@ class DebugStateTests(unittest.TestCase):
                             tp1=1.2,
                             tp2=1.3,
                             trend_strength=0.5,
-                            close_ema_diff=0.1,
-                            close_ema_limit=0.2,
-                            close_ema_5m_ratio=1.5,
-                            close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
+                            body=0.5,
+                            body_ratio=Decimal('0.6'),
                             atr1m=atr1m,
+                            range_position=0.8,
+                            range_position_threshold=0.75,
                             prev_high=1.1,
                             prev_low=0.9,
                         )
@@ -215,18 +212,9 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("N_PAE5", sent_text)
         self.assertNotIn("PAE1:", sent_text)
         self.assertNotIn("N_PAE1", sent_text)
-        self.assertIn(
-            f"CloseEMA: {0.1:.6f}/{0.2:.6f}",
-            sent_text,
-        )
-        self.assertIn(
-            f"CloseEMA5m: {1.5:.6f}/{float(CLOSE_EMA_5M_FACTOR):.6f}",
-            sent_text,
-        )
+        self.assertNotIn("CloseEMA", sent_text)
         self.assertNotIn("BodyRatio5m", sent_text)
         self.assertNotIn("PR:", sent_text)
-        self.assertNotIn("CloseEMA: None/None", sent_text)
-        self.assertNotIn("CloseEMA5m: None/None", sent_text)
         self.assertIn(
             "Close1m: 1.000000 | PrevHigh1m: 1.100000 | PrevLow1m: 0.900000",
             sent_text,
@@ -234,6 +222,8 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("Trend: 0.500000", sent_text)
         self.assertIn("TP1:", sent_text)
         self.assertIn("TP2:", sent_text)
+        self.assertIn("BodyRatio: 0.600000/0.400000", sent_text)
+        self.assertIn("RangePos: 0.800000/0.750000", sent_text)
         self.assertNotIn("FD1m", sent_text)
         self.assertNotIn("FD5m", sent_text)
 
