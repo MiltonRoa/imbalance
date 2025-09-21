@@ -26,17 +26,13 @@ from imbalance import (
     INIT_CANDLES,
     ATR_PERIOD,
     BODY_RATIO_MIN,
-    MIN_VOLUME_HISTORY,
     CLOSE_EMA_ATR_FACTOR,
     CLOSE_EMA_5M_FACTOR,
-    VOLUME_WINDOW,
-    VOLUME_PERCENTILE,
     POSITION_RANGE_LOOKBACK,
     POSITION_RANGE_LONG_THRESHOLD,
     POSITION_RANGE_SHORT_THRESHOLD,
     TREND_STRENGTH_THRESHOLD,
     TR_HISTORY_1M_MAXLEN,
-    _calc_percentile,
 )
 
 # The PAE 5m filter has been removed; these tests verify gating without it.
@@ -80,13 +76,6 @@ class GatedConditionTests(unittest.TestCase):
         bot.tr_history_5m[sym] = deque([0.5]*ATR_PERIOD, maxlen=ATR_PERIOD)
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
-        bot.volume_history[sym] = deque(
-            [1.0]*40 + [2.0]*10, maxlen=VOLUME_WINDOW
-        )
-        bot.volume_threshold[sym] = _calc_percentile(
-            bot.volume_history[sym], VOLUME_PERCENTILE
-        )
-        bot.last_volume[sym] = 1.2
         bot.last_oc_5m[sym] = {"open": 1.0, "close": 2.0, "high": 1.1, "low": 0.6}
         bot.last_candle_high[sym] = 1.4
         bot.last_candle_low[sym] = 0.9
@@ -152,7 +141,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['break'], 0)
         self.assertEqual(c['ema_alignment'], 0)
         self.assertEqual(c['strong'], 0)
-        self.assertEqual(c['volume'], 0)
         self.assertEqual(c['close_ema'], 0)
         self.assertEqual(c['close_ema_5m'], 0)
         self.assertEqual(c['range_position'], 0)
@@ -182,7 +170,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertTrue(bot._last_debug[sym]['ema_alignment'])
         self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bullish')
         self.assertEqual(c['strong'], 1)
-        self.assertEqual(c['volume'], 1)
         self.assertEqual(c['close_ema'], 1)
         self.assertEqual(c['close_ema_5m'], 1)
         self.assertEqual(c['range_position'], 1)
@@ -198,11 +185,7 @@ class GatedConditionTests(unittest.TestCase):
             expected_sl = 1.5 - atr * 1.2
             expected_tp1 = 1.5 + atr * 1.4
             expected_tp2 = None
-        expected_threshold = _calc_percentile(
-            list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
-        )
         expected_body = 1.5 - 1.0
-        expected_volume = bot.last_volume[sym]
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
         expected_close_ema_diff = abs(1.5 - bot.ema9[sym])
@@ -218,10 +201,8 @@ class GatedConditionTests(unittest.TestCase):
         self.assertGreaterEqual(
             expected_range_position, expected_range_threshold
         )
-        self.assertEqual(
-            bot._last_debug[sym]['volume_threshold'], expected_threshold
-        )
-        self.assertGreaterEqual(expected_volume, expected_threshold)
+        self.assertNotIn('volume_threshold', bot._last_debug[sym])
+        self.assertNotIn('volume_filter_applied', bot._last_debug[sym])
         mock_place.assert_called_once()
         args, kwargs = mock_place.call_args
         self.assertEqual(
@@ -241,8 +222,6 @@ class GatedConditionTests(unittest.TestCase):
             kwargs,
             {
                 'trend_strength': expected_trend_strength,
-                'volume': expected_volume,
-                'volume_threshold': expected_threshold,
                 'body': expected_body,
                 'body_ratio': expected_body_ratio,
                 'atr1m': expected_atr1m,
@@ -532,86 +511,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertTrue(bot._last_debug[sym]['ema_alignment'])
         self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bearish')
 
-    def test_volume_filter_skipped_without_history(self):
-        bot, sym = self._setup_bot()
-        bot.volume_history[sym] = deque(
-            [1.0] * (MIN_VOLUME_HISTORY - 2), maxlen=VOLUME_WINDOW
-        )
-        bot.volume_threshold[sym] = _calc_percentile(
-            bot.volume_history[sym], VOLUME_PERCENTILE
-        )
-        msg = json.dumps(
-            {
-                'stream': sym.lower() + '@kline_1m',
-                'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.2', 'x': True}},
-            }
-        )
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot,
-                '_debug_state',
-                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-            )
-        )
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        self._run_reader(bot, ws, patches)
-        expected_threshold = _calc_percentile(
-            list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
-        )
-        expected_volume = bot.last_volume[sym]
-        c = bot.contadores
-        self.assertEqual(c['volume'], 1)
-        self.assertEqual(c['all_ok'], 1)
-        self.assertFalse(bot._last_debug[sym]['volume_filter_applied'])
-        self.assertEqual(
-            bot._last_debug[sym]['volume_threshold'], expected_threshold
-        )
-        self.assertGreater(expected_volume, expected_threshold)
-        mock_place.assert_called_once()
-
-    def test_volume_filter_blocks_when_below_limit(self):
-        bot, sym = self._setup_bot()
-        bot.volume_history[sym] = deque([2.0] * VOLUME_WINDOW, maxlen=VOLUME_WINDOW)
-        bot.volume_threshold[sym] = _calc_percentile(
-            bot.volume_history[sym], VOLUME_PERCENTILE
-        )
-        msg = json.dumps(
-            {
-                'stream': sym.lower() + '@kline_1m',
-                'data': {'k': {'o': '1.0', 'c': '1.5', 'h': '1.5', 'l': '0.5', 'v': '1.0', 'x': True}},
-            }
-        )
-        ws = DummyWS(msg)
-        patches = ExitStack()
-        patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
-        patches.enter_context(
-            unittest.mock.patch.object(
-                bot,
-                '_debug_state',
-                lambda sym, close_price=None, open_price=None, high_val=None, low_val=None, ema9_1m=None, ema26_1m=None: None,
-            )
-        )
-        mock_place = unittest.mock.Mock()
-        patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
-        self._run_reader(bot, ws, patches)
-        expected_threshold = _calc_percentile(
-            list(bot.volume_history[sym])[:-1], VOLUME_PERCENTILE
-        )
-        expected_volume = bot.last_volume[sym]
-        c = bot.contadores
-        self.assertEqual(c['volume'], 0)
-        self.assertEqual(c['all_ok'], 0)
-        self.assertTrue(bot._last_debug[sym]['volume_filter_applied'])
-        self.assertEqual(
-            bot._last_debug[sym]['volume_threshold'], expected_threshold
-        )
-        self.assertLess(expected_volume, expected_threshold)
-        mock_place.assert_not_called()
-
     def test_close_far_from_ema_blocks_entry(self):
         bot, sym = self._setup_bot()
         msg = json.dumps(
@@ -761,6 +660,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(bot.contadores['timestamp'], 0)
         printed_line = mock_print.call_args_list[1][0][0]
         self.assertNotIn('Body5', printed_line)
+        self.assertNotIn('Vol', printed_line)
         self.assertIn('CloseEMA: 3', printed_line)
         self.assertIn('CloseEMA5m: 5', printed_line)
         self.assertIn('RangePos: 6', printed_line)
