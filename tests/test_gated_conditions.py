@@ -63,13 +63,13 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema26_5m[sym] = 0.8
         bot.ema9_5m_hist[sym] = deque([1.0, 1.2], maxlen=2)
         bot.atr_values[sym] = 0.5
-        bot.atr_values_1m[sym] = 1.0
+        bot.atr_values_1m[sym] = 0.1
         bot.ema9_history_1m[sym] = deque(
             [0.5 + 0.1 * i for i in range(EMA_SLOPE_LOOKBACK)],
             maxlen=EMA_SLOPE_LOOKBACK + 1,
         )
         tr_window = TR_HISTORY_1M_MAXLEN
-        bot.tr_history_1m[sym] = deque([1.0]*tr_window, maxlen=tr_window)
+        bot.tr_history_1m[sym] = deque([0.1] * tr_window, maxlen=tr_window)
         bot.tr_history_5m[sym] = deque([0.5]*ATR_PERIOD, maxlen=ATR_PERIOD)
         bot.prev_close_1m[sym] = 1.0
         bot.prev_close_5m[sym] = 1.0
@@ -191,6 +191,12 @@ class GatedConditionTests(unittest.TestCase):
             bot._last_debug[sym]['ema_alignment_1m_state'], 'bullish'
         )
         self.assertEqual(c['strong'], 1)
+        self.assertEqual(c['anti_tarde'], 1)
+        self.assertTrue(bot._last_debug[sym]['passed_anti_tarde'])
+        self.assertGreaterEqual(
+            bot._last_debug[sym]['anti_tarde_distance'],
+            bot._last_debug[sym]['anti_tarde_threshold'],
+        )
         self.assertEqual(c['all_ok'], 1)
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
@@ -246,6 +252,7 @@ class GatedConditionTests(unittest.TestCase):
         bot.atr_values_1m[sym] = sum(bot.tr_history_1m[sym]) / len(
             bot.tr_history_1m[sym]
         )
+        bot.ema26[sym] = 0.2
         msg = json.dumps(
             {
                 'stream': sym.lower() + '@kline_1m',
