@@ -32,6 +32,66 @@ class DummyWS:
 
 
 class DebugStateTests(unittest.TestCase):
+    def _place_order_and_capture_text(self, bot, sym, *, tp2=1.3, atr1m=2.0):
+        client = AsyncMock()
+        client.futures_change_margin_type = AsyncMock(return_value=None)
+        client.futures_change_leverage = AsyncMock(return_value=None)
+        client.futures_create_order = AsyncMock(
+            side_effect=[{}, {"orderId": 1}, {"orderId": 2}, {"orderId": 3}]
+        )
+        client.futures_position_information = AsyncMock(return_value=[])
+        client.futures_leverage_bracket = AsyncMock(
+            return_value=[[{"brackets": [{"initialLeverage": 30}]}]]
+        )
+
+        class MockResponse:
+            status = 200
+
+            async def text(self):
+                return ""
+
+        class MockSession:
+            def __init__(self):
+                self.data = None
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                pass
+
+            async def post(self, url, data):
+                self.data = data
+                return MockResponse()
+
+        mock_session = MockSession()
+
+        def dummy_create_task(coro):
+            coro.close()
+            return None
+
+        with patch('imbalance.aiohttp.ClientSession', return_value=mock_session, create=True):
+            with patch('asyncio.create_task', side_effect=dummy_create_task):
+                with patch('imbalance.Client', SimpleNamespace(SIDE_BUY='BUY', SIDE_SELL='SELL')):
+                    asyncio.run(
+                        place_futures_order_async(
+                            client,
+                            bot,
+                            sym,
+                            'long',
+                            entry=1.0,
+                            sl=0.9,
+                            tp1=1.2,
+                            tp2=tp2,
+                            trend_strength=0.5,
+                            body=0.5,
+                            body_ratio=Decimal('0.6'),
+                            atr1m=atr1m,
+                        )
+                    )
+
+        return mock_session.data["text"]
+
     def test_trend_strength_calculated_and_logged(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -154,39 +214,6 @@ class DebugStateTests(unittest.TestCase):
             }
         }
 
-        client = AsyncMock()
-        client.futures_change_margin_type.return_value = None
-        client.futures_change_leverage.return_value = None
-        client.futures_create_order = AsyncMock(
-            side_effect=[{}, {"orderId": 1}, {"orderId": 2}, {"orderId": 3}]
-        )
-
-        class MockResponse:
-            status = 200
-
-            async def text(self):
-                return ""
-
-        class MockSession:
-            def __init__(self):
-                self.data = None
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, exc_type, exc, tb):
-                pass
-
-            async def post(self, url, data):
-                self.data = data
-                return MockResponse()
-
-        mock_session = MockSession()
-
-        def dummy_create_task(coro):
-            coro.close()
-            return None
-
         atr1m = 2.0
         bot.atr_values[sym] = 0.75
         bot._last_debug[sym] = {
@@ -194,28 +221,16 @@ class DebugStateTests(unittest.TestCase):
             'ema_alignment_state': 'bullish',
             'direction': 'long',
         }
+        bot.ema9[sym] = Decimal('1.111111')
+        bot.ema26[sym] = Decimal('1.222222')
 
-        with patch('imbalance.aiohttp.ClientSession', return_value=mock_session, create=True):
-            with patch('asyncio.create_task', side_effect=dummy_create_task):
-                with patch('imbalance.Client', SimpleNamespace(SIDE_BUY='BUY', SIDE_SELL='SELL')):
-                    asyncio.run(
-                        place_futures_order_async(
-                            client,
-                            bot,
-                            sym,
-                            'long',
-                            entry=1.0,
-                            sl=0.9,
-                            tp1=1.2,
-                            tp2=1.3,
-                            trend_strength=0.5,
-                            body=0.5,
-                            body_ratio=Decimal('0.6'),
-                            atr1m=atr1m,
-                        )
-                    )
+        sent_text = self._place_order_and_capture_text(
+            bot,
+            sym,
+            tp2=1.3,
+            atr1m=atr1m,
+        )
 
-        sent_text = mock_session.data["text"]
         self.assertIn(
             f"ATR5m: {bot.atr_values[sym]:.6f}",
             sent_text,
@@ -234,9 +249,46 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("TP1:", sent_text)
         self.assertIn("TP2:", sent_text)
         self.assertIn("BodyRatio: 0.600000/0.400000", sent_text)
+        self.assertIn("EMA9_1m: 1.111111", sent_text)
+        self.assertIn("EMA26_1m: 1.222222", sent_text)
         self.assertNotIn("RangePos", sent_text)
         self.assertNotIn("FD1m", sent_text)
         self.assertNotIn("FD5m", sent_text)
+
+    def test_place_futures_order_async_formats_message_without_tp2(self):
+        bot = ImbalanceBot('k', 's')
+        sym = 'TESTUSDT'
+
+        bot.symbol_filters = {
+            sym: {
+                "step_size": 0.001,
+                "min_qty": 0.001,
+                "precision_qty": 3,
+                "tick_size": 0.01,
+                "precision_price": 2,
+                "min_notional": 0,
+            }
+        }
+
+        atr1m = 1.5
+        bot.atr_values[sym] = 0.5
+        bot._last_debug[sym] = {
+            'ema_alignment': True,
+            'ema_alignment_state': 'bullish',
+            'direction': 'long',
+        }
+
+        sent_text = self._place_order_and_capture_text(
+            bot,
+            sym,
+            tp2=None,
+            atr1m=atr1m,
+        )
+
+        self.assertIn("TP:", sent_text)
+        self.assertNotIn("TP2:", sent_text)
+        self.assertIn("EMA9_1m: None (missing)", sent_text)
+        self.assertIn("EMA26_1m: None (missing)", sent_text)
 
 if __name__ == '__main__':
     unittest.main()
