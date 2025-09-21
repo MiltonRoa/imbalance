@@ -94,10 +94,6 @@ TR_HISTORY_1M_MAXLEN = ATR_PERIOD
 
 BODY_RATIO_MIN = Decimal("0.40")
 
-# Máxima distancia permitida entre el cierre y la EMA9 en 1 minuto
-CLOSE_EMA_ATR_FACTOR = Decimal("0.5")
-CLOSE_EMA_5M_FACTOR = Decimal("2.0")
-
 # Umbral de fortaleza de tendencia utilizado para seleccionar el modo de
 # gestión de SL/TP basado en la diferencia de EMAs en 5 minutos.
 TREND_STRENGTH_THRESHOLD = Decimal("0.8")
@@ -161,10 +157,6 @@ async def place_futures_order_async(
     body=None,
     body_ratio=None,
     atr1m=None,
-    close_ema_diff=None,
-    close_ema_limit=None,
-    close_ema_5m_ratio=None,
-    close_ema_5m_limit=None,
     range_position=None,
     range_position_threshold=None,
     prev_high=None,
@@ -209,18 +201,6 @@ async def place_futures_order_async(
             )
             body_ratio_min_str = f"{BODY_RATIO_MIN:.6f}"
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
-            close_ema_diff_str = (
-                f"{close_ema_diff:.6f}" if close_ema_diff is not None else "None"
-            )
-            close_ema_limit_str = (
-                f"{close_ema_limit:.6f}" if close_ema_limit is not None else "None"
-            )
-            close_ema_5m_ratio_str = (
-                f"{close_ema_5m_ratio:.6f}" if close_ema_5m_ratio is not None else "None"
-            )
-            close_ema_5m_limit_str = (
-                f"{close_ema_5m_limit:.6f}" if close_ema_5m_limit is not None else "None"
-            )
             range_position_str = (
                 f"{float(range_position):.6f}"
                 if range_position is not None
@@ -259,8 +239,6 @@ async def place_futures_order_async(
                                 + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
                                 + f"Trend: {trend_strength_str} | ATR5m: {atr_5m_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
-                                + f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} | "
-                                + f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} | "
                                 + f"RangePos: {range_position_str}/{range_position_threshold_str} | "
                                 + f"ATR1m: {atr1m_str}"
                             ),
@@ -690,8 +668,6 @@ class ImbalanceBot:
             "ema_alignment": 0,
             "strong": 0,
             "break": 0,
-            "close_ema": 0,
-            "close_ema_5m": 0,
             "range_position": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -753,8 +729,6 @@ class ImbalanceBot:
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | EMAAlign: {c['ema_alignment']} | "
             f"Strong: {c['strong']} | "
-            f"CloseEMA: {c['close_ema']} | "
-            f"CloseEMA5m: {c['close_ema_5m']} | "
             f"RangePos: {c['range_position']} | "
             f"AllOk: {c['all_ok']} | Break: {c['break']}"
         )
@@ -807,10 +781,6 @@ class ImbalanceBot:
         if ema26_1m is None:
             ema26_1m = last.get("ema26_1m")
 
-        close_ema_diff = last.get("close_ema_diff")
-        close_ema_limit = last.get("close_ema_limit")
-        close_ema_5m_ratio = last.get("close_ema_5m_ratio")
-        close_ema_5m_limit = last.get("close_ema_5m_limit")
         range_position = last.get("range_position")
         range_position_threshold = last.get("range_position_threshold")
         range_position_direction = last.get("range_position_direction")
@@ -884,18 +854,6 @@ class ImbalanceBot:
         body_ratio_str = (
             f"{body_ratio:.6f}" if body_ratio is not None else "None"
         )
-        close_ema_5m_ratio_str = (
-            f"{close_ema_5m_ratio:.6f}" if close_ema_5m_ratio is not None else "None"
-        )
-        close_ema_5m_limit_str = (
-            f"{close_ema_5m_limit:.6f}" if close_ema_5m_limit is not None else "None"
-        )
-        close_ema_diff_str = (
-            f"{close_ema_diff:.6f}" if close_ema_diff is not None else "None"
-        )
-        close_ema_limit_str = (
-            f"{close_ema_limit:.6f}" if close_ema_limit is not None else "None"
-        )
         range_position_str = (
             f"{float(range_position):.6f}"
             if range_position is not None
@@ -940,8 +898,6 @@ class ImbalanceBot:
             f"Trend: {trend_strength_str} "
             f"EMAAlign: {ema_alignment_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
-            f"CloseEMA5m: {close_ema_5m_ratio_str}/{close_ema_5m_limit_str} "
-            f"CloseEMA: {close_ema_diff_str}/{close_ema_limit_str} "
             f"RangePos: {range_position_str}/{range_position_threshold_str} ({range_position_dir_str}) "
         )
 
@@ -1225,8 +1181,6 @@ class ImbalanceBot:
             "ema_alignment": 0,
             "strong": 0,
             "break": 0,
-            "close_ema": 0,
-            "close_ema_5m": 0,
             "range_position": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -1326,17 +1280,6 @@ class ImbalanceBot:
             self.ema9_5m[sym] = ema9_5m
             self.ema26_5m[sym] = ema26_5m
             self.ema50_5m[sym] = ema50_5m
-            ratio_5m = (
-                abs(close_price - ema9_5m) / atr_abs
-                if atr_abs > 0 and ema9_5m is not None
-                else 0.0
-            )
-            self._last_debug.setdefault(sym, {}).update(
-                {
-                    "close_ema_5m_ratio": ratio_5m,
-                    "close_ema_5m_limit": float(CLOSE_EMA_5M_FACTOR),
-                }
-            )
             if ema9_seq:
                 hist_values = ema9_seq[-2:]
                 self.ema9_5m_hist[sym] = deque(hist_values, maxlen=2)
@@ -1533,18 +1476,6 @@ class ImbalanceBot:
                 self.ema26[s] = ema26_tmp
                 self.ema50[s] = ema50_tmp
 
-                # Precompute close/EMA9 distance limits so they're
-                # available immediately after startup.
-                close_ema_diff = (
-                    abs(closes[-1] - ema9_tmp) if ema9_tmp is not None else None
-                )
-                close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * atr_1m_tmp[s]
-                self._last_debug.setdefault(s, {}).update(
-                    {
-                        "close_ema_diff": close_ema_diff,
-                        "close_ema_limit": close_ema_limit,
-                    }
-                )
                 valid_symbols.append(s)
 
             except Exception as e:
@@ -1799,13 +1730,6 @@ class ImbalanceBot:
                         self.ema26[sym] = ema26_tmp
                         self.ema50[sym] = ema50_tmp
 
-                        close_ema_diff = abs(close_price - ema9_tmp)
-                        close_ema_limit = float(CLOSE_EMA_ATR_FACTOR) * atr_1m
-                        print(
-                            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                            f"[DEBUG_close_ema] {sym} Diff: {close_ema_diff:.6f} Lim: {close_ema_limit:.6f}",
-                        )
-                        passed_close_ema = close_ema_diff <= close_ema_limit
                         open_val = float(k.get("o", 0))
                         rng = abs(high_val - low_val)
                         body_ratio = (
@@ -1842,8 +1766,6 @@ class ImbalanceBot:
                             {
                                 "body": body,
                                 "body_ratio": body_ratio,
-                                "close_ema_diff": close_ema_diff,
-                                "close_ema_limit": close_ema_limit,
                             }
                         )
                         print(
@@ -1870,22 +1792,6 @@ class ImbalanceBot:
                             atr_5m = self.atr_values.get(sym, 0)
                             ema9_5 = self.ema9_5m.get(sym)
                             ema26_5 = self.ema26_5m.get(sym)
-                            ratio_5m = (
-                                abs(close_5m - ema9_5) / atr_5m
-                                if atr_5m > 0 and ema9_5 is not None and close_5m is not None
-                                else 0.0
-                            )
-                            print(
-                                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                f"[DEBUG_close_ema5m] {sym} Ratio: {ratio_5m:.6f} Lim: {CLOSE_EMA_5M_FACTOR:.6f}",
-                            )
-                            passed_close_ema_5m = ratio_5m <= float(CLOSE_EMA_5M_FACTOR)
-                            self._last_debug.setdefault(sym, {}).update(
-                                {
-                                    "close_ema_5m_ratio": ratio_5m,
-                                    "close_ema_5m_limit": float(CLOSE_EMA_5M_FACTOR),
-                                }
-                            )
                             diff5 = (
                                 abs(ema9_5 - ema26_5)
                                 if ema9_5 is not None and ema26_5 is not None
@@ -1947,18 +1853,12 @@ class ImbalanceBot:
                                     self.contadores["strong"] += 1
                                 if passed_ema_alignment:
                                     self.contadores["ema_alignment"] += 1
-                                if passed_close_ema:
-                                    self.contadores["close_ema"] += 1
-                                if passed_close_ema_5m:
-                                    self.contadores["close_ema_5m"] += 1
                                 if passed_range_position:
                                     self.contadores["range_position"] += 1
 
                                 if (
                                     passed_ema_alignment
                                     and passed_strong
-                                    and passed_close_ema
-                                    and passed_close_ema_5m
                                     and passed_range_position
                                 ):
                                     self.contadores["all_ok"] += 1
@@ -1968,12 +1868,6 @@ class ImbalanceBot:
                                 )
                                 print(
                                     f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
-                                )
-                                print(
-                                    f"{sym} – closeEMA ok? {passed_close_ema}"
-                                )
-                                print(
-                                    f"{sym} – closeEMA5m ok? {passed_close_ema_5m}"
                                 )
                                 range_pos_str = (
                                     f"{range_position:.6f}"
@@ -1995,8 +1889,6 @@ class ImbalanceBot:
                                 if (
                                     passed_ema_alignment
                                     and passed_strong
-                                    and passed_close_ema
-                                    and passed_close_ema_5m
                                     and passed_range_position
                                     and self.puede_entrar(sym, close_time)
                                 ):
@@ -2051,10 +1943,6 @@ class ImbalanceBot:
                                             body=body,
                                             body_ratio=body_ratio,
                                             atr1m=atr_1m,
-                                            close_ema_diff=close_ema_diff,
-                                            close_ema_limit=close_ema_limit,
-                                            close_ema_5m_ratio=ratio_5m,
-                                            close_ema_5m_limit=float(CLOSE_EMA_5M_FACTOR),
                                             range_position=range_position,
                                             range_position_threshold=range_position_threshold,
                                             prev_high=prev_high,
