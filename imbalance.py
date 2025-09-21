@@ -159,8 +159,6 @@ async def place_futures_order_async(
     atr1m=None,
     range_position=None,
     range_position_threshold=None,
-    prev_high=None,
-    prev_low=None,
 ):
     """
     Envía una orden de mercado y programa el `STOP_MARKET` y dos órdenes
@@ -171,11 +169,6 @@ async def place_futures_order_async(
       • stepSize y minQty  (LOT_SIZE)
       • tickSize           (PRICE_FILTER)
       • minNotional (si existe; en caso contrario se omite)
-
-    ``prev_high`` y ``prev_low`` corresponden al máximo y mínimo de la vela
-    inmediatamente anterior en 1 minuto. Estos valores, junto con el cierre
-    actual, se incluyen explícitamente en el mensaje de Telegram para facilitar
-    el análisis posterior.
     """
     now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
 
@@ -211,12 +204,6 @@ async def place_futures_order_async(
                 if range_position_threshold is not None
                 else "None"
             )
-            prev_high_str = (
-                f"{prev_high:.6f}" if prev_high is not None else "None"
-            )
-            prev_low_str = (
-                f"{prev_low:.6f}" if prev_low is not None else "None"
-            )
             # Entry se usa como precio de cierre de la vela de 1m
             entry_str = f"{entry:.6f}"
             close1m_str = entry_str
@@ -236,8 +223,7 @@ async def place_futures_order_async(
                                     if tp2 is not None
                                     else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
                                 )
-                                + f"Close1m: {close1m_str} | PrevHigh1m: {prev_high_str} | PrevLow1m: {prev_low_str} | "
-                                + f"Trend: {trend_strength_str} | ATR5m: {atr_5m_str} | "
+                                + f"Close1m: {close1m_str} | Trend: {trend_strength_str} | ATR5m: {atr_5m_str} | "
                                 + f"BodyRatio: {body_ratio_str}/{body_ratio_min_str} | "
                                 + f"RangePos: {range_position_str}/{range_position_threshold_str} | "
                                 + f"ATR1m: {atr1m_str}"
@@ -653,10 +639,6 @@ class ImbalanceBot:
         self.tr_history_1m = {}
         self.prev_close_1m = {}
 
-        # últimos máximos y mínimos de vela cerrada
-        self.last_candle_high = {}
-        self.last_candle_low = {}
-
         # Filtros de tamaño y precio por símbolo
         self.symbol_filters = {}
 
@@ -667,7 +649,6 @@ class ImbalanceBot:
         self.contadores = {
             "ema_alignment": 0,
             "strong": 0,
-            "break": 0,
             "range_position": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -712,8 +693,7 @@ class ImbalanceBot:
 
         Si no se especifican claves, solo se reinicia el contador de
         "timestamp" para mantener el total acumulado de los demás
-        contadores. Si se necesita reiniciar "break", debe pasarse
-        explícitamente en ``keys``.
+        contadores.
         """
         if keys is None:
             keys = ["timestamp"]
@@ -730,7 +710,7 @@ class ImbalanceBot:
             f"{sym} – Contadores (ts: {c['timestamp']}) | EMAAlign: {c['ema_alignment']} | "
             f"Strong: {c['strong']} | "
             f"RangePos: {c['range_position']} | "
-            f"AllOk: {c['all_ok']} | Break: {c['break']}"
+            f"AllOk: {c['all_ok']}"
         )
         print("-" * 40)
         self.reset_counters(["timestamp"])
@@ -865,13 +845,7 @@ class ImbalanceBot:
             else "None"
         )
         range_position_dir_str = range_position_direction or "None"
-        prev_high_1m = self.last_candle_high.get(sym)
-        prev_low_1m = self.last_candle_low.get(sym)
         close_str = f"{close_price:.6f}" if close_price is not None else "None"
-        prev_high_str = (
-            f"{prev_high_1m:.6f}" if prev_high_1m is not None else "None"
-        )
-        prev_low_str = f"{prev_low_1m:.6f}" if prev_low_1m is not None else "None"
 
         atr_5m_str = f"{atr_5m:.6f}"
         ema_alignment_ok = last.get("ema_alignment")
@@ -893,19 +867,12 @@ class ImbalanceBot:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] Close1m: {close_str} "
-            f"PrevHigh1m: {prev_high_str} PrevLow1m: {prev_low_str} "
             f"ATR5m: {atr_5m_str} "
             f"Trend: {trend_strength_str} "
             f"EMAAlign: {ema_alignment_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
             f"RangePos: {range_position_str}/{range_position_threshold_str} ({range_position_dir_str}) "
         )
-
-    @staticmethod
-    def _detect_break(close, prev_high, prev_low):
-        break_long = prev_high is not None and close > prev_high
-        break_short = prev_low is not None and close < prev_low
-        return break_long, break_short
 
     async def _monitor_trade(self, sym):
         """Monitorea la posición y cancela las órdenes de cierre cuando se cierra."""
@@ -1180,7 +1147,6 @@ class ImbalanceBot:
         self.contadores = {
             "ema_alignment": 0,
             "strong": 0,
-            "break": 0,
             "range_position": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -1314,8 +1280,6 @@ class ImbalanceBot:
             self.ema9[s] = None
             self.ema26[s] = None
             self.ema50[s] = None
-            self.last_candle_high[s] = None
-            self.last_candle_low[s] = None
 
         # 5) Precargar historiales, EMAs y ATR(1m)
         valid_symbols = []
@@ -1388,11 +1352,6 @@ class ImbalanceBot:
                         f"[INIT] Datos insuficientes para {s}, descartando",
                     )
                     continue
-
-                if klines:
-                    last = klines[-1]
-                    self.last_candle_high[s] = float(last[2])
-                    self.last_candle_low[s] = float(last[3])
 
                 hist1m = deque(
                     trs_1m[-TR_HISTORY_1M_MAXLEN:], maxlen=TR_HISTORY_1M_MAXLEN
@@ -1504,8 +1463,6 @@ class ImbalanceBot:
         self.ema9 = {s: self.ema9.get(s) for s in self.symbols}
         self.ema26 = {s: self.ema26.get(s) for s in self.symbols}
         self.ema50 = {s: self.ema50.get(s) for s in self.symbols}
-        self.last_candle_high = {s: self.last_candle_high.get(s) for s in self.symbols}
-        self.last_candle_low = {s: self.last_candle_low.get(s) for s in self.symbols}
 
         self.tr_history_1m = {
             s: tr_history_1m_tmp.get(s, deque(maxlen=TR_HISTORY_1M_MAXLEN))
@@ -1552,11 +1509,9 @@ class ImbalanceBot:
 
     async def _reader(self, ws):
         """
-        Lee los mensajes del WebSocket de velas y genera señales cuando
-        una vela de 1 minuto rompe el máximo o mínimo previo. Cada ruptura
-        pasa por la batería de filtros de 5 minutos (diferencia de EMAs,
-        pendiente de EMA9 y cercanía al precio) antes de disparar
-        una entrada.
+        Lee los mensajes del WebSocket de velas y procesa cada vela de 1 minuto
+        cerrada, evaluando los filtros de cuerpo, EMAs y posición en rango para
+        decidir si dispara una entrada.
         """
         async for msg_str in ws:
             msg = json.loads(msg_str)
@@ -1619,9 +1574,6 @@ class ImbalanceBot:
                     now_ts = time.time()
 
                     if is_closed:
-                        prev_high = self.last_candle_high.get(sym)
-                        prev_low = self.last_candle_low.get(sym)
-
                         self.closes_history[sym].append(close_price)
                         self.high_history[sym].append(high_val)
                         self.low_history[sym].append(low_val)
@@ -1643,15 +1595,13 @@ class ImbalanceBot:
                         self.atr_values_1m[sym] = atr_1m
                         self.prev_close_1m[sym] = close_price
 
-                        break_long = break_short = False
-                        direction = None
-                        if prev_high is not None and prev_low is not None:
-                            break_long, break_short = self._detect_break(
-                                close_price, prev_high, prev_low
-                            )
-                            if break_long or break_short:
-                                direction = "long" if break_long else "short"
-                                self.contadores["break"] += 1
+                        body = close_price - open_val
+                        if body > 0:
+                            direction = "long"
+                        elif body < 0:
+                            direction = "short"
+                        else:
+                            direction = None
 
                         range_position = None
                         range_position_threshold = None
@@ -1713,9 +1663,6 @@ class ImbalanceBot:
                                 f"Dir: {direction} HighMax: {high_max:.6f} LowMin: {low_min:.6f}",
                             )
 
-                        self.last_candle_high[sym] = high_val
-                        self.last_candle_low[sym] = low_val
-
                         self._debug_state(
                             sym,
                             close_price=close_price,
@@ -1743,10 +1690,6 @@ class ImbalanceBot:
                             sym,
                             ", Close:",
                             close_price,
-                            ", PrevHigh:",
-                            prev_high,
-                            ", PrevLow:",
-                            prev_low,
                             ", High:",
                             high_val,
                             ", Low:",
@@ -1759,7 +1702,6 @@ class ImbalanceBot:
                             f"{float(BODY_RATIO_MIN):.6f}",
                         )
 
-                        body = close_price - open_val
                         # Store thresholds early so the bot has them
                         # available from the first candle.
                         self._last_debug.setdefault(sym, {}).update(
@@ -1834,7 +1776,7 @@ class ImbalanceBot:
                             ):
                                 passed_ema_alignment = ema_alignment_ok
 
-                                if break_long:
+                                if direction == "long":
                                     passed_strong = (
                                         body > 0
                                         and wick_filter(
@@ -1945,8 +1887,6 @@ class ImbalanceBot:
                                             atr1m=atr_1m,
                                             range_position=range_position,
                                             range_position_threshold=range_position_threshold,
-                                            prev_high=prev_high,
-                                            prev_low=prev_low,
                                         )
                                     )
                                     self._track_order_task(task, sym, now_ts)
