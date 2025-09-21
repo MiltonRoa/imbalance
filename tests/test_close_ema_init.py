@@ -10,14 +10,13 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from imbalance import (
     ImbalanceBot,
     INIT_CANDLES,
-    CLOSE_EMA_5M_FACTOR,
     POSITION_RANGE_LONG_THRESHOLD,
     POSITION_RANGE_SHORT_THRESHOLD,
 )
 
 
-class InitSymbolsCloseEMATests(unittest.TestCase):
-    def test_precomputes_close_ema_debug_values(self):
+class InitSymbolsRangeTests(unittest.TestCase):
+    def test_precomputes_range_position_defaults(self):
         bot = ImbalanceBot('k', 's')
 
         sym = 'AAAUSDT'
@@ -43,14 +42,13 @@ class InitSymbolsCloseEMATests(unittest.TestCase):
         with patch('imbalance.FIXED_SYMBOLS', [sym]):
             asyncio.run(bot._init_symbols())
 
-        self.assertEqual(bot._last_debug[sym]['close_ema_diff'], 0.0)
-        self.assertEqual(bot._last_debug[sym]['close_ema_limit'], 0.0)
-        self.assertIn('close_ema_5m_ratio', bot._last_debug[sym])
-        self.assertIn('close_ema_5m_limit', bot._last_debug[sym])
-        self.assertEqual(bot._last_debug[sym]['close_ema_5m_ratio'], 0.0)
-        self.assertEqual(
-            bot._last_debug[sym]['close_ema_5m_limit'], float(CLOSE_EMA_5M_FACTOR)
-        )
+        debug = bot._last_debug[sym]
+        self.assertIn('range_position', debug)
+        self.assertIsNone(debug['range_position'])
+        self.assertIn('range_position_threshold', debug)
+        self.assertIsNone(debug['range_position_threshold'])
+        self.assertIn('range_position_direction', debug)
+        self.assertIsNone(debug['range_position_direction'])
 
     def test_preloads_range_position_debug_long(self):
         bot = ImbalanceBot('k', 's')
