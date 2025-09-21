@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 # ---- Parámetros Permanentes ----
 LEVERAGE = 30
 RISK_PER_TRADE = Decimal("2")
+ANTI_TARDE_THRESHOLD = Decimal("1.3")
 
 FIXED_SYMBOLS = [
     "BTCUSDT",
@@ -221,10 +222,12 @@ async def place_futures_order_async(
 
             slope_value = None
             slope_limit_value = None
+            symbol_debug = None
             last_debug = getattr(bot, "_last_debug", None)
             if last_debug and hasattr(last_debug, "get"):
-                symbol_debug = last_debug.get(sym, {})
-                if isinstance(symbol_debug, dict):
+                candidate_debug = last_debug.get(sym, {})
+                if isinstance(candidate_debug, dict):
+                    symbol_debug = candidate_debug
                     slope_value = symbol_debug.get("ema9_slope")
                     slope_limit_value = symbol_debug.get("ema9_slope_limit")
             if slope_limit_value is None:
@@ -233,6 +236,20 @@ async def place_futures_order_async(
                 f"{slope_value:.6f}" if slope_value is not None else "None"
             )
             slope_limit_str = f"{slope_limit_value:.6f}"
+
+            anti_tarde_distance_value = None
+            anti_tarde_threshold_value = float(ANTI_TARDE_THRESHOLD)
+            if symbol_debug is not None:
+                anti_tarde_distance_value = symbol_debug.get("anti_tarde_distance")
+                anti_tarde_threshold_value = symbol_debug.get(
+                    "anti_tarde_threshold", anti_tarde_threshold_value
+                )
+            anti_tarde_dist_str = (
+                f"{anti_tarde_distance_value:.6f}"
+                if anti_tarde_distance_value is not None
+                else "None"
+            )
+            anti_tarde_threshold_str = f"{anti_tarde_threshold_value:.6f}"
 
             price_line = (
                 f"Entry: {entry_str}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
@@ -250,6 +267,7 @@ async def place_futures_order_async(
                     f"EMA9_1m: {ema9_1m_str}",
                     f"EMA26_1m: {ema26_1m_str}",
                     f"EMA9Slope: {slope_value_str}/{slope_limit_str}",
+                    f"AntiTardeDist: {anti_tarde_dist_str}/{anti_tarde_threshold_str}",
                 ]
             )
 
@@ -691,6 +709,7 @@ class ImbalanceBot:
             "ema_alignment_1m": 0,
             "strong": 0,
             "ema_slope": 0,
+            "anti_tarde": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -752,6 +771,7 @@ class ImbalanceBot:
             f"EMAAlign1m: {c['ema_alignment_1m']} | "
             f"Strong: {c['strong']} | "
             f"Slope: {c['ema_slope']} | "
+            f"AntiTarde: {c['anti_tarde']} | "
             f"AllOk: {c['all_ok']}"
         )
         print("-" * 40)
@@ -905,6 +925,20 @@ class ImbalanceBot:
         ema9_slope_limit_str = (
             f"{ema9_slope_limit:.6f}" if ema9_slope_limit is not None else "None"
         )
+        anti_tarde_distance = last.get("anti_tarde_distance")
+        anti_tarde_threshold_value = last.get(
+            "anti_tarde_threshold", float(ANTI_TARDE_THRESHOLD)
+        )
+        anti_tarde_distance_str = (
+            f"{anti_tarde_distance:.6f}"
+            if anti_tarde_distance is not None
+            else "None"
+        )
+        anti_tarde_threshold_str = (
+            f"{anti_tarde_threshold_value:.6f}"
+            if anti_tarde_threshold_value is not None
+            else f"{float(ANTI_TARDE_THRESHOLD):.6f}"
+        )
 
         atr_5m_str = f"{atr_5m:.6f}"
         ema_alignment_ok = last.get("ema_alignment")
@@ -933,6 +967,7 @@ class ImbalanceBot:
             f"EMA9Slope: {ema9_slope_str}/{ema9_slope_limit_str} "
             f"EMAAlign: {ema_alignment_str} "
             f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
+            f"AntiTardeDist: {anti_tarde_distance_str}/{anti_tarde_threshold_str} "
         )
 
     async def _monitor_trade(self, sym):
@@ -1210,6 +1245,7 @@ class ImbalanceBot:
             "ema_alignment_1m": 0,
             "strong": 0,
             "ema_slope": 0,
+            "anti_tarde": 0,
             "all_ok": 0,
             "timestamp": 0,
         }
@@ -1634,6 +1670,31 @@ class ImbalanceBot:
                         self.atr_values_1m[sym] = atr_1m
                         self.prev_close_1m[sym] = close_price
 
+                        ema26_for_distance = (
+                            ema26_tmp
+                            if ema26_tmp is not None
+                            else self.ema26.get(sym)
+                        )
+                        anti_tarde_threshold_value = float(ANTI_TARDE_THRESHOLD)
+                        anti_tarde_distance = None
+                        passed_anti_tarde = False
+                        if atr_1m > 0 and ema26_for_distance is not None:
+                            anti_tarde_distance = (
+                                abs(close_price - ema26_for_distance) / atr_1m
+                            )
+                            passed_anti_tarde = (
+                                anti_tarde_distance >= anti_tarde_threshold_value
+                            )
+
+                        debug_entry = self._last_debug.setdefault(sym, {})
+                        debug_entry.update(
+                            {
+                                "anti_tarde_distance": anti_tarde_distance,
+                                "anti_tarde_threshold": anti_tarde_threshold_value,
+                                "passed_anti_tarde": passed_anti_tarde,
+                            }
+                        )
+
                         ema9_slope = None
                         ema9_history = self.ema9_history_1m.setdefault(
                             sym, deque(maxlen=EMA_SLOPE_LOOKBACK + 1)
@@ -1847,12 +1908,15 @@ class ImbalanceBot:
                                     self.contadores["ema_alignment"] += 1
                                 if passed_ema_slope:
                                     self.contadores["ema_slope"] += 1
+                                if passed_anti_tarde:
+                                    self.contadores["anti_tarde"] += 1
 
                                 if (
                                     passed_ema_alignment
                                     and passed_strong
                                     and passed_ema_1m
                                     and passed_ema_slope
+                                    and passed_anti_tarde
                                 ):
                                     self.contadores["all_ok"] += 1
 
@@ -1861,6 +1925,16 @@ class ImbalanceBot:
                                 )
                                 slope_limit_str = (
                                     f"{slope_limit:.6f}" if slope_limit is not None else "None"
+                                )
+                                anti_tarde_distance_str = (
+                                    f"{anti_tarde_distance:.6f}"
+                                    if anti_tarde_distance is not None
+                                    else "None"
+                                )
+                                anti_tarde_threshold_str = (
+                                    f"{anti_tarde_threshold_value:.6f}"
+                                    if anti_tarde_threshold_value is not None
+                                    else "None"
                                 )
 
                                 print(
@@ -1875,6 +1949,9 @@ class ImbalanceBot:
                                 print(
                                     f"{sym} – EMA9 slope ok? {passed_ema_slope} (total slope: {self.contadores['ema_slope']}) slope: {slope_value_str} limit: {slope_limit_str}"
                                 )
+                                print(
+                                    f"{sym} – Anti tarde ok? {passed_anti_tarde} (total anti tarde: {self.contadores['anti_tarde']}) dist: {anti_tarde_distance_str}/{anti_tarde_threshold_str}"
+                                )
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
                                 if (
@@ -1882,6 +1959,7 @@ class ImbalanceBot:
                                     and passed_strong
                                     and passed_ema_1m
                                     and passed_ema_slope
+                                    and passed_anti_tarde
                                     and self.puede_entrar(sym, close_time)
                                 ):
                                     atr_5m = self.atr_values.get(sym, 0)
