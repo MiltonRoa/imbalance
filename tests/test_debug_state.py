@@ -33,12 +33,12 @@ class DummyWS:
 
 
 class DebugStateTests(unittest.TestCase):
-    def _place_order_and_capture_text(self, bot, sym, *, tp2=1.3, atr1m=2.0):
+    def _place_order_and_capture_text(self, bot, sym, *, tp=1.2, atr1m=2.0):
         client = AsyncMock()
         client.futures_change_margin_type = AsyncMock(return_value=None)
         client.futures_change_leverage = AsyncMock(return_value=None)
         client.futures_create_order = AsyncMock(
-            side_effect=[{}, {"orderId": 1}, {"orderId": 2}, {"orderId": 3}]
+            side_effect=[{}, {"orderId": 1}, {"orderId": 2}]
         )
         client.futures_position_information = AsyncMock(return_value=[])
         client.futures_leverage_bracket = AsyncMock(
@@ -82,8 +82,7 @@ class DebugStateTests(unittest.TestCase):
                             'long',
                             entry=1.0,
                             sl=0.9,
-                            tp1=1.2,
-                            tp2=tp2,
+                            tp1=tp,
                             body=0.5,
                             body_ratio=Decimal('0.6'),
                             atr1m=atr1m,
@@ -239,7 +238,6 @@ class DebugStateTests(unittest.TestCase):
         sent_text = self._place_order_and_capture_text(
             bot,
             sym,
-            tp2=1.3,
             atr1m=atr1m,
         )
 
@@ -257,8 +255,8 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("Close1m: 1.000000", sent_text)
         self.assertNotIn("PrevHigh1m", sent_text)
         self.assertNotIn("PrevLow1m", sent_text)
-        self.assertIn("TP1:", sent_text)
-        self.assertIn("TP2:", sent_text)
+        self.assertIn("TP:", sent_text)
+        self.assertNotIn("TP2:", sent_text)
         self.assertIn("BodyRatio: 0.600000/0.400000", sent_text)
         self.assertIn("EMA9_1m: 1.111111", sent_text)
         self.assertIn("EMA26_1m: 1.222222", sent_text)
@@ -295,7 +293,6 @@ class DebugStateTests(unittest.TestCase):
         sent_text = self._place_order_and_capture_text(
             bot,
             sym,
-            tp2=None,
             atr1m=atr1m,
         )
 
