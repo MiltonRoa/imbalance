@@ -26,7 +26,6 @@ from imbalance import (
     INIT_CANDLES,
     ATR_PERIOD,
     BODY_RATIO_MIN,
-    TREND_STRENGTH_THRESHOLD,
     TR_HISTORY_1M_MAXLEN,
     EMA_SLOPE_LOOKBACK,
 )
@@ -198,17 +197,10 @@ class GatedConditionTests(unittest.TestCase):
             bot._last_debug[sym]['anti_tarde_threshold'],
         )
         self.assertEqual(c['all_ok'], 1)
-        expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         atr = bot.atr_values[sym]
-        expected_trend_strength = expected_diff5 / atr if atr else 0.0
-        if expected_trend_strength >= 0.8:
-            expected_sl = 1.5 - atr * 2.0
-            expected_tp1 = 1.5 + atr * 1.0
-            expected_tp2 = 1.5 + atr * 1.4
-        else:
-            expected_sl = 1.5 - atr * 1.8
-            expected_tp1 = 1.5 + atr * 1.3
-            expected_tp2 = None
+        expected_sl = 1.5 - atr * 2.0
+        expected_tp1 = 1.5 + atr * 1.0
+        expected_tp2 = 1.5 + atr * 1.4
         expected_body = 1.5 - 1.0
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
@@ -233,7 +225,6 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(
             kwargs,
             {
-                'trend_strength': expected_trend_strength,
                 'body': expected_body,
                 'body_ratio': expected_body_ratio,
                 'atr1m': expected_atr1m,
@@ -367,12 +358,9 @@ class GatedConditionTests(unittest.TestCase):
         mock_place.assert_called_once()
         args, kwargs = mock_place.call_args
         atr = bot.atr_values[sym]
-        expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
-        expected_trend_strength = expected_diff5 / atr if atr else 0.0
-        expected_sl = 0.5 + atr * 1.8
-        weak_market_tp_multiplier = 1.3  # TP único ajustado a 1.3×ATR en mercados débiles
-        expected_tp1 = 0.5 - atr * weak_market_tp_multiplier
-        self.assertLess(expected_trend_strength, float(TREND_STRENGTH_THRESHOLD))
+        expected_sl = 0.5 + atr * 2.0
+        expected_tp1 = 0.5 - atr * 1.0
+        expected_tp2 = 0.5 - atr * 1.4
         self.assertEqual(
             args,
             (
@@ -383,10 +371,9 @@ class GatedConditionTests(unittest.TestCase):
                 0.5,
                 expected_sl,
                 expected_tp1,
-                None,
+                expected_tp2,
             ),
         )
-        self.assertAlmostEqual(kwargs['trend_strength'], expected_trend_strength)
         self.assertNotIn('range_position', kwargs)
         self.assertNotIn('range_position_threshold', kwargs)
 

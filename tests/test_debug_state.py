@@ -84,7 +84,6 @@ class DebugStateTests(unittest.TestCase):
                             sl=0.9,
                             tp1=1.2,
                             tp2=tp2,
-                            trend_strength=0.5,
                             body=0.5,
                             body_ratio=Decimal('0.6'),
                             atr1m=atr1m,
@@ -93,7 +92,7 @@ class DebugStateTests(unittest.TestCase):
 
         return mock_session.data["text"]
 
-    def test_trend_strength_calculated_and_logged(self):
+    def test_debug_state_no_longer_logs_trend_strength(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
 
@@ -101,28 +100,24 @@ class DebugStateTests(unittest.TestCase):
         bot.ema26_5m[sym] = 4.0
         bot.atr_values[sym] = 0.5
 
-        expected_trend_strength = abs(5.0 - 4.0) / 0.5
-
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)
 
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn(
-            f"Trend: {expected_trend_strength:.6f}",
-            printed,
-        )
+        self.assertNotIn("Trend:", printed)
         self.assertIn("EMAAlign:", printed)
         self.assertNotIn("Diff5:", printed)
+        self.assertNotIn('trend_strength', bot._last_debug[sym])
         self.assertEqual(
-            bot._last_debug[sym]['trend_strength'],
-            expected_trend_strength,
+            bot._last_debug[sym]['atr_5m'],
+            bot.atr_values[sym],
         )
         self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bullish')
         self.assertNotIn('diff5', bot._last_debug[sym])
         self.assertNotIn('atr_factor', bot._last_debug[sym])
         self.assertNotIn('diff_threshold', bot._last_debug[sym])
 
-    def test_logs_close_and_trend(self):
+    def test_logs_close_without_trend(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
         with patch('builtins.print') as mock_print:
@@ -131,6 +126,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn('Close1m: 1.200000', printed)
         self.assertNotIn('PrevHigh1m', printed)
         self.assertNotIn('PrevLow1m', printed)
+        self.assertNotIn('Trend:', printed)
 
 
     def test_debug_state_logs_slope_values(self):
@@ -261,7 +257,6 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("Close1m: 1.000000", sent_text)
         self.assertNotIn("PrevHigh1m", sent_text)
         self.assertNotIn("PrevLow1m", sent_text)
-        self.assertIn("Trend: 0.500000", sent_text)
         self.assertIn("TP1:", sent_text)
         self.assertIn("TP2:", sent_text)
         self.assertIn("BodyRatio: 0.600000/0.400000", sent_text)
@@ -272,6 +267,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("RangePos", sent_text)
         self.assertNotIn("FD1m", sent_text)
         self.assertNotIn("FD5m", sent_text)
+        self.assertNotIn("Trend:", sent_text)
 
     def test_place_futures_order_async_formats_message_without_tp2(self):
         bot = ImbalanceBot('k', 's')
@@ -308,6 +304,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("EMA9_1m: None (missing)", sent_text)
         self.assertIn("EMA26_1m: None (missing)", sent_text)
         self.assertIn(f"EMA9Slope: None/{float(EMA_SLOPE_THRESHOLD):.6f}", sent_text)
+        self.assertNotIn("Trend:", sent_text)
 
 if __name__ == '__main__':
     unittest.main()
