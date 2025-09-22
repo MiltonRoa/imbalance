@@ -65,30 +65,8 @@ class TPQuantitySplitTests(unittest.TestCase):
         self.patcher_task.stop()
         self.patcher_client.stop()
 
-    def test_tp2_ignored_when_quantity_too_small(self):
+    def test_tp_uses_full_quantity(self):
         self.client.futures_create_order = AsyncMock(side_effect=[{}, {"orderId": 1}, {"orderId": 2}])
-
-        asyncio.run(
-            place_futures_order_async(
-                self.client,
-                self.bot,
-                self.sym,
-                'long',
-                entry=100000,
-                sl=99000,
-                tp1=101000,
-                tp2=102000,
-            )
-        )
-
-        self.assertEqual(self.client.futures_create_order.await_count, 3)
-        tp1_call = self.client.futures_create_order.await_args_list[2]
-        self.assertEqual(tp1_call.kwargs["quantity"], "0.001")
-        stop_prices = [call.kwargs.get("stopPrice") for call in self.client.futures_create_order.await_args_list]
-        self.assertNotIn("102000.00", stop_prices)
-
-    def test_two_tps_respect_step_size_and_sum(self):
-        self.client.futures_create_order = AsyncMock(side_effect=[{}, {"orderId": 1}, {"orderId": 2}, {"orderId": 3}])
 
         asyncio.run(
             place_futures_order_async(
@@ -99,18 +77,35 @@ class TPQuantitySplitTests(unittest.TestCase):
                 entry=20000,
                 sl=19000,
                 tp1=21000,
-                tp2=22000,
             )
         )
 
-        self.assertEqual(self.client.futures_create_order.await_count, 4)
-        market_qty = Decimal(self.client.futures_create_order.await_args_list[0].kwargs["quantity"])
-        tp1_qty = Decimal(self.client.futures_create_order.await_args_list[2].kwargs["quantity"])
-        tp2_qty = Decimal(self.client.futures_create_order.await_args_list[3].kwargs["quantity"])
-        step_size = Decimal("0.001")
-        self.assertGreaterEqual(tp1_qty, step_size)
-        self.assertGreaterEqual(tp2_qty, step_size)
-        self.assertEqual(tp1_qty + tp2_qty, market_qty)
+        self.assertEqual(self.client.futures_create_order.await_count, 3)
+        market_qty = Decimal(
+            self.client.futures_create_order.await_args_list[0].kwargs["quantity"]
+        )
+        tp_call = self.client.futures_create_order.await_args_list[2]
+        tp_qty = Decimal(tp_call.kwargs["quantity"])
+        self.assertEqual(tp_qty, market_qty)
+
+    def test_tp_stop_price_matches_expected(self):
+        self.client.futures_create_order = AsyncMock(side_effect=[{}, {"orderId": 1}, {"orderId": 2}])
+
+        asyncio.run(
+            place_futures_order_async(
+                self.client,
+                self.bot,
+                self.sym,
+                'long',
+                entry=100000,
+                sl=99000,
+                tp1=101500,
+            )
+        )
+
+        tp_call = self.client.futures_create_order.await_args_list[2]
+        self.assertEqual(tp_call.kwargs["stopPrice"], "101500.00")
+        self.assertNotIn("quantity", self.client.futures_create_order.await_args_list[1].kwargs)
 
 
 if __name__ == "__main__":
