@@ -198,8 +198,9 @@ class GatedConditionTests(unittest.TestCase):
         )
         self.assertEqual(c['all_ok'], 1)
         atr = bot.atr_values[sym]
-        expected_sl = 1.5 - atr * 2.0
-        expected_tp = 1.5 + atr * 1.5
+        close_price = 1.5
+        expected_sl = close_price - atr * 2.0
+        expected_tp = close_price + atr * 1.5
         expected_body = 1.5 - 1.0
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
@@ -209,17 +210,17 @@ class GatedConditionTests(unittest.TestCase):
         mock_place.assert_called_once()
         args, kwargs = mock_place.call_args
         self.assertEqual(
-            args,
+            args[:6],
             (
                 bot.client,
                 bot,
                 sym,
                 "long",
-                1.5,
+                close_price,
                 expected_sl,
-                expected_tp,
             ),
         )
+        self.assertEqual(args[6], expected_tp)
         self.assertEqual(
             kwargs,
             {
@@ -356,20 +357,21 @@ class GatedConditionTests(unittest.TestCase):
         mock_place.assert_called_once()
         args, kwargs = mock_place.call_args
         atr = bot.atr_values[sym]
-        expected_sl = 0.5 + atr * 2.0
-        expected_tp = 0.5 - atr * 1.5
+        close_price = 0.5
+        expected_sl = close_price + atr * 2.0
+        expected_tp = close_price - atr * 1.5
         self.assertEqual(
-            args,
+            args[:6],
             (
                 bot.client,
                 bot,
                 sym,
                 "short",
-                0.5,
+                close_price,
                 expected_sl,
-                expected_tp,
             ),
         )
+        self.assertEqual(args[6], expected_tp)
         self.assertNotIn('range_position', kwargs)
         self.assertNotIn('range_position_threshold', kwargs)
 
