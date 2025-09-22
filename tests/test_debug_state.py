@@ -74,14 +74,16 @@ class DebugStateTests(unittest.TestCase):
         with patch('imbalance.aiohttp.ClientSession', return_value=mock_session, create=True):
             with patch('asyncio.create_task', side_effect=dummy_create_task):
                 with patch('imbalance.Client', SimpleNamespace(SIDE_BUY='BUY', SIDE_SELL='SELL')):
+                    entry_price = 1.0
+                    stop_loss = 0.9
                     asyncio.run(
                         place_futures_order_async(
                             client,
                             bot,
                             sym,
                             'long',
-                            entry=1.0,
-                            sl=0.9,
+                            entry=entry_price,
+                            sl=stop_loss,
                             tp1=tp,
                             body=0.5,
                             body_ratio=Decimal('0.6'),
@@ -89,7 +91,8 @@ class DebugStateTests(unittest.TestCase):
                         )
                     )
 
-        return mock_session.data["text"]
+        price_line = f"Entry: {entry_price:.6f}  SL: {stop_loss:.6f}  TP: {tp:.6f}"
+        return mock_session.data["text"], price_line
 
     def test_debug_state_no_longer_logs_trend_strength(self):
         bot = ImbalanceBot('k', 's')
@@ -235,7 +238,7 @@ class DebugStateTests(unittest.TestCase):
         bot.ema9[sym] = Decimal('1.111111')
         bot.ema26[sym] = Decimal('1.222222')
 
-        sent_text = self._place_order_and_capture_text(
+        sent_text, price_line = self._place_order_and_capture_text(
             bot,
             sym,
             atr1m=atr1m,
@@ -255,8 +258,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn("Close1m: 1.000000", sent_text)
         self.assertNotIn("PrevHigh1m", sent_text)
         self.assertNotIn("PrevLow1m", sent_text)
-        self.assertIn("TP:", sent_text)
-        self.assertNotIn("TP2:", sent_text)
+        self.assertIn(price_line, sent_text)
         self.assertIn("BodyRatio: 0.600000/0.400000", sent_text)
         self.assertIn("EMA9_1m: 1.111111", sent_text)
         self.assertIn("EMA26_1m: 1.222222", sent_text)
@@ -267,7 +269,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("FD5m", sent_text)
         self.assertNotIn("Trend:", sent_text)
 
-    def test_place_futures_order_async_formats_message_without_tp2(self):
+    def test_place_futures_order_async_formats_message_with_missing_ema_values(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
 
@@ -290,14 +292,13 @@ class DebugStateTests(unittest.TestCase):
             'direction': 'long',
         }
 
-        sent_text = self._place_order_and_capture_text(
+        sent_text, price_line = self._place_order_and_capture_text(
             bot,
             sym,
             atr1m=atr1m,
         )
 
-        self.assertIn("TP:", sent_text)
-        self.assertNotIn("TP2:", sent_text)
+        self.assertIn(price_line, sent_text)
         self.assertIn("EMA9_1m: None (missing)", sent_text)
         self.assertIn("EMA26_1m: None (missing)", sent_text)
         self.assertIn(f"EMA9Slope: None/{float(EMA_SLOPE_THRESHOLD):.6f}", sent_text)
