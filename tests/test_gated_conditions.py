@@ -370,7 +370,8 @@ class GatedConditionTests(unittest.TestCase):
         expected_diff5 = abs(bot.ema9_5m[sym] - bot.ema26_5m[sym])
         expected_trend_strength = expected_diff5 / atr if atr else 0.0
         expected_sl = 0.5 + atr * 1.8
-        expected_tp1 = 0.5 - atr * 1.3
+        weak_market_tp_multiplier = 1.3  # TP único ajustado a 1.3×ATR en mercados débiles
+        expected_tp1 = 0.5 - atr * weak_market_tp_multiplier
         self.assertLess(expected_trend_strength, float(TREND_STRENGTH_THRESHOLD))
         self.assertEqual(
             args,
