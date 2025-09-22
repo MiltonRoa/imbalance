@@ -1904,11 +1904,11 @@ class ImbalanceBot:
                                     if direction == "long":
                                         sl = close_price - atr_5m * 2.0
                                         tp1 = close_price + atr_5m * 1.0
-                                        tp2 = close_price + atr_5m * 1.4
+                                        tp2 = close_price + atr_5m * 1.5
                                     else:
                                         sl = close_price + atr_5m * 2.0
                                         tp1 = close_price - atr_5m * 1.0
-                                        tp2 = close_price - atr_5m * 1.4
+                                        tp2 = close_price - atr_5m * 1.5
                                     task = asyncio.create_task(
                                         place_futures_order_async(
                                             self.client,
