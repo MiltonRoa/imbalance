@@ -1971,33 +1971,33 @@ class ImbalanceBot:
                                     )
                                     if direction == "long":
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
-                                            # Mercado fuerte: SL=2.0×ATR, TP1=1.0×ATR, TP2=1.5×ATR
+                                            # Mercado fuerte: SL=2.0×ATR, TP1=1.0×ATR, TP2=1.4×ATR
                                             sl = close_price - atr_5m * 2.0
                                             tp1 = close_price + atr_5m * 1.0
-                                            tp2 = close_price + atr_5m * 1.5
+                                            tp2 = close_price + atr_5m * 1.4
                                         else:
-                                            # Mercado débil/rango: SL=1.8×ATR, TP1=1.5×ATR, sin TP2
+                                            # Mercado débil/rango: SL=1.8×ATR, TP único=1.3×ATR, sin TP2
                                             sl = close_price - atr_5m * 1.8
-                                            tp1 = close_price + atr_5m * 1.5
+                                            tp1 = close_price + atr_5m * 1.3
                                             tp2 = None
                                             print(
                                                 f"{sym} – mercado débil: SL=close - 1.8×ATR5m, "
-                                                f"TP1=close + 1.5×ATR5m, sin TP2"
+                                                f"TP único=close + 1.3×ATR5m, sin TP2"
                                             )
                                     else:
                                         if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
-                                            # Mercado fuerte: SL=2.0×ATR, TP1=1.0×ATR, TP2=1.5×ATR
+                                            # Mercado fuerte: SL=2.0×ATR, TP1=1.0×ATR, TP2=1.4×ATR
                                             sl = close_price + atr_5m * 2.0
                                             tp1 = close_price - atr_5m * 1.0
-                                            tp2 = close_price - atr_5m * 1.5
+                                            tp2 = close_price - atr_5m * 1.4
                                         else:
-                                            # Mercado débil/rango: SL=1.8×ATR, TP1=1.5×ATR, sin TP2
+                                            # Mercado débil/rango: SL=1.8×ATR, TP único=1.3×ATR, sin TP2
                                             sl = close_price + atr_5m * 1.8
-                                            tp1 = close_price - atr_5m * 1.5
+                                            tp1 = close_price - atr_5m * 1.3
                                             tp2 = None
                                             print(
                                                 f"{sym} – mercado débil: SL=close + 1.8×ATR5m, "
-                                                f"TP1=close - 1.5×ATR5m, sin TP2"
+                                                f"TP único=close - 1.3×ATR5m, sin TP2"
                                             )
                                     task = asyncio.create_task(
                                         place_futures_order_async(
