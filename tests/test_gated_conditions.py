@@ -200,7 +200,7 @@ class GatedConditionTests(unittest.TestCase):
         atr = bot.atr_values[sym]
         expected_sl = 1.5 - atr * 2.0
         expected_tp1 = 1.5 + atr * 1.0
-        expected_tp2 = 1.5 + atr * 1.4
+        expected_tp2 = 1.5 + atr * 1.5
         expected_body = 1.5 - 1.0
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
@@ -360,7 +360,7 @@ class GatedConditionTests(unittest.TestCase):
         atr = bot.atr_values[sym]
         expected_sl = 0.5 + atr * 2.0
         expected_tp1 = 0.5 - atr * 1.0
-        expected_tp2 = 0.5 - atr * 1.4
+        expected_tp2 = 0.5 - atr * 1.5
         self.assertEqual(
             args,
             (
