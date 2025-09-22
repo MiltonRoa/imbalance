@@ -199,8 +199,7 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['all_ok'], 1)
         atr = bot.atr_values[sym]
         expected_sl = 1.5 - atr * 2.0
-        expected_tp1 = 1.5 + atr * 1.0
-        expected_tp2 = 1.5 + atr * 1.5
+        expected_tp = 1.5 + atr * 1.5
         expected_body = 1.5 - 1.0
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
@@ -218,8 +217,7 @@ class GatedConditionTests(unittest.TestCase):
                 "long",
                 1.5,
                 expected_sl,
-                expected_tp1,
-                expected_tp2,
+                expected_tp,
             ),
         )
         self.assertEqual(
@@ -359,8 +357,7 @@ class GatedConditionTests(unittest.TestCase):
         args, kwargs = mock_place.call_args
         atr = bot.atr_values[sym]
         expected_sl = 0.5 + atr * 2.0
-        expected_tp1 = 0.5 - atr * 1.0
-        expected_tp2 = 0.5 - atr * 1.5
+        expected_tp = 0.5 - atr * 1.5
         self.assertEqual(
             args,
             (
@@ -370,8 +367,7 @@ class GatedConditionTests(unittest.TestCase):
                 "short",
                 0.5,
                 expected_sl,
-                expected_tp1,
-                expected_tp2,
+                expected_tp,
             ),
         )
         self.assertNotIn('range_position', kwargs)

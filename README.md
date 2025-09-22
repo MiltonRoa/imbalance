@@ -35,18 +35,11 @@ exclusively on that EMA 9/26 alignment on the 5‑minute timeframe—no
 additional distance threshold is applied.
 
 
-Al abrir una operación se calculan el `STOP_MARKET` y los objetivos de
-beneficio en función de la fortaleza de la tendencia:
+Al abrir una operación se calculan el `STOP_MARKET` y un único objetivo de
+beneficio utilizando el ATR de 5 minutos:
 
-```
-trend_strength = abs(EMA9_5m - EMA26_5m) / ATR14_5m
-```
-
- - Si `trend_strength ≥ 0.8` (mercado fuerte) se fija `SL = 1.2 × ATR5m` y se
-   programan dos `TAKE_PROFIT_MARKET`: `TP1 = 1.0 × ATR5m` y `TP2 = 1.5 × ATR5m`,
-   dividiendo la posición en un 40 % y 60 % respectivamente.
- - Si `trend_strength < 0.8` (mercado débil/rango) se utiliza `SL = 1.0 × ATR5m`
-   con un único `TP = 1.0 × ATR5m` para el 100 % de la posición.
+- `SL = 2.0 × ATR5m` en contra de la posición.
+- `TP = 1.5 × ATR5m` a favor de la posición para el 100 % del tamaño abierto.
 
 No se utilizan trailing stops; el SL y los TP se fijan al entrar. Cuando la
 posición se cierra por cualquier motivo se cancelan las órdenes restantes

@@ -150,17 +150,17 @@ async def place_futures_order_async(
     entry,
     sl,
     tp1,
-    tp2=None,
     body=None,
     body_ratio=None,
     atr1m=None,
 ):
-    """
-    Envía una orden de mercado y programa el `STOP_MARKET` y dos órdenes
-    `TAKE_PROFIT_MARKET` utilizando niveles basados en el ATR.
-    No se utiliza trailing stop. Cuando la posición se cierra, las órdenes
-    pendientes se cancelan. Cumple además
-    con:
+    """Envía una orden de mercado y programa las órdenes de salida.
+
+    Se envía una orden ``MARKET`` para abrir la posición, junto con un
+    ``STOP_MARKET`` y un único ``TAKE_PROFIT_MARKET`` basados en niveles de
+    ATR. No se utiliza trailing stop. Cuando la posición se cierra, las
+    órdenes pendientes se cancelan. Cumple además con:
+
       • stepSize y minQty  (LOT_SIZE)
       • tickSize           (PRICE_FILTER)
       • minNotional (si existe; en caso contrario se omite)
@@ -239,9 +239,7 @@ async def place_futures_order_async(
             anti_tarde_threshold_str = f"{anti_tarde_threshold_value:.6f}"
 
             price_line = (
-                f"Entry: {entry_str}  SL: {sl:.6f}  TP1: {tp1:.6f}  TP2: {tp2:.6f}\n"
-                if tp2 is not None
-                else f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
+                f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
             )
 
             metrics_line = " | ".join(
@@ -426,77 +424,19 @@ async def place_futures_order_async(
                 quantity,
             )
 
-    # 11) Calcular cantidades parciales para TP1 (30 %) y TP2 (70 %)
-    if tp2 is not None:
-        if quantity_num < 2 * step_size:
-            tp2 = None
-            qty_tp1_num = math.floor(quantity_num / step_size) * step_size
-            qty_tp2_num = 0.0
-        else:
-            qty_tp1_num = math.floor((quantity_num * 0.3) / step_size) * step_size
-            qty_tp2_num = quantity_num - qty_tp1_num
-            qty_tp2_num = math.floor(qty_tp2_num / step_size) * step_size
-
-            if qty_tp1_num < step_size:
-                potential_tp1 = step_size
-                potential_tp2 = quantity_num - potential_tp1
-                if potential_tp2 >= step_size:
-                    qty_tp1_num = potential_tp1
-                    qty_tp2_num = potential_tp2
-                else:
-                    tp2 = None
-                    qty_tp1_num = quantity_num
-                    qty_tp2_num = 0.0
-            elif qty_tp2_num < step_size:
-                potential_tp2 = step_size
-                potential_tp1 = quantity_num - potential_tp2
-                if potential_tp1 >= step_size:
-                    qty_tp1_num = potential_tp1
-                    qty_tp2_num = potential_tp2
-                else:
-                    tp2 = None
-                    qty_tp1_num = quantity_num
-                    qty_tp2_num = 0.0
-            else:
-                remainder = quantity_num - (qty_tp1_num + qty_tp2_num)
-                if remainder > 0:
-                    qty_tp2_num += remainder
-    else:
-        qty_tp1_num = math.floor(quantity_num / step_size) * step_size
-        qty_tp2_num = 0.0
-    qty_tp1 = f"{qty_tp1_num:.{precision_qty}f}"
-    qty_tp2 = f"{qty_tp2_num:.{precision_qty}f}"
-
-    if tp2 is not None:
-        print(
-            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "– Reparto 30%/70% (qty TP1/TP2):",
-            qty_tp1,
-            qty_tp2,
-        )
+    # 11) Cantidad asignada al TP (posición completa)
+    tp_quantity = quantity
 
     # 12) Formatear SL y TPs al tickSize correspondiente
     sl_price = f"{sl:.{precision_price}f}"
     tp1_price = f"{tp1:.{precision_price}f}"
-    tp2_price = f"{tp2:.{precision_price}f}" if tp2 is not None else None
-    if tp2 is not None:
-        print(
-            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "– SL formateado:",
-            sl_price,
-            "TP1:",
-            tp1_price,
-            "TP2:",
-            tp2_price,
-        )
-    else:
-        print(
-            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "– SL formateado:",
-            sl_price,
-            "TP:",
-            tp1_price,
-        )
+    print(
+        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+        "– SL formateado:",
+        sl_price,
+        "TP:",
+        tp1_price,
+    )
 
     # 13) Enviar orden de mercado (MARKET)
     side_order = Client.SIDE_BUY if signal == "long" else Client.SIDE_SELL
@@ -573,29 +513,15 @@ async def place_futures_order_async(
             side=opposite,
             type="TAKE_PROFIT_MARKET",
             stopPrice=tp1_price,
-            quantity=qty_tp1,
+            quantity=tp_quantity,
             reduceOnly=True,
         )
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            f"– TP1 programado a {tp1_price} qty={qty_tp1}"
+            f"– TP programado a {tp1_price} qty={tp_quantity}"
         )
         tp_ids = [tp_order1["orderId"]]
         tp1_id = tp_order1["orderId"]
-        if tp2 is not None:
-            tp_order2 = await client.futures_create_order(
-                symbol=sym,
-                side=opposite,
-                type="TAKE_PROFIT_MARKET",
-                stopPrice=tp2_price,
-                quantity=qty_tp2,
-                reduceOnly=True,
-            )
-            print(
-                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                f"– TP2 programado a {tp2_price} qty={qty_tp2}"
-            )
-            tp_ids.append(tp_order2["orderId"])
         if hasattr(bot, "active_trades"):
             trade_info = {
                 "close_side": opposite,
@@ -1903,12 +1829,10 @@ class ImbalanceBot:
                                     atr_5m = self.atr_values.get(sym, 0)
                                     if direction == "long":
                                         sl = close_price - atr_5m * 2.0
-                                        tp1 = close_price + atr_5m * 1.0
-                                        tp2 = close_price + atr_5m * 1.5
+                                        tp1 = close_price + atr_5m * 1.5
                                     else:
                                         sl = close_price + atr_5m * 2.0
-                                        tp1 = close_price - atr_5m * 1.0
-                                        tp2 = close_price - atr_5m * 1.5
+                                        tp1 = close_price - atr_5m * 1.5
                                     task = asyncio.create_task(
                                         place_futures_order_async(
                                             self.client,
@@ -1918,7 +1842,6 @@ class ImbalanceBot:
                                             close_price,
                                             sl,
                                             tp1,
-                                            tp2,
                                             body=body,
                                             body_ratio=body_ratio,
                                             atr1m=atr_1m,
