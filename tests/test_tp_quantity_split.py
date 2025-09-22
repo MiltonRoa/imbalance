@@ -81,11 +81,15 @@ class TPQuantitySplitTests(unittest.TestCase):
         )
 
         self.assertEqual(self.client.futures_create_order.await_count, 3)
-        market_qty = Decimal(
-            self.client.futures_create_order.await_args_list[0].kwargs["quantity"]
-        )
-        tp_call = self.client.futures_create_order.await_args_list[2]
-        tp_qty = Decimal(tp_call.kwargs["quantity"])
+        market_call = self.client.futures_create_order.await_args_list[0]
+        market_qty = Decimal(market_call.kwargs["quantity"])
+        tp_calls = [
+            call
+            for call in self.client.futures_create_order.await_args_list
+            if call.kwargs.get("type") == "TAKE_PROFIT_MARKET"
+        ]
+        self.assertEqual(len(tp_calls), 1)
+        tp_qty = Decimal(tp_calls[0].kwargs["quantity"])
         self.assertEqual(tp_qty, market_qty)
 
     def test_tp_stop_price_matches_expected(self):
@@ -103,8 +107,13 @@ class TPQuantitySplitTests(unittest.TestCase):
             )
         )
 
-        tp_call = self.client.futures_create_order.await_args_list[2]
-        self.assertEqual(tp_call.kwargs["stopPrice"], "101500.00")
+        tp_calls = [
+            call
+            for call in self.client.futures_create_order.await_args_list
+            if call.kwargs.get("type") == "TAKE_PROFIT_MARKET"
+        ]
+        self.assertEqual(len(tp_calls), 1)
+        self.assertEqual(tp_calls[0].kwargs["stopPrice"], "101500.00")
         self.assertNotIn("quantity", self.client.futures_create_order.await_args_list[1].kwargs)
 
 
