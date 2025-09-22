@@ -96,10 +96,6 @@ EMA_SLOPE_THRESHOLD = Decimal("0.12")
 
 BODY_RATIO_MIN = Decimal("0.40")
 
-# Umbral de fortaleza de tendencia utilizado para seleccionar el modo de
-# gestión de SL/TP basado en la diferencia de EMAs en 5 minutos.
-TREND_STRENGTH_THRESHOLD = Decimal("0.8")
-
 # Intervalo de chequeo para monitorear las órdenes de cierre
 ORDER_CHECK_INTERVAL = 1  # Segundos
 
@@ -155,7 +151,6 @@ async def place_futures_order_async(
     sl,
     tp1,
     tp2=None,
-    trend_strength=None,
     body=None,
     body_ratio=None,
     atr1m=None,
@@ -172,17 +167,9 @@ async def place_futures_order_async(
     """
     now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
 
-    ts_str = (
-        f"{trend_strength:.6f}" if trend_strength is not None else "None"
-    )
-    print(now_str, "– trend_strength:", ts_str)
-
     # 1) Notificar a Telegram (si falla, se ignora)
     try:
         async with aiohttp.ClientSession() as session:
-            trend_strength_str = (
-                f"{trend_strength:.6f}" if trend_strength is not None else "None"
-            )
             atr_5m = bot.atr_values.get(sym) if hasattr(bot, "atr_values") else None
             atr_5m_str = (
                 f"{atr_5m:.6f}"
@@ -260,7 +247,6 @@ async def place_futures_order_async(
             metrics_line = " | ".join(
                 [
                     f"Close1m: {close1m_str}",
-                    f"Trend: {trend_strength_str}",
                     f"ATR5m: {atr_5m_str}",
                     f"BodyRatio: {body_ratio_str}/{body_ratio_min_str}",
                     f"ATR1m: {atr1m_str}",
@@ -839,18 +825,6 @@ class ImbalanceBot:
         ema9_5 = self.ema9_5m.get(sym)
         ema26_5 = self.ema26_5m.get(sym)
         atr_5m = self.atr_values.get(sym, 0)
-        ema_gap = (
-            abs(ema9_5 - ema26_5)
-            if ema9_5 is not None and ema26_5 is not None
-            else None
-        )
-        trend_strength = (
-            ema_gap / atr_5m if ema_gap is not None and atr_5m > 0 else None
-        )
-        trend_strength_str = (
-            f"{trend_strength:.6f}" if trend_strength is not None else "None"
-        )
-
         ema_alignment_state = None
         if ema9_5 is not None and ema26_5 is not None:
             if ema9_5 > ema26_5:
@@ -861,7 +835,6 @@ class ImbalanceBot:
                 ema_alignment_state = "flat"
 
         updated_values = {
-            "trend_strength": trend_strength,
             "atr_5m": atr_5m,
         }
         if ema_alignment_state is not None:
@@ -961,7 +934,6 @@ class ImbalanceBot:
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[DEBUG_reader] Close1m: {close_str} "
             f"ATR5m: {atr_5m_str} "
-            f"Trend: {trend_strength_str} "
             f"EMA9_1m: {ema9_1m_str} "
             f"EMA26_1m: {ema26_1m_str} "
             f"EMA9Slope: {ema9_slope_str}/{ema9_slope_limit_str} "
@@ -1963,42 +1935,14 @@ class ImbalanceBot:
                                     and self.puede_entrar(sym, close_time)
                                 ):
                                     atr_5m = self.atr_values.get(sym, 0)
-                                    trend_strength = (
-                                        diff5 / atr_5m if atr_5m else 0.0
-                                    )
-                                    print(
-                                        f"{sym} – trend_strength: {trend_strength:.6f}"
-                                    )
                                     if direction == "long":
-                                        if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
-                                            # Mercado fuerte: SL=2.0×ATR, TP1=1.0×ATR, TP2=1.4×ATR
-                                            sl = close_price - atr_5m * 2.0
-                                            tp1 = close_price + atr_5m * 1.0
-                                            tp2 = close_price + atr_5m * 1.4
-                                        else:
-                                            # Mercado débil/rango: SL=1.8×ATR, TP único=1.3×ATR, sin TP2
-                                            sl = close_price - atr_5m * 1.8
-                                            tp1 = close_price + atr_5m * 1.3
-                                            tp2 = None
-                                            print(
-                                                f"{sym} – mercado débil: SL=close - 1.8×ATR5m, "
-                                                f"TP único=close + 1.3×ATR5m, sin TP2"
-                                            )
+                                        sl = close_price - atr_5m * 2.0
+                                        tp1 = close_price + atr_5m * 1.0
+                                        tp2 = close_price + atr_5m * 1.4
                                     else:
-                                        if trend_strength >= float(TREND_STRENGTH_THRESHOLD):
-                                            # Mercado fuerte: SL=2.0×ATR, TP1=1.0×ATR, TP2=1.4×ATR
-                                            sl = close_price + atr_5m * 2.0
-                                            tp1 = close_price - atr_5m * 1.0
-                                            tp2 = close_price - atr_5m * 1.4
-                                        else:
-                                            # Mercado débil/rango: SL=1.8×ATR, TP único=1.3×ATR, sin TP2
-                                            sl = close_price + atr_5m * 1.8
-                                            tp1 = close_price - atr_5m * 1.3
-                                            tp2 = None
-                                            print(
-                                                f"{sym} – mercado débil: SL=close + 1.8×ATR5m, "
-                                                f"TP único=close - 1.3×ATR5m, sin TP2"
-                                            )
+                                        sl = close_price + atr_5m * 2.0
+                                        tp1 = close_price - atr_5m * 1.0
+                                        tp2 = close_price - atr_5m * 1.4
                                     task = asyncio.create_task(
                                         place_futures_order_async(
                                             self.client,
@@ -2009,7 +1953,6 @@ class ImbalanceBot:
                                             sl,
                                             tp1,
                                             tp2,
-                                            trend_strength=trend_strength,
                                             body=body,
                                             body_ratio=body_ratio,
                                             atr1m=atr_1m,
