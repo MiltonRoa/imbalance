@@ -120,6 +120,56 @@ class MonitorTradeTest(unittest.TestCase):
 
         self.assertEqual(calls, [])
 
+    def test_tp1_filled_marks_trade_without_moving_stop(self):
+        bot = ImbalanceBot("key", "secret")
+        cancel_calls = []
+        order_checks = []
+
+        async def fake_get_order(symbol, orderId):
+            order_checks.append((symbol, orderId))
+            tp_event.set()
+            return {'status': 'FILLED'}
+
+        async def fake_position_information(symbol):
+            return [{'positionAmt': '1'}]
+
+        async def fake_cancel_order(symbol, orderId):
+            cancel_calls.append((symbol, orderId))
+            return {}
+
+        tp_event = asyncio.Event()
+
+        bot.client = SimpleNamespace(
+            futures_get_order=fake_get_order,
+            futures_position_information=fake_position_information,
+            futures_cancel_order=fake_cancel_order,
+        )
+
+        bot.active_trades['BTCUSDT'] = {
+            'close_side': 'SELL',
+            'stop_order_id': 321,
+            'tp_order_ids': [654],
+            'tp1_order_id': 111,
+            'entry_price': 100.0,
+            'precision_price': 2,
+            'tp1_filled': False,
+        }
+
+        async def run_and_cancel():
+            task = asyncio.create_task(bot._monitor_trade('BTCUSDT'))
+            await asyncio.wait_for(tp_event.wait(), timeout=1)
+            await asyncio.sleep(0)
+            self.assertTrue(bot.active_trades['BTCUSDT']['tp1_filled'])
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        with unittest.mock.patch.object(imbalance, 'ORDER_CHECK_INTERVAL', 0):
+            asyncio.run(run_and_cancel())
+
+        self.assertEqual(cancel_calls, [])
+        self.assertEqual(order_checks, [('BTCUSDT', 111)])
+
     def test_dashboard_displays_tp_id(self):
         bot = ImbalanceBot("key", "secret")
         bot.active_trades['BTCUSDT'] = {

@@ -604,7 +604,7 @@ async def place_futures_order_async(
                 "tp1_order_id": tp1_id,
                 "entry_price": float(f"{entry:.{precision_price}f}"),
                 "precision_price": precision_price,
-                "moved_be": False,
+                "tp1_filled": False,
             }
             bot.active_trades[sym] = trade_info
     except Exception as e:
@@ -952,45 +952,11 @@ class ImbalanceBot:
 
             # Verificar si se debe mover el SL a break-even
             tp1_id = trade.get("tp1_order_id")
-            if tp1_id and not trade.get("moved_be"):
+            if tp1_id and not trade.get("tp1_filled"):
                 try:
                     tp1_info = await self.client.futures_get_order(symbol=sym, orderId=tp1_id)
                     if tp1_info and tp1_info.get("status") == "FILLED":
-                        # Cancelar el SL anterior
-                        stop_id = trade.get("stop_order_id")
-                        if stop_id:
-                            try:
-                                await self.client.futures_cancel_order(symbol=sym, orderId=stop_id)
-                            except Exception as e:
-                                print(
-                                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                    f"[ERROR monitor] Cancelando SL previo de {sym}:",
-                                    e,
-                                )
-                        # Programar nuevo SL en break-even
-                        be_price = float(
-                            f"{trade['entry_price']:.{trade.get('precision_price', 8)}f}"
-                        )
-                        try:
-                            new_sl = await self.client.futures_create_order(
-                                symbol=sym,
-                                side=trade.get("close_side"),
-                                type="STOP_MARKET",
-                                stopPrice=f"{be_price}",
-                                closePosition=True,
-                            )
-                            trade["stop_order_id"] = new_sl.get("orderId")
-                            trade["moved_be"] = True
-                            print(
-                                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                f"[INFO] SL movido a BE {be_price} para {sym}",
-                            )
-                        except Exception as e:
-                            print(
-                                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                                f"[ERROR monitor] No se pudo mover SL a BE para {sym}:",
-                                e,
-                            )
+                        trade["tp1_filled"] = True
                 except Exception as e:
                     print(
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
