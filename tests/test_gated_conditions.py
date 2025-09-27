@@ -199,8 +199,8 @@ class GatedConditionTests(unittest.TestCase):
         self.assertEqual(c['all_ok'], 1)
         atr = bot.atr_values[sym]
         close_price = 1.5
-        expected_sl = close_price - atr * 2.0
-        expected_tp = close_price + atr * 1.5
+        expected_sl = close_price - atr * 2.3
+        expected_tp = close_price + atr * 2.3
         expected_body = 1.5 - 1.0
         expected_atr1m = bot.atr_values_1m[sym]
         expected_body_ratio = Decimal('0.5')
@@ -358,8 +358,8 @@ class GatedConditionTests(unittest.TestCase):
         args, kwargs = mock_place.call_args
         atr = bot.atr_values[sym]
         close_price = 0.5
-        expected_sl = close_price + atr * 2.0
-        expected_tp = close_price - atr * 1.5
+        expected_sl = close_price + atr * 2.3
+        expected_tp = close_price - atr * 2.3
         self.assertEqual(
             args[:6],
             (
