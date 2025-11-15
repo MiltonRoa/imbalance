@@ -1,9 +1,7 @@
 import asyncio
 import unittest
-from collections import deque
 from types import SimpleNamespace
 from unittest.mock import patch, AsyncMock
-from decimal import Decimal
 import sys
 import os
 
@@ -12,8 +10,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from imbalance import (
     ImbalanceBot,
     place_futures_order_async,
-    INIT_CANDLES,
-    EMA_SLOPE_THRESHOLD,
 )
 
 
@@ -85,8 +81,6 @@ class DebugStateTests(unittest.TestCase):
                             entry=entry_price,
                             sl=stop_loss,
                             tp1=tp,
-                            body=0.5,
-                            body_ratio=Decimal('0.6'),
                             atr1m=atr1m,
                         )
                     )
@@ -132,18 +126,6 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn('Trend:', printed)
 
 
-    def test_debug_state_logs_slope_values(self):
-        bot = ImbalanceBot('k', 's')
-        sym = 'TESTUSDT'
-
-        with patch('builtins.print') as mock_print:
-            bot._debug_state(sym, ema9_slope=0.2, ema9_slope_limit=0.12)
-
-        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn('EMA9Slope: 0.200000/0.120000', printed)
-        self.assertEqual(bot._last_debug[sym]['ema9_slope'], 0.2)
-        self.assertEqual(bot._last_debug[sym]['ema9_slope_limit'], 0.12)
-
     def test_debug_state_skips_raw_ema_prints(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -164,21 +146,6 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn('EMA9_1m', printed)
         self.assertNotIn('EMA26_1m', printed)
 
-    def test_debug_state_does_not_log_body_ratio_5m(self):
-        bot = ImbalanceBot('k', 's')
-        sym = 'TESTUSDT'
-        bot._last_debug[sym] = {
-            'open_5m': 1.0,
-            'close_5m': 1.3,
-            'high_5m': 1.4,
-            'low_5m': 1.0,
-        }
-        with patch('builtins.print') as mock_print:
-            bot._debug_state(sym)
-        printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertNotIn("Body5m", printed)
-        self.assertNotIn('body_ratio_5m', bot._last_debug[sym])
-
     def test_range_position_not_logged_anymore(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
@@ -192,26 +159,6 @@ class DebugStateTests(unittest.TestCase):
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
         self.assertNotIn("RangePos", printed)
         self.assertEqual(bot._last_debug[sym]['range_position'], 0.8)
-
-    def test_body_ratio_positive_with_reversed_high_low(self):
-        bot = ImbalanceBot('k', 's')
-        sym = 'TESTUSDT'
-
-        # Ensure ATR values exist to avoid divisions by zero in limits
-        bot.atr_values_1m[sym] = 1.0
-
-        bot._debug_state(
-            sym,
-            close_price=2.0,
-            open_price=1.0,
-            high_val=0.0,
-            low_val=10.0,
-        )
-
-        body_ratio = bot._last_debug[sym]["body_ratio"]
-        expected = Decimal(abs(2.0 - 1.0) / abs(0.0 - 10.0))
-        self.assertEqual(body_ratio, expected)
-        self.assertGreater(body_ratio, Decimal("0"))
 
     def test_place_futures_order_async_formats_message(self):
         bot = ImbalanceBot('k', 's')
@@ -232,11 +179,11 @@ class DebugStateTests(unittest.TestCase):
         atr1m = 2.0
         bot.atr_values[sym] = 0.75
         bot._last_debug[sym] = {
-            'ema9_slope': 0.2,
-            'ema9_slope_limit': float(EMA_SLOPE_THRESHOLD),
+            'anti_tarde_distance': 0.25,
+            'anti_tarde_threshold': 1.3,
         }
-        bot.ema9[sym] = Decimal('1.111111')
-        bot.ema26[sym] = Decimal('1.222222')
+        bot.ema9[sym] = 1.111111
+        bot.ema26[sym] = 1.222222
 
         sent_text, price_line = self._place_order_and_capture_text(
             bot,
@@ -259,11 +206,10 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("PrevHigh1m", sent_text)
         self.assertNotIn("PrevLow1m", sent_text)
         self.assertIn(price_line, sent_text)
-        self.assertIn("BodyRatio: 0.600000/0.400000", sent_text)
         self.assertNotIn("EMA9_1m", sent_text)
         self.assertNotIn("EMA26_1m", sent_text)
-        expected_limit = f"{float(EMA_SLOPE_THRESHOLD):.6f}"
-        self.assertIn(f"EMA9Slope: 0.200000/{expected_limit}", sent_text)
+        self.assertIn("ATR1m: 2.000000", sent_text)
+        self.assertIn("AntiTardeDist: 0.250000 <= 1.300000", sent_text)
         self.assertNotIn("RangePos", sent_text)
         self.assertNotIn("FD1m", sent_text)
         self.assertNotIn("FD5m", sent_text)
@@ -296,7 +242,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn(price_line, sent_text)
         self.assertNotIn("EMA9_1m", sent_text)
         self.assertNotIn("EMA26_1m", sent_text)
-        self.assertIn(f"EMA9Slope: None/{float(EMA_SLOPE_THRESHOLD):.6f}", sent_text)
+        self.assertIn("AntiTardeDist: None <= 1.300000", sent_text)
         self.assertNotIn("Trend:", sent_text)
 
 if __name__ == '__main__':

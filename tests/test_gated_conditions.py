@@ -9,7 +9,6 @@ import sys
 import os
 from collections import deque
 from contextlib import ExitStack
-from decimal import Decimal
 
 # Stub external deps
 sys.modules.setdefault('aiohttp', ModuleType('aiohttp'))
@@ -27,9 +26,7 @@ from imbalance import (
     EMA_PERIOD,
     INIT_CANDLES,
     ATR_PERIOD,
-    BODY_RATIO_MIN,
     TR_HISTORY_1M_MAXLEN,
-    EMA_SLOPE_LOOKBACK,
 )
 
 
@@ -65,10 +62,6 @@ class GatedConditionTests(unittest.TestCase):
         bot.ema9_5m_hist[sym] = deque([1.0, 1.2], maxlen=2)
         bot.atr_values[sym] = 0.5
         bot.atr_values_1m[sym] = 1.0
-        bot.ema9_history_1m[sym] = deque(
-            [0.5 + 0.1 * i for i in range(EMA_SLOPE_LOOKBACK)],
-            maxlen=EMA_SLOPE_LOOKBACK + 1,
-        )
         tr_window = TR_HISTORY_1M_MAXLEN
         bot.tr_history_1m[sym] = deque([1.0] * tr_window, maxlen=tr_window)
         bot.tr_history_5m[sym] = deque([0.5] * ATR_PERIOD, maxlen=ATR_PERIOD)
@@ -111,8 +104,6 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         mock_place.assert_not_called()
         c = bot.contadores
-        self.assertEqual(c['strong'], 0)
-        self.assertEqual(c['ema_slope'], 0)
         self.assertEqual(c['anti_tarde'], 0)
         self.assertEqual(c['all_ok'], 0)
 
@@ -141,19 +132,15 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         c = bot.contadores
-        self.assertEqual(c['strong'], 1)
-        self.assertEqual(c['ema_slope'], 1)
         self.assertEqual(c['anti_tarde'], 1)
         self.assertEqual(c['all_ok'], 1)
         atr = bot.atr_values[sym]
         close_price = 1.5
         expected_sl = close_price - atr * 2.3
         expected_tp = close_price + atr * 2.3
-        expected_body = close_price - float('1.0')
-        expected_body_ratio = Decimal('0.5')
         args, kwargs = mock_place.call_args
         self.assertEqual(
-            args[:6],
+            args[:7],
             (
                 bot.client,
                 bot,
@@ -161,18 +148,11 @@ class GatedConditionTests(unittest.TestCase):
                 'long',
                 close_price,
                 expected_sl,
+                expected_tp,
             ),
         )
         self.assertEqual(args[6], expected_tp)
-        self.assertEqual(
-            kwargs,
-            {
-                'body': expected_body,
-                'body_ratio': expected_body_ratio,
-                'atr1m': bot.atr_values_1m[sym],
-            },
-        )
-        self.assertGreaterEqual(expected_body_ratio, BODY_RATIO_MIN)
+        self.assertEqual(kwargs, {'atr1m': bot.atr_values_1m[sym]})
 
 
 if __name__ == '__main__':
