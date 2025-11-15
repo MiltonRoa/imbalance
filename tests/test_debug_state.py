@@ -106,15 +106,16 @@ class DebugStateTests(unittest.TestCase):
             bot._debug_state(sym)
 
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertNotIn("Trend:", printed)
-        self.assertIn("EMAAlign:", printed)
-        self.assertNotIn("Diff5:", printed)
+        self.assertIn("ATR5m: 0.500000", printed)
+        self.assertNotIn("EMAAlign", printed)
+        self.assertNotIn("EMA9_1m", printed)
+        self.assertNotIn("EMA26_1m", printed)
         self.assertNotIn('trend_strength', bot._last_debug[sym])
         self.assertEqual(
             bot._last_debug[sym]['atr_5m'],
             bot.atr_values[sym],
         )
-        self.assertEqual(bot._last_debug[sym]['ema_alignment_state'], 'bullish')
+        self.assertNotIn('ema_alignment_state', bot._last_debug[sym])
         self.assertNotIn('diff5', bot._last_debug[sym])
         self.assertNotIn('atr_factor', bot._last_debug[sym])
         self.assertNotIn('diff_threshold', bot._last_debug[sym])
@@ -143,7 +144,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertEqual(bot._last_debug[sym]['ema9_slope'], 0.2)
         self.assertEqual(bot._last_debug[sym]['ema9_slope_limit'], 0.12)
 
-    def test_debug_state_logs_ema_1m_values(self):
+    def test_debug_state_skips_raw_ema_prints(self):
         bot = ImbalanceBot('k', 's')
         sym = 'TESTUSDT'
 
@@ -151,15 +152,17 @@ class DebugStateTests(unittest.TestCase):
             bot._debug_state(sym, ema9_1m=1.2345, ema26_1m=2.3456)
 
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn('EMA9_1m: 1.234500', printed)
-        self.assertIn('EMA26_1m: 2.345600', printed)
+        self.assertNotIn('EMA9_1m', printed)
+        self.assertNotIn('EMA26_1m', printed)
+        self.assertEqual(bot._last_debug[sym]['ema9_1m'], 1.2345)
+        self.assertEqual(bot._last_debug[sym]['ema26_1m'], 2.3456)
 
         with patch('builtins.print') as mock_print:
             bot._debug_state(sym)
 
         printed = ' '.join(str(arg) for arg in mock_print.call_args[0])
-        self.assertIn('EMA9_1m: 1.234500', printed)
-        self.assertIn('EMA26_1m: 2.345600', printed)
+        self.assertNotIn('EMA9_1m', printed)
+        self.assertNotIn('EMA26_1m', printed)
 
     def test_debug_state_does_not_log_body_ratio_5m(self):
         bot = ImbalanceBot('k', 's')
@@ -229,9 +232,6 @@ class DebugStateTests(unittest.TestCase):
         atr1m = 2.0
         bot.atr_values[sym] = 0.75
         bot._last_debug[sym] = {
-            'ema_alignment': True,
-            'ema_alignment_state': 'bullish',
-            'direction': 'long',
             'ema9_slope': 0.2,
             'ema9_slope_limit': float(EMA_SLOPE_THRESHOLD),
         }
@@ -260,8 +260,8 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("PrevLow1m", sent_text)
         self.assertIn(price_line, sent_text)
         self.assertIn("BodyRatio: 0.600000/0.400000", sent_text)
-        self.assertIn("EMA9_1m: 1.111111", sent_text)
-        self.assertIn("EMA26_1m: 1.222222", sent_text)
+        self.assertNotIn("EMA9_1m", sent_text)
+        self.assertNotIn("EMA26_1m", sent_text)
         expected_limit = f"{float(EMA_SLOPE_THRESHOLD):.6f}"
         self.assertIn(f"EMA9Slope: 0.200000/{expected_limit}", sent_text)
         self.assertNotIn("RangePos", sent_text)
@@ -286,11 +286,6 @@ class DebugStateTests(unittest.TestCase):
 
         atr1m = 1.5
         bot.atr_values[sym] = 0.5
-        bot._last_debug[sym] = {
-            'ema_alignment': True,
-            'ema_alignment_state': 'bullish',
-            'direction': 'long',
-        }
 
         sent_text, price_line = self._place_order_and_capture_text(
             bot,
@@ -299,8 +294,8 @@ class DebugStateTests(unittest.TestCase):
         )
 
         self.assertIn(price_line, sent_text)
-        self.assertIn("EMA9_1m: None (missing)", sent_text)
-        self.assertIn("EMA26_1m: None (missing)", sent_text)
+        self.assertNotIn("EMA9_1m", sent_text)
+        self.assertNotIn("EMA26_1m", sent_text)
         self.assertIn(f"EMA9Slope: None/{float(EMA_SLOPE_THRESHOLD):.6f}", sent_text)
         self.assertNotIn("Trend:", sent_text)
 
