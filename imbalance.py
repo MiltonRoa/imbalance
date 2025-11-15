@@ -71,10 +71,6 @@ LOCAL_TZ = ZoneInfo("America/Asuncion")
 # Número de velas iniciales para precargar datos
 INIT_CANDLES = 30
 
-# Factor para la distancia mínima entre EMA9 y EMA26 en 5 minutos
-# antes de permitir una entrada (Diff5 >= ATR5 × DIFF_FACTOR)
-DIFF_FACTOR = Decimal("0.6")
-
 # Periodo de la EMA de 1 minuto usada en el filtro de proximidad al precio
 EMA_PERIOD = 9
 
@@ -185,28 +181,6 @@ async def place_futures_order_async(
             entry_str = f"{entry:.6f}"
             close1m_str = entry_str
 
-            def _resolve_ema(container_attr, debug_key):
-                value = None
-                container = getattr(bot, container_attr, None)
-                if container is not None and hasattr(container, "get"):
-                    value = container.get(sym)
-                if value is None:
-                    last_debug = getattr(bot, "_last_debug", None)
-                    if last_debug and hasattr(last_debug, "get"):
-                        symbol_debug = last_debug.get(sym, {})
-                        if isinstance(symbol_debug, dict):
-                            value = symbol_debug.get(debug_key)
-                return value
-
-            ema9_1m_value = _resolve_ema("ema9", "ema9_1m")
-            ema26_1m_value = _resolve_ema("ema26", "ema26_1m")
-
-            def _format_ema(value):
-                return f"{value:.6f}" if value is not None else "None (missing)"
-
-            ema9_1m_str = _format_ema(ema9_1m_value)
-            ema26_1m_str = _format_ema(ema26_1m_value)
-
             slope_value = None
             slope_limit_value = None
             symbol_debug = None
@@ -248,8 +222,6 @@ async def place_futures_order_async(
                     f"ATR5m: {atr_5m_str}",
                     f"BodyRatio: {body_ratio_str}/{body_ratio_min_str}",
                     f"ATR1m: {atr1m_str}",
-                    f"EMA9_1m: {ema9_1m_str}",
-                    f"EMA26_1m: {ema26_1m_str}",
                     f"EMA9Slope: {slope_value_str}/{slope_limit_str}",
                     f"AntiTardeDist: {anti_tarde_dist_str} <= {anti_tarde_threshold_str}",
                 ]
@@ -617,8 +589,6 @@ class ImbalanceBot:
 
         # Contadores de condiciones para depurar señales
         self.contadores = {
-            "ema_alignment": 0,
-            "ema_alignment_1m": 0,
             "strong": 0,
             "ema_slope": 0,
             "anti_tarde": 0,
@@ -679,8 +649,7 @@ class ImbalanceBot:
         c = self.contadores
         print("-" * 40)
         print(
-            f"{sym} – Contadores (ts: {c['timestamp']}) | EMAAlign: {c['ema_alignment']} | "
-            f"EMAAlign1m: {c['ema_alignment_1m']} | "
+            f"{sym} – Contadores (ts: {c['timestamp']}) | "
             f"Strong: {c['strong']} | "
             f"Slope: {c['ema_slope']} | "
             f"AntiTarde: {c['anti_tarde']} | "
@@ -748,23 +717,11 @@ class ImbalanceBot:
         high_5m = previous_values.get("high_5m")
         low_5m = previous_values.get("low_5m")
 
-        ema9_5 = self.ema9_5m.get(sym)
-        ema26_5 = self.ema26_5m.get(sym)
         atr_5m = self.atr_values.get(sym, 0)
-        ema_alignment_state = None
-        if ema9_5 is not None and ema26_5 is not None:
-            if ema9_5 > ema26_5:
-                ema_alignment_state = "bullish"
-            elif ema9_5 < ema26_5:
-                ema_alignment_state = "bearish"
-            else:
-                ema_alignment_state = "flat"
 
         updated_values = {
             "atr_5m": atr_5m,
         }
-        if ema_alignment_state is not None:
-            updated_values["ema_alignment_state"] = ema_alignment_state
         if ema9_1m is not None:
             updated_values["ema9_1m"] = ema9_1m
         if ema26_1m is not None:
@@ -816,8 +773,6 @@ class ImbalanceBot:
         )
         close_str = f"{close_price:.6f}" if close_price is not None else "None"
 
-        ema9_1m_str = f"{ema9_1m:.6f}" if ema9_1m is not None else "None"
-        ema26_1m_str = f"{ema26_1m:.6f}" if ema26_1m is not None else "None"
         ema9_slope_str = (
             f"{ema9_slope:.6f}" if ema9_slope is not None else "None"
         )
@@ -840,33 +795,16 @@ class ImbalanceBot:
         )
 
         atr_5m_str = f"{atr_5m:.6f}"
-        ema_alignment_ok = last.get("ema_alignment")
-        direction = last.get("direction")
-        ema_alignment_state = last.get("ema_alignment_state")
-        if ema_alignment_state is None:
-            ema_alignment_str = "None"
-        else:
-            status = None
-            if ema_alignment_ok is not None:
-                status = "ok" if ema_alignment_ok else "mismatch"
-            if status and direction:
-                ema_alignment_str = f"{ema_alignment_state} ({status} for {direction})"
-            elif status:
-                ema_alignment_str = f"{ema_alignment_state} ({status})"
-            else:
-                ema_alignment_str = ema_alignment_state
 
-        print(
-            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            f"[DEBUG_reader] Close1m: {close_str} "
-            f"ATR5m: {atr_5m_str} "
-            f"EMA9_1m: {ema9_1m_str} "
-            f"EMA26_1m: {ema26_1m_str} "
-            f"EMA9Slope: {ema9_slope_str}/{ema9_slope_limit_str} "
-            f"EMAAlign: {ema_alignment_str} "
-            f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f} "
-            f"AntiTardeDist: {anti_tarde_distance_str} <= {anti_tarde_threshold_str} "
-        )
+        log_parts = [
+            f"[DEBUG_reader] Close1m: {close_str}",
+            f"ATR5m: {atr_5m_str}",
+            f"EMA9Slope: {ema9_slope_str}/{ema9_slope_limit_str}",
+            f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f}",
+            f"AntiTardeDist: {anti_tarde_distance_str} <= {anti_tarde_threshold_str}",
+        ]
+
+        print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), " ".join(log_parts))
 
     async def _monitor_trade(self, sym):
         """Monitorea la posición y cancela las órdenes de cierre cuando se cierra."""
@@ -1105,8 +1043,6 @@ class ImbalanceBot:
         """
         # Reiniciar contadores cada vez que se filtran símbolos
         self.contadores = {
-            "ema_alignment": 0,
-            "ema_alignment_1m": 0,
             "strong": 0,
             "ema_slope": 0,
             "anti_tarde": 0,
@@ -1620,31 +1556,7 @@ class ImbalanceBot:
                         self.ema26[sym] = ema26_tmp
                         self.ema50[sym] = ema50_tmp
 
-                        ema_alignment_1m_state = None
-                        if (
-                            ema9_tmp is not None
-                            and ema26_tmp is not None
-                        ):
-                            if ema9_tmp > ema26_tmp:
-                                ema_alignment_1m_state = "bullish"
-                            elif ema9_tmp < ema26_tmp:
-                                ema_alignment_1m_state = "bearish"
-                            else:
-                                ema_alignment_1m_state = "flat"
-
-                        passed_ema_1m = False
-                        if direction == "long" and ema_alignment_1m_state == "bullish":
-                            passed_ema_1m = True
-                        elif direction == "short" and ema_alignment_1m_state == "bearish":
-                            passed_ema_1m = True
-
                         debug_entry = self._last_debug.setdefault(sym, {})
-                        if ema_alignment_1m_state is not None:
-                            debug_entry["ema_alignment_1m_state"] = (
-                                ema_alignment_1m_state
-                            )
-                        if direction is not None or ema_alignment_1m_state is not None:
-                            debug_entry["ema_alignment_1m"] = passed_ema_1m
 
                         debug_entry["ema9_slope"] = ema9_slope
                         debug_entry["ema9_slope_limit"] = slope_limit
@@ -1705,80 +1617,32 @@ class ImbalanceBot:
                             )
 
                             atr_5m = self.atr_values.get(sym, 0)
-                            ema9_5 = self.ema9_5m.get(sym)
-                            ema26_5 = self.ema26_5m.get(sym)
-                            diff5 = (
-                                abs(ema9_5 - ema26_5)
-                                if ema9_5 is not None and ema26_5 is not None
-                                else 0
-                            )
-                            ema_alignment_ok = False
-                            if ema9_5 is not None and ema26_5 is not None:
-                                if direction == "long":
-                                    ema_alignment_ok = ema9_5 > ema26_5
-                                elif direction == "short":
-                                    ema_alignment_ok = ema9_5 < ema26_5
 
-                            ema_alignment_state = None
-                            if ema9_5 is not None and ema26_5 is not None:
-                                if ema9_5 > ema26_5:
-                                    ema_alignment_state = "bullish"
-                                elif ema9_5 < ema26_5:
-                                    ema_alignment_state = "bearish"
-                                else:
-                                    ema_alignment_state = "flat"
-
-                            debug_entry.update(
-                                {
-                                    "ema9_5": ema9_5,
-                                    "ema26_5": ema26_5,
-                                    "ema_alignment": ema_alignment_ok,
-                                    "direction": direction,
-                                }
-                            )
-                            if ema_alignment_state is not None:
-                                debug_entry["ema_alignment_state"] = (
-                                    ema_alignment_state
+                            passed_strong = False
+                            if direction == "long":
+                                passed_strong = (
+                                    body > 0
+                                    and wick_filter(open_val, high_val, low_val, close_price)
+                                )
+                            elif direction == "short":
+                                passed_strong = (
+                                    body < 0
+                                    and wick_filter(open_val, high_val, low_val, close_price)
                                 )
 
                             if (
                                 now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
                                 and atr_5m > 0
-                                and ema9_5 is not None
-                                and ema26_5 is not None
                             ):
-                                passed_ema_alignment = ema_alignment_ok
-
-                                if direction == "long":
-                                    passed_strong = (
-                                        body > 0
-                                        and wick_filter(
-                                            open_val, high_val, low_val, close_price
-                                        )
-                                    )
-                                else:
-                                    passed_strong = (
-                                        body < 0
-                                        and wick_filter(
-                                            open_val, high_val, low_val, close_price
-                                        )
-                                    )
-
                                 if passed_strong:
                                     self.contadores["strong"] += 1
-                                if passed_ema_1m:
-                                    self.contadores["ema_alignment_1m"] += 1
-                                if passed_ema_alignment:
-                                    self.contadores["ema_alignment"] += 1
                                 if passed_ema_slope:
                                     self.contadores["ema_slope"] += 1
                                 if passed_anti_tarde:
                                     self.contadores["anti_tarde"] += 1
 
                                 if (
-                                    passed_ema_alignment
-                                    and passed_strong
-                                    and passed_ema_1m
+                                    passed_strong
                                     and passed_ema_slope
                                     and passed_anti_tarde
                                 ):
@@ -1802,12 +1666,6 @@ class ImbalanceBot:
                                 )
 
                                 print(
-                                    f"{sym} – EMA alignment ok? {passed_ema_alignment} (total EMA alignment: {self.contadores['ema_alignment']}) dir: {direction}",
-                                )
-                                print(
-                                    f"{sym} – EMA alignment 1m ok? {passed_ema_1m} (total EMA alignment 1m: {self.contadores['ema_alignment_1m']}) dir: {direction}"
-                                )
-                                print(
                                     f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
                                 )
                                 print(
@@ -1819,9 +1677,7 @@ class ImbalanceBot:
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
                                 if (
-                                    passed_ema_alignment
-                                    and passed_strong
-                                    and passed_ema_1m
+                                    passed_strong
                                     and passed_ema_slope
                                     and passed_anti_tarde
                                     and self.puede_entrar(sym, close_time)
@@ -1913,17 +1769,9 @@ class ImbalanceBot:
                     self.atr_pct_values[sym] = atr / close_5m if close_5m else 0.0
                     self.prev_close_5m[sym] = close_5m
 
-                    if ema9_new > ema26_new:
-                        ema_alignment_state = "bullish"
-                    elif ema9_new < ema26_new:
-                        ema_alignment_state = "bearish"
-                    else:
-                        ema_alignment_state = "flat"
                     print(
                         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                        f"[DEBUG_5m] EMA9_5m: {ema9_new:.6f} EMA26_5m: {ema26_new:.6f} "
-                        f"EMA50_5m: {ema50_new:.6f} ATR5: {atr:.6f} "
-                        f"EMAAlign: {ema_alignment_state}"
+                        f"[DEBUG_5m] Close: {close_5m:.6f} ATR5: {atr:.6f}",
                     )
             else:
                 self._debug_state(sym)

@@ -27,12 +27,11 @@ The 24-hour futures volume used to rank pairs is obtained via
 `client.futures_ticker()`, which provides a `quoteVolume` field for each
 symbol.
 
-Signals are generated in real time when the 1‑minute EMA conditions trigger.
-Once this occurs, the bot requires that on the 1‑minute chart EMA₉ sits
-above EMA₂₆ for longs (below for shorts) and that the 5‑minute EMA₉/EMA₂₆
-pair is aligned in the same direction. The entry condition now depends
-exclusively on that EMA 9/26 alignment on the 5‑minute timeframe—no
-additional distance threshold is applied.
+Signals are generated in real time from the 1‑minute candles. When a candle
+closes with enough body (`BODY_RATIO_MIN`), the bot verifies that the EMA₉
+ slope (normalized by ATR) points in the direction of the move and that the
+close remains near EMA₂₆ (the “anti‑tarde” filter). If those filters pass and
+the symbol is not on cooldown, the bot executes the trade.
 
 Upon entry the bot submits a `STOP_MARKET` order and a single take-profit
 based on the 5‑minute ATR: both stop and target sit `2.3 × ATR5m` away from
@@ -52,7 +51,8 @@ para liberar margen.
 
 ## Debug Dashboard
 
-The debug log now prints the 1‑minute EMA₉ and EMA₂₆ values on every tick.
+The debug log now focuses on ATR(5m), the EMA₉ slope and the anti‑tarde
+distance so you can see at a glance why a signal passes or fails.
 
 You can display a live dashboard that lists all entries in `active_trades`.
 Enable it by setting `DASHBOARD=1` in the environment or by launching the
