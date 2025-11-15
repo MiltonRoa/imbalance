@@ -80,18 +80,6 @@ ATR_PERIOD = 14
 # Tamaño máximo del historial de TR en 1m
 TR_HISTORY_1M_MAXLEN = ATR_PERIOD
 
-# Número de velas usadas para calcular la inclinación normalizada de la EMA9
-EMA_SLOPE_LOOKBACK = 4
-
-# Umbral mínimo para la inclinación normalizada de la EMA9
-EMA_SLOPE_THRESHOLD = Decimal("0.12")
-
-
-# Número de velas consecutivas para el filtro direccional
-# (se usaba para el filtro direccional, pero se eliminó)
-
-BODY_RATIO_MIN = Decimal("0.40")
-
 # Intervalo de chequeo para monitorear las órdenes de cierre
 ORDER_CHECK_INTERVAL = 1  # Segundos
 
@@ -108,36 +96,6 @@ def count_decimal_places(value: str) -> int:
     return max(0, -d.normalize().as_tuple().exponent)
 
 
-def wick_filter(open_, high, low, close):
-    """Return ``True`` if the candle's body is large enough.
-
-    This helper delegates the actual body ratio calculation to
-    :func:`calculate_body_ratio` to keep the logic centralised.  All values
-    are treated as :class:`float` so that the behaviour matches that of
-    :func:`calculate_body_ratio`.
-    """
-
-    body_ratio = calculate_body_ratio(open_, close, high, low)
-    return body_ratio >= float(BODY_RATIO_MIN)
-
-
-def calculate_body_ratio(open_price, close_price, high_price, low_price):
-    """Return the body-to-range ratio for a candle.
-
-    All parameters are coerced to :class:`float` so that both this function
-    and :func:`wick_filter` operate with consistent types.  The ratio is the
-    absolute body size divided by the absolute range; a zero range yields
-    ``0.0``.
-    """
-
-    open_f = float(open_price)
-    close_f = float(close_price)
-    high_f = float(high_price)
-    low_f = float(low_price)
-    rng = abs(high_f - low_f)
-    return abs(close_f - open_f) / rng if rng else 0.0
-
-
 async def place_futures_order_async(
     client,
     bot,
@@ -146,8 +104,6 @@ async def place_futures_order_async(
     entry,
     sl,
     tp1,
-    body=None,
-    body_ratio=None,
     atr1m=None,
 ):
     """Envía una orden de mercado y programa las órdenes de salida.
@@ -172,31 +128,17 @@ async def place_futures_order_async(
                 if atr_5m is not None
                 else "None"
             )
-            body_ratio_str = (
-                f"{body_ratio:.6f}" if body_ratio is not None else "None"
-            )
-            body_ratio_min_str = f"{BODY_RATIO_MIN:.6f}"
             atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
             # Entry se usa como precio de cierre de la vela de 1m
             entry_str = f"{entry:.6f}"
             close1m_str = entry_str
 
-            slope_value = None
-            slope_limit_value = None
             symbol_debug = None
             last_debug = getattr(bot, "_last_debug", None)
             if last_debug and hasattr(last_debug, "get"):
                 candidate_debug = last_debug.get(sym, {})
                 if isinstance(candidate_debug, dict):
                     symbol_debug = candidate_debug
-                    slope_value = symbol_debug.get("ema9_slope")
-                    slope_limit_value = symbol_debug.get("ema9_slope_limit")
-            if slope_limit_value is None:
-                slope_limit_value = float(EMA_SLOPE_THRESHOLD)
-            slope_value_str = (
-                f"{slope_value:.6f}" if slope_value is not None else "None"
-            )
-            slope_limit_str = f"{slope_limit_value:.6f}"
 
             anti_tarde_distance_value = None
             anti_tarde_threshold_value = float(ANTI_TARDE_THRESHOLD)
@@ -220,9 +162,7 @@ async def place_futures_order_async(
                 [
                     f"Close1m: {close1m_str}",
                     f"ATR5m: {atr_5m_str}",
-                    f"BodyRatio: {body_ratio_str}/{body_ratio_min_str}",
                     f"ATR1m: {atr1m_str}",
-                    f"EMA9Slope: {slope_value_str}/{slope_limit_str}",
                     f"AntiTardeDist: {anti_tarde_dist_str} <= {anti_tarde_threshold_str}",
                 ]
             )
@@ -565,8 +505,6 @@ class ImbalanceBot:
         self.ema9 = {}
         self.ema26 = {}
         self.ema50 = {}
-        # Historial de EMA9 en 1 minuto para calcular pendientes
-        self.ema9_history_1m = {}
         # EMAs en marco temporal de 5 minutos
         self.ema9_5m = {}
         self.ema26_5m = {}
@@ -589,8 +527,6 @@ class ImbalanceBot:
 
         # Contadores de condiciones para depurar señales
         self.contadores = {
-            "strong": 0,
-            "ema_slope": 0,
             "anti_tarde": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -650,8 +586,6 @@ class ImbalanceBot:
         print("-" * 40)
         print(
             f"{sym} – Contadores (ts: {c['timestamp']}) | "
-            f"Strong: {c['strong']} | "
-            f"Slope: {c['ema_slope']} | "
             f"AntiTarde: {c['anti_tarde']} | "
             f"AllOk: {c['all_ok']}"
         )
@@ -688,8 +622,6 @@ class ImbalanceBot:
         low_val=None,
         ema9_1m=None,
         ema26_1m=None,
-        ema9_slope=None,
-        ema9_slope_limit=None,
     ):
         """Imprime los valores actuales de los indicadores principales."""
         previous_values = self._last_debug.get(sym, {})
@@ -705,12 +637,6 @@ class ImbalanceBot:
             ema9_1m = previous_values.get("ema9_1m")
         if ema26_1m is None:
             ema26_1m = previous_values.get("ema26_1m")
-        if ema9_slope is None:
-            ema9_slope = previous_values.get("ema9_slope")
-        if ema9_slope_limit is None:
-            ema9_slope_limit = previous_values.get("ema9_slope_limit")
-        if ema9_slope_limit is None:
-            ema9_slope_limit = float(EMA_SLOPE_THRESHOLD)
 
         open_5m = previous_values.get("open_5m")
         close_5m = previous_values.get("close_5m")
@@ -726,59 +652,30 @@ class ImbalanceBot:
             updated_values["ema9_1m"] = ema9_1m
         if ema26_1m is not None:
             updated_values["ema26_1m"] = ema26_1m
-        if ema9_slope is not None:
-            updated_values["ema9_slope"] = ema9_slope
-        if ema9_slope_limit is not None:
-            updated_values["ema9_slope_limit"] = ema9_slope_limit
 
         last = {**previous_values, **updated_values}
 
-        body = last.get("body")
-        body_ratio = last.get("body_ratio")
         if (
             close_price is not None
             and open_price is not None
             and high_val is not None
             and low_val is not None
         ):
-            body = close_price - open_price
-            rng = abs(high_val - low_val)
-            body_ratio = (
-                Decimal(abs(close_price - open_price) / rng)
-                if rng
-                else Decimal("0")
-            )
             updates = {
                 "close_price": close_price,
                 "open_price": open_price,
                 "high_val": high_val,
                 "low_val": low_val,
-                "body": body,
-                "body_ratio": body_ratio,
             }
             if ema9_1m is not None:
                 updates["ema9_1m"] = ema9_1m
             if ema26_1m is not None:
                 updates["ema26_1m"] = ema26_1m
-            if ema9_slope is not None:
-                updates["ema9_slope"] = ema9_slope
-            if ema9_slope_limit is not None:
-                updates["ema9_slope_limit"] = ema9_slope_limit
             last.update(updates)
 
         self._last_debug[sym] = last
 
-        body_ratio_str = (
-            f"{body_ratio:.6f}" if body_ratio is not None else "None"
-        )
         close_str = f"{close_price:.6f}" if close_price is not None else "None"
-
-        ema9_slope_str = (
-            f"{ema9_slope:.6f}" if ema9_slope is not None else "None"
-        )
-        ema9_slope_limit_str = (
-            f"{ema9_slope_limit:.6f}" if ema9_slope_limit is not None else "None"
-        )
         anti_tarde_distance = last.get("anti_tarde_distance")
         anti_tarde_threshold_value = last.get(
             "anti_tarde_threshold", float(ANTI_TARDE_THRESHOLD)
@@ -799,8 +696,6 @@ class ImbalanceBot:
         log_parts = [
             f"[DEBUG_reader] Close1m: {close_str}",
             f"ATR5m: {atr_5m_str}",
-            f"EMA9Slope: {ema9_slope_str}/{ema9_slope_limit_str}",
-            f"BodyRatio: {body_ratio_str}/{BODY_RATIO_MIN:.6f}",
             f"AntiTardeDist: {anti_tarde_distance_str} <= {anti_tarde_threshold_str}",
         ]
 
@@ -1043,8 +938,6 @@ class ImbalanceBot:
         """
         # Reiniciar contadores cada vez que se filtran símbolos
         self.contadores = {
-            "strong": 0,
-            "ema_slope": 0,
             "anti_tarde": 0,
             "all_ok": 0,
             "timestamp": 0,
@@ -1085,7 +978,6 @@ class ImbalanceBot:
         tr_history_1m_tmp = {}
         prev_close_1m_tmp = {}
         atr_1m_tmp = {}
-        ema9_history_tmp = {}
         for sym in available_symbols:
             klines = await self.client.futures_klines(
                 symbol=sym, interval="5m", limit=60
@@ -1285,19 +1177,6 @@ class ImbalanceBot:
                         if ema50_tmp is not None:
                             ema50_tmp = price * (2 / 51) + ema50_tmp * (1 - 2 / 51)
 
-                ema9_history_vals = []
-                if len(closes) >= EMA_PERIOD:
-                    multiplier_ema9 = 2 / (EMA_PERIOD + 1)
-                    ema_calc = sum(closes[:EMA_PERIOD]) / EMA_PERIOD
-                    ema9_history_vals.append(ema_calc)
-                    for price in closes[EMA_PERIOD:]:
-                        ema_calc = price * multiplier_ema9 + ema_calc * (1 - multiplier_ema9)
-                        ema9_history_vals.append(ema_calc)
-                ema9_history_tmp[s] = deque(
-                    ema9_history_vals[-(EMA_SLOPE_LOOKBACK + 1):],
-                    maxlen=EMA_SLOPE_LOOKBACK + 1,
-                )
-
                 self.ema9[s] = ema9_tmp
                 self.ema26[s] = ema26_tmp
                 self.ema50[s] = ema50_tmp
@@ -1332,10 +1211,6 @@ class ImbalanceBot:
         self.ema26 = {s: self.ema26.get(s) for s in self.symbols}
         self.ema50 = {s: self.ema50.get(s) for s in self.symbols}
 
-        self.ema9_history_1m = {
-            s: ema9_history_tmp.get(s, deque(maxlen=EMA_SLOPE_LOOKBACK + 1))
-            for s in self.symbols
-        }
 
         self.tr_history_1m = {
             s: tr_history_1m_tmp.get(s, deque(maxlen=TR_HISTORY_1M_MAXLEN))
@@ -1495,165 +1370,48 @@ class ImbalanceBot:
                             }
                         )
 
-                        ema9_slope = None
-                        ema9_history = self.ema9_history_1m.setdefault(
-                            sym, deque(maxlen=EMA_SLOPE_LOOKBACK + 1)
-                        )
-                        if ema9_tmp is not None:
-                            ema9_history.append(ema9_tmp)
-                            if (
-                                atr_1m > 0
-                                and len(ema9_history) >= EMA_SLOPE_LOOKBACK + 1
-                            ):
-                                ema9_slope = (
-                                    ema9_history[-1] - ema9_history[0]
-                                ) / (EMA_SLOPE_LOOKBACK * atr_1m)
-
-                        body = close_price - open_val
-                        if body > 0:
+                        price_delta = close_price - open_val
+                        if price_delta > 0:
                             direction = "long"
-                        elif body < 0:
+                        elif price_delta < 0:
                             direction = "short"
                         else:
                             direction = None
 
-                        slope_threshold = float(EMA_SLOPE_THRESHOLD)
-                        slope_limit = slope_threshold
-                        if direction == "short":
-                            slope_limit = -slope_threshold
-
-                        passed_ema_slope = False
-                        if ema9_slope is not None:
-                            if direction == "long":
-                                passed_ema_slope = ema9_slope >= slope_threshold
-                            elif direction == "short":
-                                passed_ema_slope = ema9_slope <= -slope_threshold
-
-                        try:
-                            self._debug_state(
-                                sym,
-                                close_price=close_price,
-                                open_price=open_val,
-                                high_val=high_val,
-                                low_val=low_val,
-                                ema9_1m=ema9_tmp,
-                                ema26_1m=ema26_tmp,
-                                ema9_slope=ema9_slope,
-                                ema9_slope_limit=slope_limit,
-                            )
-                        except TypeError:
-                            self._debug_state(
-                                sym,
-                                close_price=close_price,
-                                open_price=open_val,
-                                high_val=high_val,
-                                low_val=low_val,
-                                ema9_1m=ema9_tmp,
-                                ema26_1m=ema26_tmp,
-                            )
+                        self._debug_state(
+                            sym,
+                            close_price=close_price,
+                            open_price=open_val,
+                            high_val=high_val,
+                            low_val=low_val,
+                            ema9_1m=ema9_tmp,
+                            ema26_1m=ema26_tmp,
+                        )
 
                         self.ema9[sym] = ema9_tmp
                         self.ema26[sym] = ema26_tmp
                         self.ema50[sym] = ema50_tmp
 
-                        debug_entry = self._last_debug.setdefault(sym, {})
-
-                        debug_entry["ema9_slope"] = ema9_slope
-                        debug_entry["ema9_slope_limit"] = slope_limit
-                        debug_entry["ema9_slope_passed"] = passed_ema_slope
-
-                        open_val = float(k.get("o", 0))
-                        rng = abs(high_val - low_val)
-                        body_ratio = (
-                            Decimal(abs(close_price - open_val) / rng)
-                            if rng
-                            else Decimal("0")
-                        )
-                        print(
-                            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                            "[DEBUG_reader]   → Vela 1m cerrada para",
-                            sym,
-                            ", Close:",
-                            close_price,
-                            ", High:",
-                            high_val,
-                            ", Low:",
-                            low_val,
-                            ", ema9:",
-                            f"{ema9_tmp:.6f}",
-                            ", ratio:",
-                            f"{body_ratio:.6f}",
-                            ", lim:",
-                            f"{float(BODY_RATIO_MIN):.6f}",
-                        )
-
-                        # Store thresholds early so the bot has them
-                        # available from the first candle.
-                        debug_entry.update(
-                            {
-                                "body": body,
-                                "body_ratio": body_ratio,
-                            }
-                        )
-                        print(
-                            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                            f"[DEBUG_strong] Ratio: {body_ratio:.6f} "
-                            f"LimRatio: {float(BODY_RATIO_MIN):.6f}",
-                        )
-
                         if direction:
                             oc = self.last_oc_5m.get(sym, {})
-                            open_5m = oc.get("open")
-                            close_5m = oc.get("close")
-                            high_5m_val = oc.get("high")
-                            low_5m_val = oc.get("low")
                             debug_entry.update(
                                 {
-                                    "open_5m": open_5m,
-                                    "close_5m": close_5m,
-                                    "high_5m": high_5m_val,
-                                    "low_5m": low_5m_val,
+                                    "open_5m": oc.get("open"),
+                                    "close_5m": oc.get("close"),
+                                    "high_5m": oc.get("high"),
+                                    "low_5m": oc.get("low"),
                                 }
                             )
 
                             atr_5m = self.atr_values.get(sym, 0)
 
-                            passed_strong = False
-                            if direction == "long":
-                                passed_strong = (
-                                    body > 0
-                                    and wick_filter(open_val, high_val, low_val, close_price)
-                                )
-                            elif direction == "short":
-                                passed_strong = (
-                                    body < 0
-                                    and wick_filter(open_val, high_val, low_val, close_price)
-                                )
-
                             if (
                                 now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
                                 and atr_5m > 0
                             ):
-                                if passed_strong:
-                                    self.contadores["strong"] += 1
-                                if passed_ema_slope:
-                                    self.contadores["ema_slope"] += 1
                                 if passed_anti_tarde:
                                     self.contadores["anti_tarde"] += 1
 
-                                if (
-                                    passed_strong
-                                    and passed_ema_slope
-                                    and passed_anti_tarde
-                                ):
-                                    self.contadores["all_ok"] += 1
-
-                                slope_value_str = (
-                                    f"{ema9_slope:.6f}" if ema9_slope is not None else "None"
-                                )
-                                slope_limit_str = (
-                                    f"{slope_limit:.6f}" if slope_limit is not None else "None"
-                                )
                                 anti_tarde_distance_str = (
                                     f"{anti_tarde_distance:.6f}"
                                     if anti_tarde_distance is not None
@@ -1666,22 +1424,12 @@ class ImbalanceBot:
                                 )
 
                                 print(
-                                    f"{sym} – strong ok? {passed_strong} (total strong: {self.contadores['strong']})"
-                                )
-                                print(
-                                    f"{sym} – EMA9 slope ok? {passed_ema_slope} (total slope: {self.contadores['ema_slope']}) slope: {slope_value_str} limit: {slope_limit_str}"
-                                )
-                                print(
                                     f"{sym} – Anti tarde ok? {passed_anti_tarde} (total anti tarde: {self.contadores['anti_tarde']}) dist<=thr: {anti_tarde_distance_str}/{anti_tarde_threshold_str}"
                                 )
                                 self.contadores["timestamp"] += 1
                                 self._log_counters(sym)
-                                if (
-                                    passed_strong
-                                    and passed_ema_slope
-                                    and passed_anti_tarde
-                                    and self.puede_entrar(sym, close_time)
-                                ):
+
+                                if passed_anti_tarde and self.puede_entrar(sym, close_time):
                                     atr_5m = self.atr_values.get(sym, 0)
                                     if direction == "long":
                                         sl = close_price - atr_5m * 2.3
@@ -1689,6 +1437,7 @@ class ImbalanceBot:
                                     else:
                                         sl = close_price + atr_5m * 2.3
                                         tp1 = close_price - atr_5m * 2.3
+                                    self.contadores["all_ok"] += 1
                                     task = asyncio.create_task(
                                         place_futures_order_async(
                                             self.client,
@@ -1698,8 +1447,6 @@ class ImbalanceBot:
                                             close_price,
                                             sl,
                                             tp1,
-                                            body=body,
-                                            body_ratio=body_ratio,
                                             atr1m=atr_1m,
                                         )
                                     )
