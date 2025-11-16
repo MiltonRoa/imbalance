@@ -28,8 +28,8 @@ The 24-hour futures volume used to rank pairs is obtained via
 symbol.
 
 Signals are generated in real time from the 1‑minute candles. When a candle
-closes with a directional body and the symbol is not on cooldown, the bot
-immediately executes the trade—there is no additional EMA proximity filter.
+closes with a directional body, the bot immediately executes the trade—there
+is no additional EMA proximity filter.
 
 Upon entry the bot submits a `STOP_MARKET` order and a single take-profit
 based on the 5‑minute ATR: both stop and target sit `2.3 × ATR5m` away from
