@@ -4,3 +4,4 @@ python-binance
 numpy
 joblib
 scikit-learn
+pandas
