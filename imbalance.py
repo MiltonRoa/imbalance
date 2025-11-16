@@ -14,6 +14,7 @@ import aiohttp
 import websockets
 from binance import AsyncClient, BinanceAPIException, Client
 import logging
+import pandas as pd
 try:
     import numpy as np
 except ImportError:  # pragma: no cover - entorno sin numpy
@@ -877,9 +878,20 @@ class ImbalanceBot:
 
         x = np.array([feature_values], dtype=float)
         x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
+        x_df = pd.DataFrame(
+            x,
+            columns=[
+                "TR_z",
+                "vol_ratio",
+                "CVD_z",
+                "dist_slow_5m",
+                "mom3",
+                "atr5m",
+            ],
+        )
 
         try:
-            proba = self.ml_model.predict_proba(x)
+            proba = self.ml_model.predict_proba(x_df)
         except Exception as exc:
             logger.exception("Error al obtener predict_proba", exc_info=exc)
             return None
