@@ -105,6 +105,80 @@ def _format_ml_features_line(symbol: str, features: dict) -> str:
     )
 
 
+def _normalize_class_label(label) -> str:
+    """Return a normalized representation for class labels.
+
+    Binance models may persist the class names as uppercase strings, lowercase
+    strings or even objects such as enums.  Converting them to uppercase strings
+    lets us perform reliable comparisons when mapping probabilities to
+    ``LONG``/``SHORT`` predictions.
+    """
+
+    if isinstance(label, str):
+        return label.strip().upper()
+    return str(label).strip().upper()
+
+
+def _extract_long_short_probabilities(model, proba_row):
+    """Return ``(p_long, p_short)`` honoring the model class ordering."""
+
+    if proba_row is None:
+        return 0.0, 0.0
+
+    try:
+        total = len(proba_row)
+    except TypeError:
+        proba_row = [proba_row]
+        total = 1
+
+    def _value_at(idx):
+        if idx is None or idx < 0 or idx >= total:
+            return None
+        try:
+            return float(proba_row[idx])
+        except (TypeError, ValueError):
+            return None
+
+    classes = getattr(model, "classes_", None)
+    idx_long = idx_short = None
+    if classes is not None:
+        normalized = [_normalize_class_label(c) for c in classes]
+        for idx, label in enumerate(normalized):
+            if label == "LONG" and idx_long is None:
+                idx_long = idx
+            elif label == "SHORT" and idx_short is None:
+                idx_short = idx
+
+    p_long = _value_at(idx_long)
+    p_short = _value_at(idx_short)
+
+    if p_long is None:
+        if idx_long is not None:
+            p_long = _value_at(idx_long)
+        elif total > 1:
+            p_long = _value_at(1)
+        else:
+            p_long = _value_at(0)
+
+    if p_short is None:
+        if idx_short is not None:
+            p_short = _value_at(idx_short)
+        elif total > 1:
+            p_short = _value_at(0)
+
+    if p_long is None and p_short is not None:
+        p_long = max(0.0, min(1.0, 1.0 - p_short))
+    if p_short is None and p_long is not None:
+        p_short = max(0.0, min(1.0, 1.0 - p_long))
+
+    if p_long is None:
+        p_long = 0.0
+    if p_short is None:
+        p_short = 0.0
+
+    return p_long, p_short
+
+
 async def _send_telegram_message(text: str) -> None:
     """Send ``text`` to the configured Telegram chat with retries."""
 
@@ -932,8 +1006,7 @@ class ImbalanceBot:
             logger.exception("Error al obtener predict_proba", exc_info=exc)
             return None
 
-        p_long = float(proba[0][1])
-        p_short = 1.0 - p_long
+        p_long, p_short = _extract_long_short_probabilities(self.ml_model, proba[0])
 
         feature_snapshot = {
             "tr_z": tr_z,
