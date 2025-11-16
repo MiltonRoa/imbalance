@@ -81,6 +81,28 @@ FEATURE_ATR_WINDOW = 100
 FEATURE_CLOSE_WINDOW = 120
 MODEL_PATH = Path(__file__).with_name("ml_model_tp.pkl")
 
+
+def _format_ml_features_line(symbol: str, features: dict) -> str:
+    """Return a human readable representation of the ML features."""
+
+    def _fmt(value):
+        try:
+            return f"{float(value):.4f}"
+        except (TypeError, ValueError):
+            return "nan"
+
+    return (
+        f"[ML-FEATURES] {symbol} | "
+        f"TR_z={_fmt(features.get('tr_z'))}, "
+        f"vol_ratio={_fmt(features.get('vol_ratio'))}, "
+        f"CVD_z={_fmt(features.get('cvd_z'))}, "
+        f"dist_slow_5m={_fmt(features.get('dist_slow_5m'))}, "
+        f"mom3={_fmt(features.get('mom3'))}, "
+        f"atr5m={_fmt(features.get('atr5m'))}, "
+        f"p_long={_fmt(features.get('p_long'))}, "
+        f"p_short={_fmt(features.get('p_short'))}"
+    )
+
 FIXED_SYMBOLS = [
     "BTCUSDT",
     "ETHUSDT",
@@ -250,6 +272,17 @@ async def place_futures_order_async(
                 ]
             )
 
+            ml_features = {}
+            if isinstance(symbol_debug, dict):
+                stored_features = symbol_debug.get("ml_features")
+                if isinstance(stored_features, dict):
+                    ml_features = stored_features
+            features_line = _format_ml_features_line(sym, ml_features)
+
+            telegram_text = (
+                f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line
+            ) + f"\n{features_line}"
+
             max_retries = 3
             delay = 1
             for attempt in range(max_retries):
@@ -258,11 +291,7 @@ async def place_futures_order_async(
                         f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
                         data={
                             "chat_id": TELEGRAM_CHAT_ID,
-                            "text": (
-                                f"🔔 {signal.upper()} {sym}\n"
-                                + price_line
-                                + metrics_line
-                            ),
+                            "text": telegram_text,
                         },
                     )
                     if 200 <= response.status < 300:
@@ -739,6 +768,10 @@ class ImbalanceBot:
             f"ATR5m: {atr_5m_str}",
         ]
 
+        ml_features = last.get("ml_features")
+        if isinstance(ml_features, dict):
+            log_parts.append(_format_ml_features_line(sym, ml_features))
+
         print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), " ".join(log_parts))
 
     def _get_feature_buffers(self, sym):
@@ -850,6 +883,24 @@ class ImbalanceBot:
 
         p_long = float(proba[0][1])
         p_short = 1.0 - p_long
+
+        feature_snapshot = {
+            "tr_z": tr_z,
+            "vol_ratio": vol_ratio,
+            "cvd_z": cvd_z,
+            "dist_slow_5m": dist_slow_5m,
+            "mom3": mom3,
+            "atr5m": atr5m,
+            "p_long": p_long,
+            "p_short": p_short,
+        }
+
+        self._last_debug.setdefault(sym, {}).update({"ml_features": feature_snapshot})
+
+        print(
+            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+            _format_ml_features_line(sym, feature_snapshot),
+        )
 
         side = None
         if p_long >= PROBA_THRESHOLD and p_long >= p_short:
