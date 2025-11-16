@@ -41,33 +41,11 @@ class DebugStateTests(unittest.TestCase):
             return_value=[[{"brackets": [{"initialLeverage": 30}]}]]
         )
 
-        class MockResponse:
-            status = 200
-
-            async def text(self):
-                return ""
-
-        class MockSession:
-            def __init__(self):
-                self.data = None
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, exc_type, exc, tb):
-                pass
-
-            async def post(self, url, data):
-                self.data = data
-                return MockResponse()
-
-        mock_session = MockSession()
-
         def dummy_create_task(coro):
             coro.close()
             return None
 
-        with patch('imbalance.aiohttp.ClientSession', return_value=mock_session, create=True):
+        with patch('imbalance._send_telegram_message', new=AsyncMock()) as mock_msg:
             with patch('asyncio.create_task', side_effect=dummy_create_task):
                 with patch('imbalance.Client', SimpleNamespace(SIDE_BUY='BUY', SIDE_SELL='SELL')):
                     entry_price = 1.0
@@ -86,7 +64,7 @@ class DebugStateTests(unittest.TestCase):
                     )
 
         price_line = f"Entry: {entry_price:.6f}  SL: {stop_loss:.6f}  TP: {tp:.6f}"
-        return mock_session.data["text"], price_line
+        return mock_msg.await_args_list[0].args[0], price_line
 
     def test_debug_state_no_longer_logs_trend_strength(self):
         bot = ImbalanceBot('k', 's')

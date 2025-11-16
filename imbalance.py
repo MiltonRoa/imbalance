@@ -104,6 +104,60 @@ def _format_ml_features_line(symbol: str, features: dict) -> str:
         f"p_short={_fmt(features.get('p_short'))}"
     )
 
+
+async def _send_telegram_message(text: str) -> None:
+    """Send ``text`` to the configured Telegram chat with retries."""
+
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return
+
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": text}
+    max_retries = 3
+    delay = 1
+
+    async with aiohttp.ClientSession() as session:
+        for attempt in range(max_retries):
+            try:
+                response = await session.post(url, data=payload)
+                if 200 <= response.status < 300:
+                    return
+                body = await response.text()
+                print(
+                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                    f"[ERROR Telegram] Status {response.status}: {body}",
+                )
+            except Exception as exc:
+                print(
+                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                    "[ERROR Telegram] No se pudo enviar mensaje, error:",
+                    exc,
+                )
+            if attempt < max_retries - 1:
+                await asyncio.sleep(delay)
+                delay *= 2
+
+    print(
+        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+        "[ERROR Telegram] Se agotaron los reintentos",
+    )
+
+
+def _is_insufficient_funds_error(exc: Exception) -> bool:
+    """Return ``True`` if *exc* indicates insufficient margin or balance."""
+
+    code = getattr(exc, "code", None)
+    if isinstance(code, int) and code in {-2019, -2021, -30013}:
+        return True
+    message = str(exc).lower()
+    keywords = [
+        "insufficient margin",
+        "insufficient balance",
+        "not enough balance",
+        "insufficient position",
+    ]
+    return any(keyword in message for keyword in keywords)
+
 FIXED_SYMBOLS = [
     "ETHUSDT",
     "SOLUSDT",
@@ -258,88 +312,40 @@ async def place_futures_order_async(
     now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
 
     # 1) Notificar a Telegram (si falla, se ignora)
-    try:
-        async with aiohttp.ClientSession() as session:
-            atr_5m = bot.atr_values.get(sym) if hasattr(bot, "atr_values") else None
-            atr_5m_str = (
-                f"{atr_5m:.6f}"
-                if atr_5m is not None
-                else "None"
-            )
-            atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
-            # Entry se usa como precio de cierre de la vela de 1m
-            entry_str = f"{entry:.6f}"
-            close1m_str = entry_str
+    atr_5m = bot.atr_values.get(sym) if hasattr(bot, "atr_values") else None
+    atr_5m_str = f"{atr_5m:.6f}" if atr_5m is not None else "None"
+    atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
+    # Entry se usa como precio de cierre de la vela de 1m
+    entry_str = f"{entry:.6f}"
+    close1m_str = entry_str
 
-            symbol_debug = None
-            last_debug = getattr(bot, "_last_debug", None)
-            if last_debug and hasattr(last_debug, "get"):
-                candidate_debug = last_debug.get(sym, {})
-                if isinstance(candidate_debug, dict):
-                    symbol_debug = candidate_debug
+    symbol_debug = None
+    last_debug = getattr(bot, "_last_debug", None)
+    if last_debug and hasattr(last_debug, "get"):
+        candidate_debug = last_debug.get(sym, {})
+        if isinstance(candidate_debug, dict):
+            symbol_debug = candidate_debug
 
-            price_line = (
-                f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
-            )
+    price_line = f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
 
-            metrics_line = " | ".join(
-                [
-                    f"Close1m: {close1m_str}",
-                    f"ATR5m: {atr_5m_str}",
-                    f"ATR1m: {atr1m_str}",
-                ]
-            )
+    metrics_line = " | ".join(
+        [
+            f"Close1m: {close1m_str}",
+            f"ATR5m: {atr_5m_str}",
+            f"ATR1m: {atr1m_str}",
+        ]
+    )
 
-            ml_features = {}
-            if isinstance(symbol_debug, dict):
-                stored_features = symbol_debug.get("ml_features")
-                if isinstance(stored_features, dict):
-                    ml_features = stored_features
-            features_line = _format_ml_features_line(sym, ml_features)
+    ml_features = {}
+    if isinstance(symbol_debug, dict):
+        stored_features = symbol_debug.get("ml_features")
+        if isinstance(stored_features, dict):
+            ml_features = stored_features
+    features_line = _format_ml_features_line(sym, ml_features)
 
-            telegram_text = (
-                f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line
-            ) + f"\n{features_line}"
+    telegram_text = (f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line) + f"\n{features_line}"
 
-            max_retries = 3
-            delay = 1
-            for attempt in range(max_retries):
-                try:
-                    response = await session.post(
-                        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-                        data={
-                            "chat_id": TELEGRAM_CHAT_ID,
-                            "text": telegram_text,
-                        },
-                    )
-                    if 200 <= response.status < 300:
-                        break
-                    else:
-                        body = await response.text()
-                        print(
-                            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                            f"[ERROR Telegram] Status {response.status}: {body}",
-                        )
-                except Exception as e:
-                    print(
-                        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                        "[ERROR Telegram] No se pudo enviar mensaje, error:",
-                        e,
-                    )
-                if attempt < max_retries - 1:
-                    await asyncio.sleep(delay)
-                    delay *= 2
-            else:
-                print(
-                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                    "[ERROR Telegram] Se agotaron los reintentos",
-                )
-    except Exception as e:
-        print(
-            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "[ERROR Telegram] No se pudo enviar mensaje, error:",
-            e,
-        )
+    await _send_telegram_message(telegram_text)
 
     # 2) Intentar margen aislado (si falla, seguimos en cross)
     try:
@@ -502,6 +508,14 @@ async def place_futures_order_async(
             "):",
             e,
         )
+        if _is_insufficient_funds_error(e):
+            await _send_telegram_message(
+                (
+                    f"⚠️ {signal.upper()} {sym}\n"
+                    "Orden no ejecutada por fondos insuficientes. "
+                    f"Qty={quantity} Entry={entry_str}"
+                )
+            )
         return False
     except Exception as e:
         print(
@@ -511,6 +525,14 @@ async def place_futures_order_async(
             "):",
             e,
         )
+        if _is_insufficient_funds_error(e):
+            await _send_telegram_message(
+                (
+                    f"⚠️ {signal.upper()} {sym}\n"
+                    "Orden no ejecutada por fondos insuficientes. "
+                    f"Qty={quantity} Entry={entry_str}"
+                )
+            )
         return False
 
     opposite = Client.SIDE_SELL if signal == "long" else Client.SIDE_BUY
