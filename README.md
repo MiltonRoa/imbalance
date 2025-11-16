@@ -32,7 +32,7 @@ closes with a directional body, the bot immediately executes the trade—there
 is no additional EMA proximity filter.
 
 Upon entry the bot submits a `STOP_MARKET` order and a single take-profit
-based on the 5‑minute ATR: both stop and target sit `2.3 × ATR5m` away from
+based on the 5‑minute ATR: both stop and target sit `1.0 × ATR5m` away from
 the entry price in opposite directions. There is no scaling out—every trade
 closes entirely at that target unless the stop is hit first.
 
@@ -40,8 +40,8 @@ closes entirely at that target unless the stop is hit first.
 Al abrir una operación se calculan el `STOP_MARKET` y un único objetivo de
 beneficio utilizando el ATR de 5 minutos:
 
-- `SL = 2.3 × ATR5m` en contra de la posición.
-- `TP = 2.3 × ATR5m` a favor de la posición para el 100 % del tamaño abierto.
+- `SL = 1.0 × ATR5m` en contra de la posición.
+- `TP = 1.0 × ATR5m` a favor de la posición para el 100 % del tamaño abierto.
 
 No se utilizan trailing stops; el SL y el TP se fijan al entrar. Cuando la
 posición se cierra por cualquier motivo se cancelan las órdenes restantes
