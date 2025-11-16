@@ -180,6 +180,18 @@ class DebugStateTests(unittest.TestCase):
         bot.atr_values[sym] = 0.75
         bot.ema9[sym] = 1.111111
         bot.ema26[sym] = 1.222222
+        bot._last_debug[sym] = {
+            'ml_features': {
+                'tr_z': 0.1,
+                'vol_ratio': 0.2,
+                'cvd_z': -0.3,
+                'dist_slow_5m': 0.4,
+                'mom3': -0.5,
+                'atr5m': 0.75,
+                'p_long': 0.8,
+                'p_short': 0.2,
+            }
+        }
 
         sent_text, price_line = self._place_order_and_capture_text(
             bot,
@@ -210,6 +222,8 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("FD1m", sent_text)
         self.assertNotIn("FD5m", sent_text)
         self.assertNotIn("Trend:", sent_text)
+        self.assertIn("[ML-FEATURES] TESTUSDT |", sent_text)
+        self.assertIn("p_long=0.8000", sent_text)
 
     def test_place_futures_order_async_formats_message_with_missing_ema_values(self):
         bot = ImbalanceBot('k', 's')
@@ -228,6 +242,18 @@ class DebugStateTests(unittest.TestCase):
 
         atr1m = 1.5
         bot.atr_values[sym] = 0.5
+        bot._last_debug[sym] = {
+            'ml_features': {
+                'tr_z': 0.05,
+                'vol_ratio': 0.15,
+                'cvd_z': 0.25,
+                'dist_slow_5m': -0.35,
+                'mom3': 0.45,
+                'atr5m': 0.5,
+                'p_long': 0.55,
+                'p_short': 0.45,
+            }
+        }
 
         sent_text, price_line = self._place_order_and_capture_text(
             bot,
@@ -240,6 +266,8 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("EMA26_1m", sent_text)
         self.assertIn("ATR5m:", sent_text)
         self.assertNotIn("Trend:", sent_text)
+        self.assertIn("[ML-FEATURES] TESTUSDT |", sent_text)
+        self.assertIn("p_short=0.4500", sent_text)
 
 if __name__ == '__main__':
     unittest.main()
