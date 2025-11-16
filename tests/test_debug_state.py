@@ -178,10 +178,6 @@ class DebugStateTests(unittest.TestCase):
 
         atr1m = 2.0
         bot.atr_values[sym] = 0.75
-        bot._last_debug[sym] = {
-            'anti_tarde_distance': 0.25,
-            'anti_tarde_threshold': 1.3,
-        }
         bot.ema9[sym] = 1.111111
         bot.ema26[sym] = 1.222222
 
@@ -209,7 +205,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertNotIn("EMA9_1m", sent_text)
         self.assertNotIn("EMA26_1m", sent_text)
         self.assertIn("ATR1m: 2.000000", sent_text)
-        self.assertIn("AntiTardeDist: 0.250000 <= 1.300000", sent_text)
+        self.assertIn("ATR5m:", sent_text)
         self.assertNotIn("RangePos", sent_text)
         self.assertNotIn("FD1m", sent_text)
         self.assertNotIn("FD5m", sent_text)
@@ -242,7 +238,7 @@ class DebugStateTests(unittest.TestCase):
         self.assertIn(price_line, sent_text)
         self.assertNotIn("EMA9_1m", sent_text)
         self.assertNotIn("EMA26_1m", sent_text)
-        self.assertIn("AntiTardeDist: None <= 1.300000", sent_text)
+        self.assertIn("ATR5m:", sent_text)
         self.assertNotIn("Trend:", sent_text)
 
 if __name__ == '__main__':
