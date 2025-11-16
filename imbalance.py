@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from collections import deque
+from typing import Deque
 import os
 import sys
 import aiohttp
@@ -147,16 +148,17 @@ def _nanmedian(values):
     return (cleaned[mid - 1] + cleaned[mid]) / 2
 
 
-def _rolling_zscore(history, window):
-    if len(history) < window:
-        return None
+def _rolling_zscore(history: Deque[float], window: int) -> float:
+    """Return the z-score using ddof=1 and zero when history is insufficient."""
+
+    n = len(history)
+    if n < window or window <= 1:
+        return 0.0
     recent = list(history)[-window:]
-    if any(math.isnan(v) for v in recent):
-        recent = [v for v in recent if not math.isnan(v)]
-        if len(recent) < window:
-            return None
     mean = sum(recent) / window
-    variance = sum((v - mean) ** 2 for v in recent) / window
+    variance = sum((v - mean) ** 2 for v in recent) / (window - 1)
+    if variance <= 0:
+        return 0.0
     std = math.sqrt(variance)
     if std == 0:
         return 0.0
@@ -784,6 +786,8 @@ class ImbalanceBot:
             return None
         buffers = self._get_feature_buffers(sym)
         atr5m = self._sanitize_atr5m(sym, bar.get("atr5m"))
+        if atr5m is None or atr5m <= 0 or math.isnan(atr5m):
+            return None
 
         buffers["tr"].append(tr_value)
         volume = float(bar.get("volume", 0.0))
@@ -795,42 +799,42 @@ class ImbalanceBot:
         close_price = float(bar.get("close", 0.0))
         buffers["close"].append(close_price)
 
-        if (
-            len(buffers["tr"]) < FEATURE_TR_WINDOW
-            or len(buffers["cvd"]) < FEATURE_CVD_WINDOW
-            or len(buffers["volume"]) < FEATURE_VOLUME_WINDOW
-            or len(buffers["close"]) < 4
-        ):
-            return None
+        if len(buffers["tr"]) < FEATURE_TR_WINDOW:
+            tr_z = 0.0
+        else:
+            tr_z = _rolling_zscore(buffers["tr"], FEATURE_TR_WINDOW)
 
-        tr_z = _rolling_zscore(buffers["tr"], FEATURE_TR_WINDOW)
-        cvd_z = _rolling_zscore(buffers["cvd"], FEATURE_CVD_WINDOW)
-        if tr_z is None or cvd_z is None:
-            return None
+        if len(buffers["cvd"]) < FEATURE_CVD_WINDOW:
+            cvd_z = 0.0
+        else:
+            cvd_z = _rolling_zscore(buffers["cvd"], FEATURE_CVD_WINDOW)
 
-        recent_vol = list(buffers["volume"])[-FEATURE_VOLUME_WINDOW:]
-        vol_ma = sum(recent_vol) / FEATURE_VOLUME_WINDOW
-        vol_ratio = volume / vol_ma if vol_ma else 0.0
+        if len(buffers["volume"]) < FEATURE_VOLUME_WINDOW:
+            vol_ratio = 0.0
+        else:
+            recent_vol = list(buffers["volume"])[-FEATURE_VOLUME_WINDOW:]
+            vol_ma = sum(recent_vol) / FEATURE_VOLUME_WINDOW
+            vol_ratio = volume / vol_ma if vol_ma else 0.0
 
         ema26_5m = bar.get("ema26_5m")
         if ema26_5m is None:
             return None
 
         closes = list(buffers["close"])
-        close_shift3 = closes[-4]
-
-        if atr5m:
-            dist_slow = (close_price - ema26_5m) / atr5m
-            mom3 = (close_price - close_shift3) / atr5m
+        if len(closes) < 4:
+            mom3 = 0.0
         else:
-            dist_slow = math.nan
-            mom3 = math.nan
+            close_shift3 = closes[-4]
+            mom3 = (close_price - close_shift3) / atr5m
+
+        dist_slow_5m = (close_price - ema26_5m) / atr5m
 
         feature_values = [
+            # Mantener el orden para reproducir exactamente la lógica del modelo.
             tr_z,
             vol_ratio,
             cvd_z,
-            dist_slow,
+            dist_slow_5m,
             mom3,
             atr5m,
         ]
