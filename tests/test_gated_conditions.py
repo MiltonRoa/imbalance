@@ -27,6 +27,8 @@ from imbalance import (
     INIT_CANDLES,
     ATR_PERIOD,
     TR_HISTORY_1M_MAXLEN,
+    TP_ATR_MULT,
+    SL_ATR_MULT,
 )
 
 
@@ -71,6 +73,27 @@ class GatedConditionTests(unittest.TestCase):
         bot.client = SimpleNamespace()
         return bot, sym
 
+    def _build_signal(self, sym, entry_price=1.5, atr=0.5, side='LONG'):
+        if side == 'LONG':
+            tp_price = entry_price + TP_ATR_MULT * atr
+            sl_price = entry_price - SL_ATR_MULT * atr
+            p_long, p_short = 0.8, 0.2
+        else:
+            tp_price = entry_price - TP_ATR_MULT * atr
+            sl_price = entry_price + SL_ATR_MULT * atr
+            p_long, p_short = 0.2, 0.8
+        return {
+            'symbol': sym,
+            'side': side,
+            'entry_price': entry_price,
+            'tp_price': tp_price,
+            'sl_price': sl_price,
+            'entry_time': '2023-01-01T00:00:00',
+            'p_long': p_long,
+            'p_short': p_short,
+            'atr5m': atr,
+        }
+
     def _run_reader(self, bot, ws, patches):
         async def runner():
             with patches:
@@ -99,6 +122,13 @@ class GatedConditionTests(unittest.TestCase):
                 lambda *a, **k: None,
             )
         )
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                'get_ml_signal_for_latest_bar',
+                new=unittest.mock.Mock(return_value=None),
+            )
+        )
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
@@ -113,6 +143,13 @@ class GatedConditionTests(unittest.TestCase):
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state', lambda *a, **k: None))
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                'get_ml_signal_for_latest_bar',
+                new=unittest.mock.Mock(return_value=self._build_signal(sym)),
+            )
+        )
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
@@ -125,13 +162,21 @@ class GatedConditionTests(unittest.TestCase):
         patches = ExitStack()
         patches.enter_context(unittest.mock.patch('asyncio.create_task', lambda c: None))
         patches.enter_context(unittest.mock.patch.object(bot, '_debug_state', lambda *a, **k: None))
+        signal = self._build_signal(sym)
+        patches.enter_context(
+            unittest.mock.patch.object(
+                bot,
+                'get_ml_signal_for_latest_bar',
+                new=unittest.mock.Mock(return_value=signal),
+            )
+        )
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
-        atr = bot.atr_values[sym]
-        close_price = 1.5
-        expected_sl = close_price - atr * 2.3
-        expected_tp = close_price + atr * 2.3
+        atr = signal['atr5m']
+        close_price = signal['entry_price']
+        expected_sl = signal['sl_price']
+        expected_tp = signal['tp_price']
         args, kwargs = mock_place.call_args
         self.assertEqual(
             args[:7],
