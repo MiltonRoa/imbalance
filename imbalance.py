@@ -817,7 +817,7 @@ class ImbalanceBot:
         history[-1] = cleaned
         return cleaned
 
-    def get_ml_signal_for_latest_bar(self, sym, bar, tr_value):
+    def get_ml_signal_for_latest_bar(self, sym, bar, tr_value, is_warmup=False):
         if self.ml_model is None or tr_value is None:
             return None
         buffers = self._get_feature_buffers(sym)
@@ -900,10 +900,14 @@ class ImbalanceBot:
 
         self._last_debug.setdefault(sym, {}).update({"ml_features": feature_snapshot})
 
-        print(
-            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            _format_ml_features_line(sym, feature_snapshot),
-        )
+        if not is_warmup:
+            print(
+                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                _format_ml_features_line(sym, feature_snapshot),
+            )
+
+        if is_warmup:
+            return None
 
         side = None
         if p_long >= PROBA_THRESHOLD and p_long >= p_short:
@@ -1095,6 +1099,7 @@ class ImbalanceBot:
 
         await self._cache_symbol_filters()
         await self._init_symbols()
+        await self._warmup_history()
         asyncio.create_task(self._periodic_refilter())
 
         if self.enable_dashboard:
@@ -1457,6 +1462,312 @@ class ImbalanceBot:
             self.symbols,
         )
 
+    async def _warmup_history(self):
+        if not self.symbols:
+            return
+        print("[WARMUP] Iniciando precarga histórica para símbolos...")
+        for sym in self.symbols:
+            try:
+                candles_1m = await self.client.futures_klines(
+                    symbol=sym, interval="1m", limit=60
+                )
+                candles_5m = await self.client.futures_klines(
+                    symbol=sym, interval="5m", limit=60
+                )
+            except Exception as exc:
+                print(
+                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                    f"[WARMUP] Error al pedir historial de {sym}:",
+                    exc,
+                )
+                continue
+
+            len_1m = len(candles_1m)
+            len_5m = len(candles_5m)
+            print(f"[WARMUP] {sym}: velas 1m={len_1m}, velas 5m={len_5m}")
+
+            for candle in candles_5m:
+                bar5 = self._parse_rest_kline(candle)
+                if bar5 is None:
+                    continue
+                await self._handle_kline_5m(sym, bar5, is_warmup=True)
+
+            for candle in candles_1m:
+                bar1 = self._parse_rest_kline(candle)
+                if bar1 is None:
+                    continue
+                await self._handle_kline_1m(sym, bar1, is_warmup=True)
+
+        print("[WARMUP] Finalizado. Iniciando WebSocket en modo live.")
+
+    def _parse_ws_kline(self, kline):
+        if not kline:
+            return None
+        open_time = int(kline.get("t", 0))
+        close_time = int(kline.get("T", 0))
+        open_time_local = (
+            datetime.fromtimestamp(open_time / 1000, tz=LOCAL_TZ)
+            if open_time
+            else None
+        )
+        return {
+            "open": float(kline.get("o", 0)),
+            "high": float(kline.get("h", 0)),
+            "low": float(kline.get("l", 0)),
+            "close": float(kline.get("c", 0)),
+            "volume": float(kline.get("v", 0)),
+            "taker_buy_base_volume": float(kline.get("V", 0)),
+            "open_time": open_time,
+            "close_time": close_time,
+            "open_time_local": open_time_local,
+            "is_closed": bool(kline.get("x", False)),
+        }
+
+    def _parse_rest_kline(self, kline):
+        if not kline:
+            return None
+        try:
+            open_time = int(kline[0])
+            close_time = int(kline[6]) if len(kline) > 6 else None
+            open_time_local = (
+                datetime.fromtimestamp(open_time / 1000, tz=LOCAL_TZ)
+                if open_time
+                else None
+            )
+            taker_buy = float(kline[9]) if len(kline) > 9 else 0.0
+        except (ValueError, TypeError, IndexError):
+            return None
+
+        return {
+            "open": float(kline[1]),
+            "high": float(kline[2]),
+            "low": float(kline[3]),
+            "close": float(kline[4]),
+            "volume": float(kline[5]),
+            "taker_buy_base_volume": taker_buy,
+            "open_time": open_time,
+            "close_time": close_time,
+            "open_time_local": open_time_local,
+            "is_closed": True,
+        }
+
+    async def _handle_kline_1m(self, sym, bar, is_warmup=False):
+        if bar is None:
+            return
+        close_price = float(bar.get("close", 0))
+        open_val = float(bar.get("open", 0))
+        high_val = float(bar.get("high", 0))
+        low_val = float(bar.get("low", 0))
+        volume = float(bar.get("volume", 0))
+        taker_buy_volume = float(bar.get("taker_buy_base_volume", 0))
+        close_time = int(bar.get("close_time") or 0)
+        is_closed = bool(bar.get("is_closed", False))
+        open_time_local = bar.get("open_time_local")
+
+        required = EMA_PERIOD
+        ema9_tmp = None
+        ema26_tmp = None
+        ema50_tmp = None
+        closes_hist = self.closes_history.setdefault(sym, deque(maxlen=INIT_CANDLES))
+        if len(closes_hist) >= required:
+            prev_ema9 = self.ema9.get(sym)
+            prev_ema26 = self.ema26.get(sym)
+            prev_ema50 = self.ema50.get(sym)
+            if prev_ema9 is None:
+                prev_ema9 = sum(list(closes_hist)[-EMA_PERIOD:]) / EMA_PERIOD
+            if prev_ema26 is None and len(closes_hist) >= 26:
+                prev_ema26 = sum(list(closes_hist)[-26:]) / 26
+            ema9_tmp = close_price * (2 / 10) + prev_ema9 * (1 - 2 / 10)
+            if prev_ema26 is not None:
+                ema26_tmp = close_price * (2 / 27) + prev_ema26 * (1 - 2 / 27)
+            ema50_tmp = (
+                close_price
+                if prev_ema50 is None
+                else close_price * (2 / 51) + prev_ema50 * (1 - 2 / 51)
+            )
+
+        if not is_closed and not is_warmup:
+            self._debug_state(
+                sym,
+                close_price=close_price,
+                open_price=open_val,
+                high_val=high_val,
+                low_val=low_val,
+                ema9_1m=ema9_tmp,
+                ema26_1m=ema26_tmp,
+            )
+
+        if len(closes_hist) < required:
+            return
+
+        now_ts = time.time()
+
+        if is_closed:
+            closes_hist.append(close_price)
+            high_hist = self.high_history.setdefault(sym, deque(maxlen=INIT_CANDLES))
+            low_hist = self.low_history.setdefault(sym, deque(maxlen=INIT_CANDLES))
+            high_hist.append(high_val)
+            low_hist.append(low_val)
+
+            prev_close1m = self.prev_close_1m.get(sym)
+            if prev_close1m is not None:
+                tr = max(
+                    high_val - low_val,
+                    abs(high_val - prev_close1m),
+                    abs(low_val - prev_close1m),
+                )
+            else:
+                tr = high_val - low_val
+            hist1m = self.tr_history_1m.setdefault(
+                sym, deque(maxlen=TR_HISTORY_1M_MAXLEN)
+            )
+            hist1m.append(tr)
+
+            atr_1m = sum(hist1m) / len(hist1m) if hist1m else 0.0
+            self.atr_values_1m[sym] = atr_1m
+            self.prev_close_1m[sym] = close_price
+
+            debug_entry = self._last_debug.setdefault(sym, {})
+
+            if not is_warmup:
+                self._debug_state(
+                    sym,
+                    close_price=close_price,
+                    open_price=open_val,
+                    high_val=high_val,
+                    low_val=low_val,
+                    ema9_1m=ema9_tmp,
+                    ema26_1m=ema26_tmp,
+                )
+
+            self.ema9[sym] = ema9_tmp
+            self.ema26[sym] = ema26_tmp
+            self.ema50[sym] = ema50_tmp
+
+            oc = self.last_oc_5m.get(sym, {})
+            debug_entry.update(
+                {
+                    "open_5m": oc.get("open"),
+                    "close_5m": oc.get("close"),
+                    "high_5m": oc.get("high"),
+                    "low_5m": oc.get("low"),
+                }
+            )
+
+            bar_payload = {
+                "open": open_val,
+                "high": high_val,
+                "low": low_val,
+                "close": close_price,
+                "volume": volume,
+                "taker_buy_base_volume": taker_buy_volume,
+                "ema26_5m": self.ema26_5m.get(sym),
+                "atr5m": self.atr_values.get(sym),
+                "open_time_local": open_time_local,
+            }
+
+            signal = self.get_ml_signal_for_latest_bar(
+                sym, bar_payload, tr, is_warmup=is_warmup
+            )
+            if signal:
+                debug_entry.update(
+                    {
+                        "p_long": signal.get("p_long"),
+                        "p_short": signal.get("p_short"),
+                    }
+                )
+
+            if (
+                not is_warmup
+                and signal
+                and signal.get("atr5m", 0) > 0
+                and self.puede_entrar(sym, close_time)
+            ):
+                direction = signal["side"].lower()
+                task = asyncio.create_task(
+                    place_futures_order_async(
+                        self.client,
+                        self,
+                        sym,
+                        direction,
+                        signal["entry_price"],
+                        signal["sl_price"],
+                        signal["tp_price"],
+                        atr1m=atr_1m,
+                    )
+                )
+                self._track_order_task(task, sym, now_ts)
+
+    async def _handle_kline_5m(self, sym, bar, is_warmup=False):
+        if bar is None:
+            return
+        close_5m = float(bar.get("close", 0))
+        high_5m = float(bar.get("high", 0))
+        low_5m = float(bar.get("low", 0))
+        open_5m = float(bar.get("open", 0))
+        is_closed_5m = bool(bar.get("is_closed", False))
+        if not is_closed_5m:
+            return
+        self.last_oc_5m[sym] = {
+            "open": open_5m,
+            "close": close_5m,
+            "high": high_5m,
+            "low": low_5m,
+        }
+        self._last_debug.setdefault(sym, {}).update(
+            {
+                "open_5m": open_5m,
+                "close_5m": close_5m,
+                "high_5m": high_5m,
+                "low_5m": low_5m,
+            }
+        )
+        if not is_warmup:
+            self._debug_state(sym)
+        prev9_5 = self.ema9_5m.get(sym)
+        prev26_5 = self.ema26_5m.get(sym)
+        prev50_5 = self.ema50_5m.get(sym)
+        ema9_new = (
+            close_5m if prev9_5 is None else close_5m * (2 / 10) + prev9_5 * (1 - 2 / 10)
+        )
+        ema26_new = (
+            close_5m
+            if prev26_5 is None
+            else close_5m * (2 / 27) + prev26_5 * (1 - 2 / 27)
+        )
+        ema50_new = (
+            close_5m
+            if prev50_5 is None
+            else close_5m * (2 / 51) + prev50_5 * (1 - 2 / 51)
+        )
+        self.ema9_5m[sym] = ema9_new
+        self.ema26_5m[sym] = ema26_new
+        self.ema50_5m[sym] = ema50_new
+        hist9 = self.ema9_5m_hist.setdefault(sym, deque(maxlen=2))
+        hist9.append(ema9_new)
+
+        prev_close = self.prev_close_5m.get(sym)
+        if prev_close is not None:
+            tr = max(
+                high_5m - low_5m,
+                abs(high_5m - prev_close),
+                abs(low_5m - prev_close),
+            )
+        else:
+            tr = high_5m - low_5m
+        hist = self.tr_history_5m.setdefault(sym, deque(maxlen=ATR_PERIOD))
+        hist.append(tr)
+        atr = sum(hist) / len(hist)
+        self.atr_values[sym] = atr
+        self.atr_pct_values[sym] = atr / close_5m if close_5m else 0.0
+        self.prev_close_5m[sym] = close_5m
+
+        if not is_warmup:
+            print(
+                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                f"[DEBUG_5m] Close: {close_5m:.6f} ATR5: {atr:.6f}",
+            )
+
     async def _periodic_refilter(self):
         """
         Cada REFILTER_INTERVAL segundos, vuelve a correr _init_symbols()
@@ -1507,218 +1818,12 @@ class ImbalanceBot:
             )
 
             if f"@kline_1m" in stream:
-                k = data.get("k", {})
-                close_price = float(k.get("c", 0))
-                open_val = float(k.get("o", 0))
-                high_val = float(k.get("h", 0))
-                low_val = float(k.get("l", 0))
-                volume = float(k.get("v", 0))
-                taker_buy_volume = float(k.get("V", 0))
-                close_time = int(k.get("T", 0))
-                open_time = int(k.get("t", 0))
-                is_closed = k.get("x", False)
-                open_time_local = (
-                    datetime.fromtimestamp(open_time / 1000, tz=LOCAL_TZ)
-                    if open_time
-                    else None
-                )
-
-                required = EMA_PERIOD
-                ema9_tmp = None
-                ema26_tmp = None
-                ema50_tmp = None
-                if len(self.closes_history[sym]) >= required:
-                    prev_ema9 = self.ema9.get(sym)
-                    prev_ema26 = self.ema26.get(sym)
-                    prev_ema50 = self.ema50.get(sym)
-                    if prev_ema9 is None:
-                        prev_ema9 = (
-                            sum(list(self.closes_history[sym])[-EMA_PERIOD:])
-                            / EMA_PERIOD
-                        )
-                    if prev_ema26 is None and len(self.closes_history[sym]) >= 26:
-                        prev_ema26 = sum(list(self.closes_history[sym])[-26:]) / 26
-                    ema9_tmp = close_price * (2 / 10) + prev_ema9 * (1 - 2 / 10)
-                    if prev_ema26 is not None:
-                        ema26_tmp = close_price * (2 / 27) + prev_ema26 * (1 - 2 / 27)
-                    ema50_tmp = (
-                        close_price
-                        if prev_ema50 is None
-                        else close_price * (2 / 51) + prev_ema50 * (1 - 2 / 51)
-                    )
-
-                if not is_closed:
-                    self._debug_state(
-                        sym,
-                        close_price=close_price,
-                        open_price=open_val,
-                        high_val=high_val,
-                        low_val=low_val,
-                        ema9_1m=ema9_tmp,
-                        ema26_1m=ema26_tmp,
-                    )
-
-                if len(self.closes_history[sym]) >= required:
-                    now_ts = time.time()
-
-                    if is_closed:
-                        self.closes_history[sym].append(close_price)
-                        self.high_history[sym].append(high_val)
-                        self.low_history[sym].append(low_val)
-
-                        prev_close1m = self.prev_close_1m.get(sym)
-                        if prev_close1m is not None:
-                            tr = max(
-                                high_val - low_val,
-                                abs(high_val - prev_close1m),
-                                abs(low_val - prev_close1m),
-                            )
-                        else:
-                            tr = high_val - low_val
-                        hist1m = self.tr_history_1m.setdefault(
-                            sym, deque(maxlen=TR_HISTORY_1M_MAXLEN)
-                        )
-                        hist1m.append(tr)
-
-                        atr_1m = sum(hist1m) / len(hist1m) if hist1m else 0.0
-                        self.atr_values_1m[sym] = atr_1m
-                        self.prev_close_1m[sym] = close_price
-
-                        debug_entry = self._last_debug.setdefault(sym, {})
-
-                        self._debug_state(
-                            sym,
-                            close_price=close_price,
-                            open_price=open_val,
-                            high_val=high_val,
-                            low_val=low_val,
-                            ema9_1m=ema9_tmp,
-                            ema26_1m=ema26_tmp,
-                        )
-
-                        self.ema9[sym] = ema9_tmp
-                        self.ema26[sym] = ema26_tmp
-                        self.ema50[sym] = ema50_tmp
-
-                        oc = self.last_oc_5m.get(sym, {})
-                        debug_entry.update(
-                            {
-                                "open_5m": oc.get("open"),
-                                "close_5m": oc.get("close"),
-                                "high_5m": oc.get("high"),
-                                "low_5m": oc.get("low"),
-                            }
-                        )
-
-                        bar_payload = {
-                            "open": open_val,
-                            "high": high_val,
-                            "low": low_val,
-                            "close": close_price,
-                            "volume": volume,
-                            "taker_buy_base_volume": taker_buy_volume,
-                            "ema26_5m": self.ema26_5m.get(sym),
-                            "atr5m": self.atr_values.get(sym),
-                            "open_time_local": open_time_local,
-                        }
-
-                        signal = self.get_ml_signal_for_latest_bar(sym, bar_payload, tr)
-                        if signal:
-                            debug_entry.update(
-                                {
-                                    "p_long": signal.get("p_long"),
-                                    "p_short": signal.get("p_short"),
-                                }
-                            )
-
-                        if (
-                            signal
-                            and signal.get("atr5m", 0) > 0
-                            and self.puede_entrar(sym, close_time)
-                        ):
-                            direction = signal["side"].lower()
-                            task = asyncio.create_task(
-                                place_futures_order_async(
-                                    self.client,
-                                    self,
-                                    sym,
-                                    direction,
-                                    signal["entry_price"],
-                                    signal["sl_price"],
-                                    signal["tp_price"],
-                                    atr1m=atr_1m,
-                                )
-                            )
-                            self._track_order_task(task, sym, now_ts)
+                bar = self._parse_ws_kline(data.get("k", {}))
+                await self._handle_kline_1m(sym, bar, is_warmup=False)
 
             elif f"@kline_5m" in stream:
-                k5 = data.get("k", {})
-                close_5m = float(k5.get("c", 0))
-                high_5m = float(k5.get("h", 0))
-                low_5m = float(k5.get("l", 0))
-                open_5m = float(k5.get("o", 0))
-                is_closed_5m = k5.get("x", False)
-                if is_closed_5m:
-                    self.last_oc_5m[sym] = {
-                        "open": open_5m,
-                        "close": close_5m,
-                        "high": high_5m,
-                        "low": low_5m,
-                    }
-                    self._last_debug.setdefault(sym, {}).update(
-                        {
-                            "open_5m": open_5m,
-                            "close_5m": close_5m,
-                            "high_5m": high_5m,
-                            "low_5m": low_5m,
-                        }
-                    )
-                    self._debug_state(sym)
-                    prev9_5 = self.ema9_5m.get(sym)
-                    prev26_5 = self.ema26_5m.get(sym)
-                    prev50_5 = self.ema50_5m.get(sym)
-                    ema9_new = (
-                        close_5m
-                        if prev9_5 is None
-                        else close_5m * (2 / 10) + prev9_5 * (1 - 2 / 10)
-                    )
-                    ema26_new = (
-                        close_5m
-                        if prev26_5 is None
-                        else close_5m * (2 / 27) + prev26_5 * (1 - 2 / 27)
-                    )
-                    ema50_new = (
-                        close_5m
-                        if prev50_5 is None
-                        else close_5m * (2 / 51) + prev50_5 * (1 - 2 / 51)
-                    )
-                    self.ema9_5m[sym] = ema9_new
-                    self.ema26_5m[sym] = ema26_new
-                    self.ema50_5m[sym] = ema50_new
-                    hist9 = self.ema9_5m_hist.setdefault(sym, deque(maxlen=2))
-                    hist9.append(ema9_new)
-
-                    # Actualizar ATR(14) en 5 minutos
-                    prev_close = self.prev_close_5m.get(sym)
-                    if prev_close is not None:
-                        tr = max(
-                            high_5m - low_5m,
-                            abs(high_5m - prev_close),
-                            abs(low_5m - prev_close),
-                        )
-                    else:
-                        tr = high_5m - low_5m
-                    hist = self.tr_history_5m.setdefault(sym, deque(maxlen=ATR_PERIOD))
-                    hist.append(tr)
-                    atr = sum(hist) / len(hist)
-                    self.atr_values[sym] = atr
-                    self.atr_pct_values[sym] = atr / close_5m if close_5m else 0.0
-                    self.prev_close_5m[sym] = close_5m
-
-                    print(
-                        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                        f"[DEBUG_5m] Close: {close_5m:.6f} ATR5: {atr:.6f}",
-                    )
+                bar5 = self._parse_ws_kline(data.get("k", {}))
+                await self._handle_kline_5m(sym, bar5, is_warmup=False)
             else:
                 self._debug_state(sym)
 
