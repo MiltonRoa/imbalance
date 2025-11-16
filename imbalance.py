@@ -4,6 +4,7 @@ import time
 import math
 from decimal import Decimal
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 from collections import deque
 import os
@@ -12,6 +13,38 @@ import aiohttp
 import websockets
 from binance import AsyncClient, BinanceAPIException, Client
 import logging
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover - entorno sin numpy
+    class _NumpyFallback:
+        @staticmethod
+        def array(values, dtype=float):
+            return [[dtype(x) for x in row] for row in values]
+
+        @staticmethod
+        def nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0):
+            def _sanitize(value):
+                if isinstance(value, float):
+                    if math.isnan(value):
+                        return nan
+                    if value == float("inf"):
+                        return posinf
+                    if value == float("-inf"):
+                        return neginf
+                return value
+
+            return [[_sanitize(v) for v in row] for row in arr]
+
+    np = _NumpyFallback()
+
+try:
+    from joblib import load as joblib_load
+except ImportError:  # pragma: no cover
+    import pickle
+
+    def joblib_load(path):
+        with open(path, "rb") as fh:
+            return pickle.load(fh)
 
 # ---- Credenciales ----
 # Las credenciales se obtienen de las variables de entorno:
@@ -26,6 +59,26 @@ logger = logging.getLogger(__name__)
 # ---- Parámetros Permanentes ----
 LEVERAGE = 30
 RISK_PER_TRADE = Decimal("2")
+
+FEATURE_COLS = [
+    "TR_z",
+    "vol_ratio",
+    "CVD_z",
+    "dist_slow_5m",
+    "mom3",
+    "atr5m",
+]
+
+PROBA_THRESHOLD = 0.70
+TP_ATR_MULT = 1.0
+SL_ATR_MULT = 1.0
+
+FEATURE_TR_WINDOW = 50
+FEATURE_CVD_WINDOW = 50
+FEATURE_VOLUME_WINDOW = 10
+FEATURE_ATR_WINDOW = 100
+FEATURE_CLOSE_WINDOW = 120
+MODEL_PATH = Path(__file__).with_name("ml_model_tp.pkl")
 
 FIXED_SYMBOLS = [
     "BTCUSDT",
@@ -68,7 +121,7 @@ COOLDOWN = 30 * 60  # 30 minutos
 LOCAL_TZ = ZoneInfo("America/Asuncion")
 
 # Número de velas iniciales para precargar datos
-INIT_CANDLES = 30
+INIT_CANDLES = 120
 
 # Periodo de la EMA de 1 minuto usada en el filtro de proximidad al precio
 EMA_PERIOD = 9
@@ -81,6 +134,53 @@ TR_HISTORY_1M_MAXLEN = ATR_PERIOD
 
 # Intervalo de chequeo para monitorear las órdenes de cierre
 ORDER_CHECK_INTERVAL = 1  # Segundos
+
+
+_MODEL_CACHE = None
+_MODEL_ATTEMPTED = False
+
+
+def _nanmedian(values):
+    cleaned = sorted(v for v in values if not math.isnan(v))
+    if not cleaned:
+        return math.nan
+    mid = len(cleaned) // 2
+    if len(cleaned) % 2:
+        return cleaned[mid]
+    return (cleaned[mid - 1] + cleaned[mid]) / 2
+
+
+def _rolling_zscore(history, window):
+    if len(history) < window:
+        return None
+    recent = list(history)[-window:]
+    if any(math.isnan(v) for v in recent):
+        recent = [v for v in recent if not math.isnan(v)]
+        if len(recent) < window:
+            return None
+    mean = sum(recent) / window
+    variance = sum((v - mean) ** 2 for v in recent) / window
+    std = math.sqrt(variance)
+    if std == 0:
+        return 0.0
+    return (recent[-1] - mean) / std
+
+
+def _load_trained_model():
+    global _MODEL_CACHE, _MODEL_ATTEMPTED
+    if _MODEL_ATTEMPTED:
+        return _MODEL_CACHE
+    _MODEL_ATTEMPTED = True
+    if not MODEL_PATH.exists():
+        logger.warning("Modelo ML no encontrado en %s", MODEL_PATH)
+        return None
+    try:
+        _MODEL_CACHE = joblib_load(MODEL_PATH)
+        logger.info("Modelo ML cargado desde %s", MODEL_PATH)
+    except Exception as exc:
+        logger.exception("Error al cargar el modelo ML", exc_info=exc)
+        _MODEL_CACHE = None
+    return _MODEL_CACHE
 
 
 def count_decimal_places(value: str) -> int:
@@ -448,7 +548,7 @@ async def place_futures_order_async(
 
 
 class ImbalanceBot:
-    def __init__(self, api_key, api_secret, enable_dashboard=False):
+    def __init__(self, api_key, api_secret, enable_dashboard=False, ml_model=None):
         self.api_key = api_key
         self.api_secret = api_secret
         self.symbols = []
@@ -514,6 +614,12 @@ class ImbalanceBot:
 
         # Últimos valores mostrados en _debug_state por símbolo
         self._last_debug = {}
+
+        # Modelo ML precargado
+        self.ml_model = ml_model if ml_model is not None else _load_trained_model()
+
+        # Buffers de features por símbolo
+        self.ml_feature_state = {}
 
     def _track_order_task(self, task, sym, now_ts=None):
         """Registra una tarea de orden y limpia al completarse.
@@ -635,6 +741,147 @@ class ImbalanceBot:
         ]
 
         print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), " ".join(log_parts))
+
+    def _get_feature_buffers(self, sym):
+        state = self.ml_feature_state.get(sym)
+        if state is None:
+            state = {
+                "tr": deque(maxlen=FEATURE_CLOSE_WINDOW),
+                "volume": deque(maxlen=FEATURE_CLOSE_WINDOW),
+                "cvd": deque(maxlen=FEATURE_CLOSE_WINDOW),
+                "close": deque(maxlen=FEATURE_CLOSE_WINDOW),
+                "atr": deque(maxlen=FEATURE_ATR_WINDOW),
+            }
+            self.ml_feature_state[sym] = state
+        return state
+
+    def _sanitize_atr5m(self, sym, atr_value):
+        buffers = self._get_feature_buffers(sym)
+        history = buffers["atr"]
+        value = float(atr_value) if atr_value is not None else math.nan
+        if value == 0:
+            value = math.nan
+        history.append(value)
+        window = list(history)[-FEATURE_ATR_WINDOW:]
+        median_val = _nanmedian(window) if window else math.nan
+        cleaned = value
+        if math.isnan(cleaned) and not math.isnan(median_val):
+            cleaned = median_val
+        if math.isnan(cleaned):
+            for v in reversed(history):
+                if not math.isnan(v):
+                    cleaned = v
+                    break
+        if math.isnan(cleaned):
+            for v in history:
+                if not math.isnan(v):
+                    cleaned = v
+                    break
+        if math.isnan(cleaned):
+            cleaned = 0.0
+        history[-1] = cleaned
+        return cleaned
+
+    def get_ml_signal_for_latest_bar(self, sym, bar, tr_value):
+        if self.ml_model is None or tr_value is None:
+            return None
+        buffers = self._get_feature_buffers(sym)
+        atr5m = self._sanitize_atr5m(sym, bar.get("atr5m"))
+
+        buffers["tr"].append(tr_value)
+        volume = float(bar.get("volume", 0.0))
+        buffers["volume"].append(volume)
+        taker_buy = float(bar.get("taker_buy_base_volume", 0.0))
+        sell = max(volume - taker_buy, 0.0)
+        cvd_delta = taker_buy - sell
+        buffers["cvd"].append(cvd_delta)
+        close_price = float(bar.get("close", 0.0))
+        buffers["close"].append(close_price)
+
+        if (
+            len(buffers["tr"]) < FEATURE_TR_WINDOW
+            or len(buffers["cvd"]) < FEATURE_CVD_WINDOW
+            or len(buffers["volume"]) < FEATURE_VOLUME_WINDOW
+            or len(buffers["close"]) < 4
+        ):
+            return None
+
+        tr_z = _rolling_zscore(buffers["tr"], FEATURE_TR_WINDOW)
+        cvd_z = _rolling_zscore(buffers["cvd"], FEATURE_CVD_WINDOW)
+        if tr_z is None or cvd_z is None:
+            return None
+
+        recent_vol = list(buffers["volume"])[-FEATURE_VOLUME_WINDOW:]
+        vol_ma = sum(recent_vol) / FEATURE_VOLUME_WINDOW
+        vol_ratio = volume / vol_ma if vol_ma else 0.0
+
+        ema26_5m = bar.get("ema26_5m")
+        if ema26_5m is None:
+            return None
+
+        closes = list(buffers["close"])
+        close_shift3 = closes[-4]
+
+        if atr5m:
+            dist_slow = (close_price - ema26_5m) / atr5m
+            mom3 = (close_price - close_shift3) / atr5m
+        else:
+            dist_slow = math.nan
+            mom3 = math.nan
+
+        feature_values = [
+            tr_z,
+            vol_ratio,
+            cvd_z,
+            dist_slow,
+            mom3,
+            atr5m,
+        ]
+
+        x = np.array([feature_values], dtype=float)
+        x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
+
+        try:
+            proba = self.ml_model.predict_proba(x)
+        except Exception as exc:
+            logger.exception("Error al obtener predict_proba", exc_info=exc)
+            return None
+
+        p_long = float(proba[0][1])
+        p_short = 1.0 - p_long
+
+        side = None
+        if p_long >= PROBA_THRESHOLD and p_long >= p_short:
+            side = "LONG"
+        elif p_short >= PROBA_THRESHOLD and p_short > p_long:
+            side = "SHORT"
+
+        if side is None or atr5m <= 0:
+            return None
+
+        entry_price = close_price
+        if side == "LONG":
+            tp_price = entry_price + TP_ATR_MULT * atr5m
+            sl_price = entry_price - SL_ATR_MULT * atr5m
+        else:
+            tp_price = entry_price - TP_ATR_MULT * atr5m
+            sl_price = entry_price + SL_ATR_MULT * atr5m
+
+        entry_time = bar.get("open_time_local")
+        if isinstance(entry_time, datetime):
+            entry_time = entry_time.isoformat()
+
+        return {
+            "symbol": sym,
+            "side": side,
+            "entry_price": entry_price,
+            "tp_price": tp_price,
+            "sl_price": sl_price,
+            "entry_time": entry_time,
+            "p_long": p_long,
+            "p_short": p_short,
+            "atr5m": atr5m,
+        }
 
     async def _monitor_trade(self, sym):
         """Monitorea la posición y cancela las órdenes de cierre cuando se cierra."""
@@ -1210,8 +1457,16 @@ class ImbalanceBot:
                 open_val = float(k.get("o", 0))
                 high_val = float(k.get("h", 0))
                 low_val = float(k.get("l", 0))
+                volume = float(k.get("v", 0))
+                taker_buy_volume = float(k.get("V", 0))
                 close_time = int(k.get("T", 0))
+                open_time = int(k.get("t", 0))
                 is_closed = k.get("x", False)
+                open_time_local = (
+                    datetime.fromtimestamp(open_time / 1000, tz=LOCAL_TZ)
+                    if open_time
+                    else None
+                )
 
                 required = EMA_PERIOD
                 ema9_tmp = None
@@ -1276,14 +1531,6 @@ class ImbalanceBot:
 
                         debug_entry = self._last_debug.setdefault(sym, {})
 
-                        price_delta = close_price - open_val
-                        if price_delta > 0:
-                            direction = "long"
-                        elif price_delta < 0:
-                            direction = "short"
-                        else:
-                            direction = None
-
                         self._debug_state(
                             sym,
                             close_price=close_price,
@@ -1298,44 +1545,57 @@ class ImbalanceBot:
                         self.ema26[sym] = ema26_tmp
                         self.ema50[sym] = ema50_tmp
 
-                        if direction:
-                            oc = self.last_oc_5m.get(sym, {})
+                        oc = self.last_oc_5m.get(sym, {})
+                        debug_entry.update(
+                            {
+                                "open_5m": oc.get("open"),
+                                "close_5m": oc.get("close"),
+                                "high_5m": oc.get("high"),
+                                "low_5m": oc.get("low"),
+                            }
+                        )
+
+                        bar_payload = {
+                            "open": open_val,
+                            "high": high_val,
+                            "low": low_val,
+                            "close": close_price,
+                            "volume": volume,
+                            "taker_buy_base_volume": taker_buy_volume,
+                            "ema26_5m": self.ema26_5m.get(sym),
+                            "atr5m": self.atr_values.get(sym),
+                            "open_time_local": open_time_local,
+                        }
+
+                        signal = self.get_ml_signal_for_latest_bar(sym, bar_payload, tr)
+                        if signal:
                             debug_entry.update(
                                 {
-                                    "open_5m": oc.get("open"),
-                                    "close_5m": oc.get("close"),
-                                    "high_5m": oc.get("high"),
-                                    "low_5m": oc.get("low"),
+                                    "p_long": signal.get("p_long"),
+                                    "p_short": signal.get("p_short"),
                                 }
                             )
 
-                            atr_5m = self.atr_values.get(sym, 0)
-
-                            if (
-                                now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
-                                and atr_5m > 0
-                                and self.puede_entrar(sym, close_time)
-                            ):
-                                atr_5m = self.atr_values.get(sym, 0)
-                                if direction == "long":
-                                    sl = close_price - atr_5m * 2.3
-                                    tp1 = close_price + atr_5m * 2.3
-                                else:
-                                    sl = close_price + atr_5m * 2.3
-                                    tp1 = close_price - atr_5m * 2.3
-                                task = asyncio.create_task(
-                                    place_futures_order_async(
-                                        self.client,
-                                        self,
-                                        sym,
-                                        direction,
-                                        close_price,
-                                        sl,
-                                        tp1,
-                                        atr1m=atr_1m,
-                                    )
+                        if (
+                            signal
+                            and now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
+                            and signal.get("atr5m", 0) > 0
+                            and self.puede_entrar(sym, close_time)
+                        ):
+                            direction = signal["side"].lower()
+                            task = asyncio.create_task(
+                                place_futures_order_async(
+                                    self.client,
+                                    self,
+                                    sym,
+                                    direction,
+                                    signal["entry_price"],
+                                    signal["sl_price"],
+                                    signal["tp_price"],
+                                    atr1m=atr_1m,
                                 )
-                                self._track_order_task(task, sym, now_ts)
+                            )
+                            self._track_order_task(task, sym, now_ts)
 
             elif f"@kline_5m" in stream:
                 k5 = data.get("k", {})
