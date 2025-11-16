@@ -114,9 +114,6 @@ WS_PING_TIMEOUT = 60
 # Cada cuánto re-filtramos símbolos (en segundos)
 REFILTER_INTERVAL = 3600  # 1 hora
 
-# Después de una señal, esperamos para no volver a entrar en el mismo par
-COOLDOWN = 30 * 60  # 30 minutos
-
 # Zona horaria local
 LOCAL_TZ = ZoneInfo("America/Asuncion")
 
@@ -1578,7 +1575,6 @@ class ImbalanceBot:
 
                         if (
                             signal
-                            and now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
                             and signal.get("atr5m", 0) > 0
                             and self.puede_entrar(sym, close_time)
                         ):
