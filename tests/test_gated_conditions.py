@@ -85,7 +85,7 @@ class GatedConditionTests(unittest.TestCase):
             }
         )
 
-    def test_counters_skip_when_body_flat(self):
+    def test_no_order_when_body_flat(self):
         bot, sym = self._setup_bot()
         bot.ema9[sym] = 1.21
         msg = self._make_message(sym, o='1.3', c='1.3', h='1.5', l='1.3')
@@ -103,9 +103,6 @@ class GatedConditionTests(unittest.TestCase):
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
         mock_place.assert_not_called()
-        c = bot.contadores
-        self.assertEqual(c['anti_tarde'], 0)
-        self.assertEqual(c['all_ok'], 0)
 
     def test_signal_not_blocked_by_5m_alignment(self):
         bot, sym = self._setup_bot()
@@ -121,7 +118,7 @@ class GatedConditionTests(unittest.TestCase):
         self._run_reader(bot, ws, patches)
         mock_place.assert_called_once()
 
-    def test_counters_increment_when_filters_pass(self):
+    def test_order_parameters_when_filters_pass(self):
         bot, sym = self._setup_bot()
         msg = self._make_message(sym)
         ws = DummyWS(msg)
@@ -131,9 +128,6 @@ class GatedConditionTests(unittest.TestCase):
         mock_place = unittest.mock.Mock()
         patches.enter_context(unittest.mock.patch('imbalance.place_futures_order_async', new=mock_place))
         self._run_reader(bot, ws, patches)
-        c = bot.contadores
-        self.assertEqual(c['anti_tarde'], 1)
-        self.assertEqual(c['all_ok'], 1)
         atr = bot.atr_values[sym]
         close_price = 1.5
         expected_sl = close_price - atr * 2.3

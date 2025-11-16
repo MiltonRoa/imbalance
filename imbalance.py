@@ -26,7 +26,6 @@ logger = logging.getLogger(__name__)
 # ---- Parámetros Permanentes ----
 LEVERAGE = 30
 RISK_PER_TRADE = Decimal("2")
-ANTI_TARDE_THRESHOLD = Decimal("1.3")
 
 FIXED_SYMBOLS = [
     "BTCUSDT",
@@ -140,20 +139,6 @@ async def place_futures_order_async(
                 if isinstance(candidate_debug, dict):
                     symbol_debug = candidate_debug
 
-            anti_tarde_distance_value = None
-            anti_tarde_threshold_value = float(ANTI_TARDE_THRESHOLD)
-            if symbol_debug is not None:
-                anti_tarde_distance_value = symbol_debug.get("anti_tarde_distance")
-                anti_tarde_threshold_value = symbol_debug.get(
-                    "anti_tarde_threshold", anti_tarde_threshold_value
-                )
-            anti_tarde_dist_str = (
-                f"{anti_tarde_distance_value:.6f}"
-                if anti_tarde_distance_value is not None
-                else "None"
-            )
-            anti_tarde_threshold_str = f"{anti_tarde_threshold_value:.6f}"
-
             price_line = (
                 f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
             )
@@ -163,7 +148,6 @@ async def place_futures_order_async(
                     f"Close1m: {close1m_str}",
                     f"ATR5m: {atr_5m_str}",
                     f"ATR1m: {atr1m_str}",
-                    f"AntiTardeDist: {anti_tarde_dist_str} <= {anti_tarde_threshold_str}",
                 ]
             )
 
@@ -525,13 +509,6 @@ class ImbalanceBot:
         # Referencia al WebSocket para cerrar en el refilter
         self.ws = None
 
-        # Contadores de condiciones para depurar señales
-        self.contadores = {
-            "anti_tarde": 0,
-            "all_ok": 0,
-            "timestamp": 0,
-        }
-
         # Modo depuración para imprimir detalles de órdenes
         self.debug_order_info = False
 
@@ -565,32 +542,6 @@ class ImbalanceBot:
                         )
 
         task.add_done_callback(_done)
-
-    def reset_counters(self, keys=None):
-        """Pone en cero los contadores indicados.
-
-        Si no se especifican claves, solo se reinicia el contador de
-        "timestamp" para mantener el total acumulado de los demás
-        contadores.
-        """
-        if keys is None:
-            keys = ["timestamp"]
-
-        for k in keys:
-            if k in self.contadores:
-                self.contadores[k] = 0
-
-    def _log_counters(self, sym):
-        """Imprime y reinicia los contadores actuales."""
-        c = self.contadores
-        print("-" * 40)
-        print(
-            f"{sym} – Contadores (ts: {c['timestamp']}) | "
-            f"AntiTarde: {c['anti_tarde']} | "
-            f"AllOk: {c['all_ok']}"
-        )
-        print("-" * 40)
-        self.reset_counters(["timestamp"])
 
     def limpiar_entradas_antiguas(self, timestamp_actual, ventana=180000):
         limite = timestamp_actual - ventana
@@ -676,27 +627,11 @@ class ImbalanceBot:
         self._last_debug[sym] = last
 
         close_str = f"{close_price:.6f}" if close_price is not None else "None"
-        anti_tarde_distance = last.get("anti_tarde_distance")
-        anti_tarde_threshold_value = last.get(
-            "anti_tarde_threshold", float(ANTI_TARDE_THRESHOLD)
-        )
-        anti_tarde_distance_str = (
-            f"{anti_tarde_distance:.6f}"
-            if anti_tarde_distance is not None
-            else "None"
-        )
-        anti_tarde_threshold_str = (
-            f"{anti_tarde_threshold_value:.6f}"
-            if anti_tarde_threshold_value is not None
-            else f"{float(ANTI_TARDE_THRESHOLD):.6f}"
-        )
-
         atr_5m_str = f"{atr_5m:.6f}"
 
         log_parts = [
             f"[DEBUG_reader] Close1m: {close_str}",
             f"ATR5m: {atr_5m_str}",
-            f"AntiTardeDist: {anti_tarde_distance_str} <= {anti_tarde_threshold_str}",
         ]
 
         print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), " ".join(log_parts))
@@ -936,12 +871,6 @@ class ImbalanceBot:
         2) Calcular ATR(5 min) para cada símbolo resultante.
         3) Inicializar estructuras para cada símbolo final.
         """
-        # Reiniciar contadores cada vez que se filtran símbolos
-        self.contadores = {
-            "anti_tarde": 0,
-            "all_ok": 0,
-            "timestamp": 0,
-        }
         # 1) Partir de la lista fija y quedarnos únicamente con símbolos
         #    para los que se hayan cargado filtros previamente.
         seen = set()
@@ -1345,30 +1274,7 @@ class ImbalanceBot:
                         self.atr_values_1m[sym] = atr_1m
                         self.prev_close_1m[sym] = close_price
 
-                        ema26_for_distance = (
-                            ema26_tmp
-                            if ema26_tmp is not None
-                            else self.ema26.get(sym)
-                        )
-                        anti_tarde_threshold_value = float(ANTI_TARDE_THRESHOLD)
-                        anti_tarde_distance = None
-                        passed_anti_tarde = False
-                        if atr_1m > 0 and ema26_for_distance is not None:
-                            anti_tarde_distance = (
-                                abs(close_price - ema26_for_distance) / atr_1m
-                            )
-                            passed_anti_tarde = (
-                                anti_tarde_distance <= anti_tarde_threshold_value
-                            )
-
                         debug_entry = self._last_debug.setdefault(sym, {})
-                        debug_entry.update(
-                            {
-                                "anti_tarde_distance": anti_tarde_distance,
-                                "anti_tarde_threshold": anti_tarde_threshold_value,
-                                "passed_anti_tarde": passed_anti_tarde,
-                            }
-                        )
 
                         price_delta = close_price - open_val
                         if price_delta > 0:
@@ -1408,49 +1314,28 @@ class ImbalanceBot:
                             if (
                                 now_ts - self.last_signal_time.get(sym, 0) >= COOLDOWN
                                 and atr_5m > 0
+                                and self.puede_entrar(sym, close_time)
                             ):
-                                if passed_anti_tarde:
-                                    self.contadores["anti_tarde"] += 1
-
-                                anti_tarde_distance_str = (
-                                    f"{anti_tarde_distance:.6f}"
-                                    if anti_tarde_distance is not None
-                                    else "None"
-                                )
-                                anti_tarde_threshold_str = (
-                                    f"{anti_tarde_threshold_value:.6f}"
-                                    if anti_tarde_threshold_value is not None
-                                    else "None"
-                                )
-
-                                print(
-                                    f"{sym} – Anti tarde ok? {passed_anti_tarde} (total anti tarde: {self.contadores['anti_tarde']}) dist<=thr: {anti_tarde_distance_str}/{anti_tarde_threshold_str}"
-                                )
-                                self.contadores["timestamp"] += 1
-                                self._log_counters(sym)
-
-                                if passed_anti_tarde and self.puede_entrar(sym, close_time):
-                                    atr_5m = self.atr_values.get(sym, 0)
-                                    if direction == "long":
-                                        sl = close_price - atr_5m * 2.3
-                                        tp1 = close_price + atr_5m * 2.3
-                                    else:
-                                        sl = close_price + atr_5m * 2.3
-                                        tp1 = close_price - atr_5m * 2.3
-                                    self.contadores["all_ok"] += 1
-                                    task = asyncio.create_task(
-                                        place_futures_order_async(
-                                            self.client,
-                                            self,
-                                            sym,
-                                            direction,
-                                            close_price,
-                                            sl,
-                                            tp1,
-                                            atr1m=atr_1m,
-                                        )
+                                atr_5m = self.atr_values.get(sym, 0)
+                                if direction == "long":
+                                    sl = close_price - atr_5m * 2.3
+                                    tp1 = close_price + atr_5m * 2.3
+                                else:
+                                    sl = close_price + atr_5m * 2.3
+                                    tp1 = close_price - atr_5m * 2.3
+                                task = asyncio.create_task(
+                                    place_futures_order_async(
+                                        self.client,
+                                        self,
+                                        sym,
+                                        direction,
+                                        close_price,
+                                        sl,
+                                        tp1,
+                                        atr1m=atr_1m,
                                     )
-                                    self._track_order_task(task, sym, now_ts)
+                                )
+                                self._track_order_task(task, sym, now_ts)
 
             elif f"@kline_5m" in stream:
                 k5 = data.get("k", {})
@@ -1522,8 +1407,6 @@ class ImbalanceBot:
                     )
             else:
                 self._debug_state(sym)
-
-            self._log_counters(sym)
 
 
 if __name__ == "__main__":

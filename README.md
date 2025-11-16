@@ -28,10 +28,8 @@ The 24-hour futures volume used to rank pairs is obtained via
 symbol.
 
 Signals are generated in real time from the 1‑minute candles. When a candle
-closes with a directional body the bot simply verifies that the close remains
-near EMA₂₆ (the “anti‑tarde” filter). If that distance is within
-`ANTI_TARDE_THRESHOLD` and the symbol is not on cooldown, the bot executes the
-trade.
+closes with a directional body and the symbol is not on cooldown, the bot
+immediately executes the trade—there is no additional EMA proximity filter.
 
 Upon entry the bot submits a `STOP_MARKET` order and a single take-profit
 based on the 5‑minute ATR: both stop and target sit `2.3 × ATR5m` away from
@@ -51,8 +49,8 @@ para liberar margen.
 
 ## Debug Dashboard
 
-The debug log now focuses on ATR(5m) and the anti‑tarde distance so you can see
-at a glance why a signal passes or fails.
+The debug log now focuses on ATR(5m) so you can see at a glance how much
+volatility supports each signal.
 
 You can display a live dashboard that lists all entries in `active_trades`.
 Enable it by setting `DASHBOARD=1` in the environment or by launching the
