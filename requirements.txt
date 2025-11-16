@@ -1,3 +1,6 @@
 aiohttp
 websockets
 python-binance
+numpy
+joblib
+scikit-learn
