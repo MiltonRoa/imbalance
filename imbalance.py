@@ -193,10 +193,13 @@ def _load_trained_model():
         return _MODEL_CACHE
     _MODEL_ATTEMPTED = True
     if not MODEL_PATH.exists():
+        print(f"[ML-MODEL][ERROR] No se encontró el archivo de modelo: {MODEL_PATH}")
         logger.warning("Modelo ML no encontrado en %s", MODEL_PATH)
         return None
     try:
+        print(f"[ML-MODEL] Cargando modelo desde: {MODEL_PATH}")
         _MODEL_CACHE = joblib_load(MODEL_PATH)
+        print("[ML-MODEL] Modelo cargado correctamente.")
         logger.info("Modelo ML cargado desde %s", MODEL_PATH)
     except Exception as exc:
         logger.exception("Error al cargar el modelo ML", exc_info=exc)
