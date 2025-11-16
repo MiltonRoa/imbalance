@@ -708,9 +708,6 @@ class ImbalanceBot:
         # Timestamp de última señal por símbolo
         self.last_signal_time = {}
 
-        # Entradas activas por timestamp
-        self.entradas_activas_por_timestamp = {}
-
         # Valores de ATR por símbolo
         self.atr_values = {}
 
@@ -790,26 +787,6 @@ class ImbalanceBot:
                         )
 
         task.add_done_callback(_done)
-
-    def limpiar_entradas_antiguas(self, timestamp_actual, ventana=180000):
-        limite = timestamp_actual - ventana
-        self.entradas_activas_por_timestamp = {
-            ts: syms
-            for ts, syms in self.entradas_activas_por_timestamp.items()
-            if ts >= limite
-        }
-
-    def puede_entrar(self, sym, timestamp_actual, max_entradas=2):
-        self.limpiar_entradas_antiguas(timestamp_actual)
-        lista = self.entradas_activas_por_timestamp.setdefault(timestamp_actual, [])
-        # Evita duplicar símbolos en el mismo timestamp. Si ya existe, no se
-        # incrementa el conteo ni se permite otra entrada.
-        if sym in lista:
-            return False
-        if len(lista) < max_entradas:
-            lista.append(sym)
-            return True
-        return False
 
 
     def _debug_state(
@@ -1798,12 +1775,7 @@ class ImbalanceBot:
                     }
                 )
 
-            if (
-                not is_warmup
-                and signal
-                and signal.get("atr5m", 0) > 0
-                and self.puede_entrar(sym, close_time)
-            ):
+            if not is_warmup and signal and signal.get("atr5m", 0) > 0:
                 direction = signal["side"].lower()
                 task = asyncio.create_task(
                     place_futures_order_async(
