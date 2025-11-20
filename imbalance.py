@@ -71,16 +71,21 @@ FEATURE_COLS = [
     "atr5m",
 ]
 
-PROBA_THRESHOLD = 0.70
-TP_ATR_MULT = 1.0
-SL_ATR_MULT = 1.0
+LONG_PROBA_THRESHOLD = 0.70
+SHORT_PROBA_THRESHOLD = 0.55
+
+LONG_TP_ATR_MULT = 1.0
+LONG_SL_ATR_MULT = 1.0
+SHORT_TP_ATR_MULT = 1.0
+SHORT_SL_ATR_MULT = 1.0
 
 FEATURE_TR_WINDOW = 50
 FEATURE_CVD_WINDOW = 50
 FEATURE_VOLUME_WINDOW = 10
 FEATURE_ATR_WINDOW = 100
 FEATURE_CLOSE_WINDOW = 120
-MODEL_PATH = Path(__file__).with_name("ml_model_tp.pkl")
+LONG_MODEL_PATH = Path(__file__).with_name("ml_model_tp.pkl")
+SHORT_MODEL_PATH = Path(__file__).with_name("ml_model_short.pkl")
 
 
 def _format_ml_features_line(symbol: str, features: dict) -> str:
@@ -299,8 +304,8 @@ TR_HISTORY_1M_MAXLEN = ATR_PERIOD
 ORDER_CHECK_INTERVAL = 1  # Segundos
 
 
-_MODEL_CACHE = None
-_MODEL_ATTEMPTED = False
+_MODEL_CACHE = {}
+_MODEL_ATTEMPTED = set()
 
 
 def _nanmedian(values):
@@ -330,24 +335,27 @@ def _rolling_zscore(history: Deque[float], window: int) -> float:
     return (recent[-1] - mean) / std
 
 
-def _load_trained_model():
+def _load_trained_model(path: Path | str):
     global _MODEL_CACHE, _MODEL_ATTEMPTED
-    if _MODEL_ATTEMPTED:
-        return _MODEL_CACHE
-    _MODEL_ATTEMPTED = True
-    if not MODEL_PATH.exists():
-        print(f"[ML-MODEL][ERROR] No se encontró el archivo de modelo: {MODEL_PATH}")
-        logger.warning("Modelo ML no encontrado en %s", MODEL_PATH)
+
+    model_path = Path(path)
+    if model_path in _MODEL_ATTEMPTED:
+        return _MODEL_CACHE.get(model_path)
+
+    _MODEL_ATTEMPTED.add(model_path)
+    if not model_path.exists():
+        print(f"[ML-MODEL][ERROR] No se encontró el archivo de modelo: {model_path}")
+        logger.warning("Modelo ML no encontrado en %s", model_path)
         return None
     try:
-        print(f"[ML-MODEL] Cargando modelo desde: {MODEL_PATH}")
-        _MODEL_CACHE = joblib_load(MODEL_PATH)
+        print(f"[ML-MODEL] Cargando modelo desde: {model_path}")
+        _MODEL_CACHE[model_path] = joblib_load(model_path)
         print("[ML-MODEL] Modelo cargado correctamente.")
-        logger.info("Modelo ML cargado desde %s", MODEL_PATH)
+        logger.info("Modelo ML cargado desde %s", model_path)
     except Exception as exc:
         logger.exception("Error al cargar el modelo ML", exc_info=exc)
-        _MODEL_CACHE = None
-    return _MODEL_CACHE
+        _MODEL_CACHE[model_path] = None
+    return _MODEL_CACHE.get(model_path)
 
 
 def count_decimal_places(value: str) -> int:
@@ -690,7 +698,15 @@ async def place_futures_order_async(
 
 
 class ImbalanceBot:
-    def __init__(self, api_key, api_secret, enable_dashboard=False, ml_model=None):
+    def __init__(
+        self,
+        api_key,
+        api_secret,
+        enable_dashboard=False,
+        ml_model=None,
+        ml_model_long=None,
+        ml_model_short=None,
+    ):
         self.api_key = api_key
         self.api_secret = api_secret
         self.symbols = []
@@ -754,8 +770,17 @@ class ImbalanceBot:
         # Últimos valores mostrados en _debug_state por símbolo
         self._last_debug = {}
 
-        # Modelo ML precargado
-        self.ml_model = ml_model if ml_model is not None else _load_trained_model()
+        # Modelos ML precargados
+        self.ml_model_long = (
+            ml_model_long
+            if ml_model_long is not None
+            else ml_model
+            if ml_model is not None
+            else _load_trained_model(LONG_MODEL_PATH)
+        )
+        self.ml_model_short = (
+            ml_model_short if ml_model_short is not None else _load_trained_model(SHORT_MODEL_PATH)
+        )
 
         # Buffers de features por símbolo
         self.ml_feature_state = {}
@@ -905,9 +930,10 @@ class ImbalanceBot:
         history[-1] = cleaned
         return cleaned
 
-    def get_ml_signal_for_latest_bar(self, sym, bar, tr_value, is_warmup=False):
-        if self.ml_model is None or tr_value is None:
+    def _calculate_ml_features(self, sym, bar, tr_value):
+        if tr_value is None:
             return None
+
         buffers = self._get_feature_buffers(sym)
         atr5m = self._sanitize_atr5m(sym, bar.get("atr5m"))
         if atr5m is None or atr5m <= 0 or math.isnan(atr5m):
@@ -953,45 +979,88 @@ class ImbalanceBot:
 
         dist_slow_5m = (close_price - ema26_5m) / atr5m
 
-        feature_values = [
-            # Mantener el orden para reproducir exactamente la lógica del modelo.
-            tr_z,
-            vol_ratio,
-            cvd_z,
-            dist_slow_5m,
-            mom3,
-            atr5m,
-        ]
-
-        x = np.array([feature_values], dtype=float)
-        x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
-        x_df = pd.DataFrame(
-            x,
-            columns=[
-                "TR_z",
-                "vol_ratio",
-                "CVD_z",
-                "dist_slow_5m",
-                "mom3",
-                "atr5m",
-            ],
-        )
-
-        try:
-            proba = self.ml_model.predict_proba(x_df)
-        except Exception as exc:
-            logger.exception("Error al obtener predict_proba", exc_info=exc)
-            return None
-
-        p_long, p_short = _extract_long_short_probabilities(self.ml_model, proba[0])
-
-        feature_snapshot = {
+        features = {
             "tr_z": tr_z,
             "vol_ratio": vol_ratio,
             "cvd_z": cvd_z,
             "dist_slow_5m": dist_slow_5m,
             "mom3": mom3,
             "atr5m": atr5m,
+            "close_price": close_price,
+        }
+
+        return features
+
+    def _predict_dual_probabilities(self, features):
+        def _proba_from_model(model):
+            if model is None:
+                return None
+            try:
+                proba = model.predict_proba(x_df)
+                row = proba[0]
+                return float(row[1]) if len(row) > 1 else float(row[0])
+            except Exception as exc:  # pragma: no cover - logging/handling
+                logger.exception("Error al obtener predict_proba", exc_info=exc)
+                return None
+
+        feature_vector = [
+            features.get("tr_z", 0.0),
+            features.get("vol_ratio", 0.0),
+            features.get("cvd_z", 0.0),
+            features.get("dist_slow_5m", 0.0),
+            features.get("mom3", 0.0),
+            features.get("atr5m", 0.0),
+        ]
+
+        x = np.array([feature_vector], dtype=float)
+        x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
+        x_df = pd.DataFrame(x, columns=FEATURE_COLS)
+
+        p_long = _proba_from_model(self.ml_model_long)
+        p_short = _proba_from_model(self.ml_model_short)
+
+        p_long = p_long if p_long is not None else 0.0
+        p_short = p_short if p_short is not None else 0.0
+
+        return p_long, p_short
+
+    def _dual_ml_decision(self, p_long, p_short, atr_value, close_price):
+        if atr_value is None or atr_value <= 0:
+            return None
+
+        if p_long >= LONG_PROBA_THRESHOLD and p_long >= p_short:
+            side = "LONG"
+            tp_price = close_price + LONG_TP_ATR_MULT * atr_value
+            sl_price = close_price - LONG_SL_ATR_MULT * atr_value
+        elif p_short >= SHORT_PROBA_THRESHOLD and p_short > p_long:
+            side = "SHORT"
+            tp_price = close_price - SHORT_TP_ATR_MULT * atr_value
+            sl_price = close_price + SHORT_SL_ATR_MULT * atr_value
+        else:
+            return None
+
+        return side, tp_price, sl_price
+
+    def get_ml_signal_for_latest_bar(self, sym, bar, tr_value, is_warmup=False):
+        if tr_value is None:
+            return None
+
+        features = self._calculate_ml_features(sym, bar, tr_value)
+        if features is None:
+            return None
+
+        if self.ml_model_long is None and self.ml_model_short is None:
+            return None
+
+        p_long, p_short = self._predict_dual_probabilities(features)
+
+        feature_snapshot = {
+            "tr_z": features["tr_z"],
+            "vol_ratio": features["vol_ratio"],
+            "cvd_z": features["cvd_z"],
+            "dist_slow_5m": features["dist_slow_5m"],
+            "mom3": features["mom3"],
+            "atr5m": features["atr5m"],
             "p_long": p_long,
             "p_short": p_short,
         }
@@ -1007,22 +1076,18 @@ class ImbalanceBot:
         if is_warmup:
             return None
 
-        side = None
-        if p_long >= PROBA_THRESHOLD and p_long >= p_short:
-            side = "LONG"
-        elif p_short >= PROBA_THRESHOLD and p_short > p_long:
-            side = "SHORT"
+        decision = self._dual_ml_decision(
+            p_long,
+            p_short,
+            features.get("atr5m"),
+            features.get("close_price"),
+        )
 
-        if side is None or atr5m <= 0:
+        if decision is None:
             return None
 
-        entry_price = close_price
-        if side == "LONG":
-            tp_price = entry_price + TP_ATR_MULT * atr5m
-            sl_price = entry_price - SL_ATR_MULT * atr5m
-        else:
-            tp_price = entry_price - TP_ATR_MULT * atr5m
-            sl_price = entry_price + SL_ATR_MULT * atr5m
+        side, tp_price, sl_price = decision
+        entry_price = features["close_price"]
 
         entry_time = bar.get("open_time_local")
         if isinstance(entry_time, datetime):
@@ -1037,7 +1102,7 @@ class ImbalanceBot:
             "entry_time": entry_time,
             "p_long": p_long,
             "p_short": p_short,
-            "atr5m": atr5m,
+            "atr5m": features["atr5m"],
         }
 
     async def _monitor_trade(self, sym):
