@@ -998,11 +998,11 @@ class ImbalanceBot:
             try:
                 proba = model.predict_proba(x_df)
                 row = proba[0]
-                idx_class_1 = None
                 classes = getattr(model, "classes_", None)
+                idx_class_1 = None
                 if classes is not None:
                     for idx, class_label in enumerate(classes):
-                        if class_label == 1 or _normalize_class_label(class_label) == "1":
+                        if class_label == 1:
                             idx_class_1 = idx
                             break
 
