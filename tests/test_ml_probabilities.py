@@ -18,8 +18,7 @@ from imbalance import ImbalanceBot, LOCAL_TZ
 
 
 class DummyModel:
-    def __init__(self, classes, proba_row):
-        self.classes_ = classes
+    def __init__(self, proba_row):
         self._proba_row = proba_row
 
     def predict_proba(self, _):
@@ -45,9 +44,8 @@ class MLProbabilityMappingTests(unittest.TestCase):
         }
 
     def test_respects_model_class_labels(self):
-        # Model reports probabilities as [LONG, SHORT]. Without the fix the bot
-        # would have swapped the signals and gone SHORT.
-        self.bot.ml_model = DummyModel(['LONG', 'SHORT'], [0.82, 0.18])
+        self.bot.ml_model_long = DummyModel([0.18, 0.82])
+        self.bot.ml_model_short = DummyModel([0.82, 0.18])
         bar = self._build_bar()
         signal = self.bot.get_ml_signal_for_latest_bar(
             self.sym,
@@ -59,6 +57,22 @@ class MLProbabilityMappingTests(unittest.TestCase):
         self.assertEqual(signal['side'], 'LONG')
         self.assertAlmostEqual(signal['p_long'], 0.82)
         self.assertAlmostEqual(signal['p_short'], 0.18)
+
+    def test_uses_dedicated_short_model_probability(self):
+        self.bot.ml_model_long = DummyModel([0.6, 0.4])
+        self.bot.ml_model_short = DummyModel([0.3, 0.7])
+        bar = self._build_bar()
+        signal = self.bot.get_ml_signal_for_latest_bar(
+            self.sym,
+            bar,
+            tr_value=0.5,
+            is_warmup=False,
+        )
+
+        self.assertIsNotNone(signal)
+        self.assertEqual(signal['side'], 'SHORT')
+        self.assertAlmostEqual(signal['p_long'], 0.4)
+        self.assertAlmostEqual(signal['p_short'], 0.7)
 
 
 if __name__ == '__main__':
