@@ -27,8 +27,10 @@ from imbalance import (
     INIT_CANDLES,
     ATR_PERIOD,
     TR_HISTORY_1M_MAXLEN,
-    TP_ATR_MULT,
-    SL_ATR_MULT,
+    LONG_TP_ATR_MULT,
+    LONG_SL_ATR_MULT,
+    SHORT_TP_ATR_MULT,
+    SHORT_SL_ATR_MULT,
 )
 
 
@@ -75,12 +77,12 @@ class GatedConditionTests(unittest.TestCase):
 
     def _build_signal(self, sym, entry_price=1.5, atr=0.5, side='LONG'):
         if side == 'LONG':
-            tp_price = entry_price + TP_ATR_MULT * atr
-            sl_price = entry_price - SL_ATR_MULT * atr
+            tp_price = entry_price + LONG_TP_ATR_MULT * atr
+            sl_price = entry_price - LONG_SL_ATR_MULT * atr
             p_long, p_short = 0.8, 0.2
         else:
-            tp_price = entry_price - TP_ATR_MULT * atr
-            sl_price = entry_price + SL_ATR_MULT * atr
+            tp_price = entry_price - SHORT_TP_ATR_MULT * atr
+            sl_price = entry_price + SHORT_SL_ATR_MULT * atr
             p_long, p_short = 0.2, 0.8
         return {
             'symbol': sym,
