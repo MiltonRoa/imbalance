@@ -992,20 +992,24 @@ class ImbalanceBot:
         return features
 
     def _predict_dual_probabilities(self, features):
-        def _proba_from_model(model, label):
+        def _proba_from_model(model):
             if model is None:
                 return None
             try:
                 proba = model.predict_proba(x_df)
                 row = proba[0]
+                idx_class_1 = None
                 classes = getattr(model, "classes_", None)
-                if classes is None:
-                    if len(row) > 1:
-                        return float(row[1])
-                    return float(row[0])
+                if classes is not None:
+                    for idx, class_label in enumerate(classes):
+                        if class_label == 1 or _normalize_class_label(class_label) == "1":
+                            idx_class_1 = idx
+                            break
 
-                p_long, p_short = _extract_long_short_probabilities(model, row)
-                return p_long if label == "LONG" else p_short
+                if idx_class_1 is None:
+                    idx_class_1 = 1 if len(row) > 1 else 0
+
+                return float(row[idx_class_1])
             except Exception as exc:  # pragma: no cover - logging/handling
                 logger.exception("Error al obtener predict_proba", exc_info=exc)
                 return None
@@ -1023,8 +1027,8 @@ class ImbalanceBot:
         x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
         x_df = pd.DataFrame(x, columns=FEATURE_COLS)
 
-        p_long = _proba_from_model(self.ml_model_long, "LONG")
-        p_short = _proba_from_model(self.ml_model_short, "SHORT")
+        p_long = _proba_from_model(self.ml_model_long)
+        p_short = _proba_from_model(self.ml_model_short)
 
         p_long = p_long if p_long is not None else 0.0
         p_short = p_short if p_short is not None else 0.0
