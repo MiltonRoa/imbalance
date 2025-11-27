@@ -71,6 +71,20 @@ FEATURE_COLS = [
     "atr5m",
 ]
 
+FEATURE_COLS_SHORT_5M = [
+    "TR_z",
+    "vol_ratio",
+    "CVD_z",
+    "dist_slow_5m",
+    "mom3",
+    "atr5m",
+    "rsi_14_z",
+    "wick_upper_ratio",
+    "vwap_dist",
+    "vel_1m",
+    "sell_pressure",
+]
+
 LONG_PROBA_THRESHOLD = 0.70
 SHORT_PROBA_THRESHOLD = 0.55
 
@@ -85,7 +99,7 @@ FEATURE_VOLUME_WINDOW = 10
 FEATURE_ATR_WINDOW = 100
 FEATURE_CLOSE_WINDOW = 120
 LONG_MODEL_PATH = Path(__file__).with_name("ml_model_tp.pkl")
-SHORT_MODEL_PATH = Path(__file__).with_name("ml_model_short.pkl")
+SHORT_MODEL_PATH = Path(__file__).with_name("ml_model_short_5m.pkl")
 
 
 def _format_ml_features_line(symbol: str, features: dict) -> str:
@@ -784,6 +798,10 @@ class ImbalanceBot:
 
         # Buffers de features por símbolo
         self.ml_feature_state = {}
+        self.ml_feature_state_short_5m = {}
+
+        # Últimas probabilidades SHORT por símbolo
+        self.last_short_probability = {}
 
     def _track_order_task(self, task, sym, now_ts=None):
         """Registra una tarea de orden y limpia al completarse.
@@ -903,8 +921,49 @@ class ImbalanceBot:
             self.ml_feature_state[sym] = state
         return state
 
+    def _get_feature_buffers_short_5m(self, sym):
+        state = self.ml_feature_state_short_5m.get(sym)
+        if state is None:
+            state = {
+                "tr": deque(maxlen=FEATURE_CLOSE_WINDOW),
+                "volume": deque(maxlen=FEATURE_CLOSE_WINDOW),
+                "cvd": deque(maxlen=FEATURE_CLOSE_WINDOW),
+                "close": deque(maxlen=FEATURE_CLOSE_WINDOW),
+                "atr": deque(maxlen=FEATURE_ATR_WINDOW),
+                "rsi": deque(maxlen=FEATURE_CLOSE_WINDOW),
+            }
+            self.ml_feature_state_short_5m[sym] = state
+        return state
+
     def _sanitize_atr5m(self, sym, atr_value):
         buffers = self._get_feature_buffers(sym)
+        history = buffers["atr"]
+        value = float(atr_value) if atr_value is not None else math.nan
+        if value == 0:
+            value = math.nan
+        history.append(value)
+        window = list(history)[-FEATURE_ATR_WINDOW:]
+        median_val = _nanmedian(window) if window else math.nan
+        cleaned = value
+        if math.isnan(cleaned) and not math.isnan(median_val):
+            cleaned = median_val
+        if math.isnan(cleaned):
+            for v in reversed(history):
+                if not math.isnan(v):
+                    cleaned = v
+                    break
+        if math.isnan(cleaned):
+            for v in history:
+                if not math.isnan(v):
+                    cleaned = v
+                    break
+        if math.isnan(cleaned):
+            cleaned = 0.0
+        history[-1] = cleaned
+        return cleaned
+
+    def _sanitize_atr5m_short(self, sym, atr_value):
+        buffers = self._get_feature_buffers_short_5m(sym)
         history = buffers["atr"]
         value = float(atr_value) if atr_value is not None else math.nan
         if value == 0:
@@ -991,29 +1050,149 @@ class ImbalanceBot:
 
         return features
 
-    def _predict_dual_probabilities(self, features):
-        def _proba_from_model(model):
-            if model is None:
-                return None
-            try:
-                proba = model.predict_proba(x_df)
-                row = proba[0]
-                classes = getattr(model, "classes_", None)
-                idx_class_1 = None
-                if classes is not None:
-                    for idx, class_label in enumerate(classes):
-                        if class_label == 1:
-                            idx_class_1 = idx
-                            break
+    def _calculate_ml_features_short_5m(self, sym, bar, tr_value):
+        if tr_value is None:
+            return None
 
-                if idx_class_1 is None:
-                    idx_class_1 = 1 if len(row) > 1 else 0
-
-                return float(row[idx_class_1])
-            except Exception as exc:  # pragma: no cover - logging/handling
-                logger.exception("Error al obtener predict_proba", exc_info=exc)
+        try:
+            buffers = self._get_feature_buffers_short_5m(sym)
+            atr5m = self._sanitize_atr5m_short(sym, bar.get("atr5m"))
+            if atr5m is None or atr5m <= 0 or math.isnan(atr5m):
                 return None
 
+            buffers["tr"].append(tr_value)
+            volume = float(bar.get("volume", 0.0))
+            buffers["volume"].append(volume)
+            taker_buy = float(bar.get("taker_buy_base_volume", 0.0))
+            sell = max(volume - taker_buy, 0.0)
+            cvd_delta = taker_buy - sell
+            buffers["cvd"].append(cvd_delta)
+            close_price = float(bar.get("close", 0.0))
+            buffers["close"].append(close_price)
+
+            if len(buffers["tr"]) < FEATURE_TR_WINDOW:
+                tr_z = 0.0
+            else:
+                tr_z = _rolling_zscore(buffers["tr"], FEATURE_TR_WINDOW)
+
+            if len(buffers["cvd"]) < FEATURE_CVD_WINDOW:
+                cvd_z = 0.0
+            else:
+                cvd_z = _rolling_zscore(buffers["cvd"], FEATURE_CVD_WINDOW)
+
+            if len(buffers["volume"]) < FEATURE_VOLUME_WINDOW:
+                vol_ratio = 0.0
+            else:
+                recent_vol = list(buffers["volume"])[-FEATURE_VOLUME_WINDOW:]
+                vol_ma = sum(recent_vol) / FEATURE_VOLUME_WINDOW
+                vol_ratio = volume / vol_ma if vol_ma else 0.0
+
+            ema26_5m = bar.get("ema26_5m")
+            if ema26_5m is None:
+                return None
+
+            closes = list(buffers["close"])
+            if len(closes) < 4:
+                mom3 = 0.0
+            else:
+                close_shift3 = closes[-4]
+                mom3 = (close_price - close_shift3) / atr5m if atr5m else 0.0
+
+            dist_slow_5m = (close_price - ema26_5m) / atr5m if atr5m else 0.0
+
+            rsi_14_z = None
+            if len(closes) >= 15:
+                deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
+                recent = deltas[-14:]
+                gains = [d for d in recent if d > 0]
+                losses = [-d for d in recent if d < 0]
+                avg_gain = sum(gains) / 14 if gains else 0.0
+                avg_loss = sum(losses) / 14 if losses else 0.0
+                if avg_gain == 0 and avg_loss == 0:
+                    rsi_value = 50.0
+                elif avg_loss == 0:
+                    rsi_value = 100.0
+                else:
+                    rs = avg_gain / avg_loss
+                    rsi_value = 100 - (100 / (1 + rs))
+                buffers["rsi"].append(rsi_value)
+                rsi_14_z = _rolling_zscore(buffers["rsi"], min(len(buffers["rsi"]), FEATURE_TR_WINDOW))
+
+            if rsi_14_z is None:
+                return None
+
+            high_val = float(bar.get("high", 0.0))
+            low_val = float(bar.get("low", 0.0))
+            open_val = float(bar.get("open", 0.0))
+            body_top = max(open_val, close_price)
+            range_val = high_val - low_val
+            wick_upper_ratio = (high_val - body_top) / range_val if range_val else 0.0
+
+            typical_price = (high_val + low_val + close_price) / 3 if range_val or close_price else close_price
+            vwap_dist = (close_price - typical_price) / atr5m if atr5m else 0.0
+
+            closes_1m = self.closes_history.get(sym)
+            vel_1m = None
+            if closes_1m and len(closes_1m) >= 6:
+                close_prev = closes_1m[-6]
+                vel_1m = (closes_1m[-1] - close_prev) / 5
+            elif closes_1m and len(closes_1m) >= 2:
+                vel_1m = closes_1m[-1] - closes_1m[-2]
+
+            if vel_1m is None:
+                return None
+
+            vel_1m = vel_1m / atr5m if atr5m else 0.0
+
+            sell_pressure = (volume - taker_buy) / volume if volume else 0.0
+
+            features = {
+                "TR_z": tr_z,
+                "vol_ratio": vol_ratio,
+                "CVD_z": cvd_z,
+                "dist_slow_5m": dist_slow_5m,
+                "mom3": mom3,
+                "atr5m": atr5m,
+                "rsi_14_z": rsi_14_z,
+                "wick_upper_ratio": wick_upper_ratio,
+                "vwap_dist": vwap_dist,
+                "vel_1m": vel_1m,
+                "sell_pressure": sell_pressure,
+                "close_price": close_price,
+            }
+
+            return features
+        except Exception as exc:  # pragma: no cover - logging/handling
+            logger.exception("Error al calcular features SHORT 5m", exc_info=exc)
+            return None
+
+    def _predict_probability(self, model, feature_vector, columns):
+        if model is None:
+            return None
+
+        try:
+            x = np.array([feature_vector], dtype=float)
+            x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
+            x_df = pd.DataFrame(x, columns=columns)
+            proba = model.predict_proba(x_df)
+            row = proba[0]
+            classes = getattr(model, "classes_", None)
+            idx_class_1 = None
+            if classes is not None:
+                for idx, class_label in enumerate(classes):
+                    if class_label == 1:
+                        idx_class_1 = idx
+                        break
+
+            if idx_class_1 is None:
+                idx_class_1 = 1 if len(row) > 1 else 0
+
+            return float(row[idx_class_1])
+        except Exception as exc:  # pragma: no cover - logging/handling
+            logger.exception("Error al obtener predict_proba", exc_info=exc)
+            return None
+
+    def _predict_long_probability(self, features):
         feature_vector = [
             features.get("tr_z", 0.0),
             features.get("vol_ratio", 0.0),
@@ -1023,17 +1202,28 @@ class ImbalanceBot:
             features.get("atr5m", 0.0),
         ]
 
-        x = np.array([feature_vector], dtype=float)
-        x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
-        x_df = pd.DataFrame(x, columns=FEATURE_COLS)
+        proba = self._predict_probability(self.ml_model_long, feature_vector, FEATURE_COLS)
+        return proba if proba is not None else 0.0
 
-        p_long = _proba_from_model(self.ml_model_long)
-        p_short = _proba_from_model(self.ml_model_short)
+    def _predict_short_probability_5m(self, features):
+        feature_vector = [
+            features.get("TR_z", 0.0),
+            features.get("vol_ratio", 0.0),
+            features.get("CVD_z", 0.0),
+            features.get("dist_slow_5m", 0.0),
+            features.get("mom3", 0.0),
+            features.get("atr5m", 0.0),
+            features.get("rsi_14_z", 0.0),
+            features.get("wick_upper_ratio", 0.0),
+            features.get("vwap_dist", 0.0),
+            features.get("vel_1m", 0.0),
+            features.get("sell_pressure", 0.0),
+        ]
 
-        p_long = p_long if p_long is not None else 0.0
-        p_short = p_short if p_short is not None else 0.0
-
-        return p_long, p_short
+        proba = self._predict_probability(
+            self.ml_model_short, feature_vector, FEATURE_COLS_SHORT_5M
+        )
+        return proba if proba is not None else 0.0
 
     def _dual_ml_decision(self, p_long, p_short, atr_value, close_price):
         if atr_value is None or atr_value <= 0:
@@ -1060,10 +1250,31 @@ class ImbalanceBot:
         if features is None:
             return None
 
-        if self.ml_model_long is None and self.ml_model_short is None:
+        if self.ml_model_long is None:
             return None
 
-        p_long, p_short = self._predict_dual_probabilities(features)
+        p_long = self._predict_long_probability(features)
+        p_short = self.last_short_probability.get(sym)
+
+        if p_short is None and self.ml_model_short is not None:
+            fallback_vector = [
+                features.get("tr_z", 0.0),
+                features.get("vol_ratio", 0.0),
+                features.get("cvd_z", 0.0),
+                features.get("dist_slow_5m", 0.0),
+                features.get("mom3", 0.0),
+                features.get("atr5m", 0.0),
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ]
+            p_short = self._predict_probability(
+                self.ml_model_short, fallback_vector, FEATURE_COLS_SHORT_5M
+            )
+
+        p_short = p_short if p_short is not None else 0.0
 
         feature_snapshot = {
             "tr_z": features["tr_z"],
@@ -1851,7 +2062,12 @@ class ImbalanceBot:
                     }
                 )
 
-            if not is_warmup and signal and signal.get("atr5m", 0) > 0:
+            if (
+                not is_warmup
+                and signal
+                and signal.get("atr5m", 0) > 0
+                and signal.get("side", "").upper() == "LONG"
+            ):
                 direction = signal["side"].lower()
                 task = asyncio.create_task(
                     place_futures_order_async(
@@ -1874,6 +2090,8 @@ class ImbalanceBot:
         high_5m = float(bar.get("high", 0))
         low_5m = float(bar.get("low", 0))
         open_5m = float(bar.get("open", 0))
+        volume_5m = float(bar.get("volume", 0))
+        taker_buy_volume_5m = float(bar.get("taker_buy_base_volume", 0))
         is_closed_5m = bool(bar.get("is_closed", False))
         if not is_closed_5m:
             return
@@ -1930,6 +2148,52 @@ class ImbalanceBot:
         self.atr_values[sym] = atr
         self.atr_pct_values[sym] = atr / close_5m if close_5m else 0.0
         self.prev_close_5m[sym] = close_5m
+
+        short_features = self._calculate_ml_features_short_5m(
+            sym,
+            {
+                "open": open_5m,
+                "high": high_5m,
+                "low": low_5m,
+                "close": close_5m,
+                "volume": volume_5m,
+                "taker_buy_base_volume": taker_buy_volume_5m,
+                "ema26_5m": self.ema26_5m.get(sym),
+                "atr5m": atr,
+            },
+            tr,
+        )
+
+        if short_features is not None:
+            p_short = self._predict_short_probability_5m(short_features)
+            self.last_short_probability[sym] = p_short
+            self._last_debug.setdefault(sym, {}).setdefault(
+                "ml_features", {}
+            ).update({"p_short": p_short})
+
+            if (
+                not is_warmup
+                and atr > 0
+                and p_short >= SHORT_PROBA_THRESHOLD
+                and p_short > 0
+            ):
+                entry_price = close_5m
+                tp_price = entry_price - SHORT_TP_ATR_MULT * atr
+                sl_price = entry_price + SHORT_SL_ATR_MULT * atr
+                now_ts = time.time()
+                task = asyncio.create_task(
+                    place_futures_order_async(
+                        self.client,
+                        self,
+                        sym,
+                        "short",
+                        entry_price,
+                        sl_price,
+                        tp_price,
+                        atr1m=self.atr_values_1m.get(sym),
+                    )
+                )
+                self._track_order_task(task, sym, now_ts)
 
         if not is_warmup:
             print(
