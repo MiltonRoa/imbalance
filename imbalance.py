@@ -124,6 +124,32 @@ def _format_ml_features_line(symbol: str, features: dict) -> str:
     )
 
 
+def _format_ml_short_features_line(symbol: str, features: dict) -> str:
+    """Return a human readable representation of the short-only ML features."""
+
+    def _fmt(value):
+        try:
+            return f"{float(value):.4f}"
+        except (TypeError, ValueError):
+            return "nan"
+
+    return (
+        f"[ML-FEATURES-SHORT] {symbol} | "
+        f"TR_z={_fmt(features.get('TR_z') or features.get('tr_z'))}, "
+        f"vol_ratio={_fmt(features.get('vol_ratio'))}, "
+        f"CVD_z={_fmt(features.get('CVD_z') or features.get('cvd_z'))}, "
+        f"dist_slow_5m={_fmt(features.get('dist_slow_5m'))}, "
+        f"mom3={_fmt(features.get('mom3'))}, "
+        f"atr5m={_fmt(features.get('atr5m'))}, "
+        f"rsi_14_z={_fmt(features.get('rsi_14_z'))}, "
+        f"wick_upper_ratio={_fmt(features.get('wick_upper_ratio'))}, "
+        f"vwap_dist={_fmt(features.get('vwap_dist'))}, "
+        f"vel_1m={_fmt(features.get('vel_1m'))}, "
+        f"sell_pressure={_fmt(features.get('sell_pressure'))}, "
+        f"p_short={_fmt(features.get('p_short'))}"
+    )
+
+
 def _normalize_class_label(label) -> str:
     """Return a normalized representation for class labels.
 
@@ -433,13 +459,22 @@ async def place_futures_order_async(
     )
 
     ml_features = {}
+    ml_features_short = {}
     if isinstance(symbol_debug, dict):
         stored_features = symbol_debug.get("ml_features")
         if isinstance(stored_features, dict):
             ml_features = stored_features
+        stored_short_features = symbol_debug.get("ml_features_short")
+        if isinstance(stored_short_features, dict):
+            ml_features_short = stored_short_features
     features_line = _format_ml_features_line(sym, ml_features)
+    features_short_line = (
+        "\n" + _format_ml_short_features_line(sym, ml_features_short)
+        if ml_features_short
+        else ""
+    )
 
-    telegram_text = (f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line) + f"\n{features_line}"
+    telegram_text = (f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line) + f"\n{features_line}{features_short_line}"
 
     await _send_telegram_message(telegram_text)
 
@@ -906,6 +941,10 @@ class ImbalanceBot:
         if isinstance(ml_features, dict):
             log_parts.append(_format_ml_features_line(sym, ml_features))
 
+        ml_features_short = last.get("ml_features_short")
+        if isinstance(ml_features_short, dict):
+            log_parts.append(_format_ml_short_features_line(sym, ml_features_short))
+
         print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), " ".join(log_parts))
 
     def _get_feature_buffers(self, sym):
@@ -962,9 +1001,9 @@ class ImbalanceBot:
         history[-1] = cleaned
         return cleaned
 
-    def _sanitize_atr5m_short(self, sym, atr_value):
-        buffers = self._get_feature_buffers_short_5m(sym)
-        history = buffers["atr"]
+    def _sanitize_atr5m_short(self, sym, atr_value, buffers=None, update=True):
+        buffers = buffers if buffers is not None else self._get_feature_buffers_short_5m(sym)
+        history = buffers["atr"] if update else deque(buffers["atr"], maxlen=buffers["atr"].maxlen)
         value = float(atr_value) if atr_value is not None else math.nan
         if value == 0:
             value = math.nan
@@ -1050,40 +1089,54 @@ class ImbalanceBot:
 
         return features
 
-    def _calculate_ml_features_short_5m(self, sym, bar, tr_value):
+    def _calculate_ml_features_short_5m(self, sym, bar, tr_value, update_buffers=True):
         if tr_value is None:
             return None
 
         try:
             buffers = self._get_feature_buffers_short_5m(sym)
-            atr5m = self._sanitize_atr5m_short(sym, bar.get("atr5m"))
+            working_buffers = (
+                buffers
+                if update_buffers
+                else {
+                    "tr": deque(buffers["tr"], maxlen=buffers["tr"].maxlen),
+                    "volume": deque(buffers["volume"], maxlen=buffers["volume"].maxlen),
+                    "cvd": deque(buffers["cvd"], maxlen=buffers["cvd"].maxlen),
+                    "close": deque(buffers["close"], maxlen=buffers["close"].maxlen),
+                    "atr": deque(buffers["atr"], maxlen=buffers["atr"].maxlen),
+                    "rsi": deque(buffers["rsi"], maxlen=buffers["rsi"].maxlen),
+                }
+            )
+            atr5m = self._sanitize_atr5m_short(
+                sym, bar.get("atr5m"), buffers=working_buffers, update=update_buffers
+            )
             if atr5m is None or atr5m <= 0 or math.isnan(atr5m):
                 return None
 
-            buffers["tr"].append(tr_value)
+            working_buffers["tr"].append(tr_value)
             volume = float(bar.get("volume", 0.0))
-            buffers["volume"].append(volume)
+            working_buffers["volume"].append(volume)
             taker_buy = float(bar.get("taker_buy_base_volume", 0.0))
             sell = max(volume - taker_buy, 0.0)
             cvd_delta = taker_buy - sell
-            buffers["cvd"].append(cvd_delta)
+            working_buffers["cvd"].append(cvd_delta)
             close_price = float(bar.get("close", 0.0))
-            buffers["close"].append(close_price)
+            working_buffers["close"].append(close_price)
 
-            if len(buffers["tr"]) < FEATURE_TR_WINDOW:
+            if len(working_buffers["tr"]) < FEATURE_TR_WINDOW:
                 tr_z = 0.0
             else:
-                tr_z = _rolling_zscore(buffers["tr"], FEATURE_TR_WINDOW)
+                tr_z = _rolling_zscore(working_buffers["tr"], FEATURE_TR_WINDOW)
 
-            if len(buffers["cvd"]) < FEATURE_CVD_WINDOW:
+            if len(working_buffers["cvd"]) < FEATURE_CVD_WINDOW:
                 cvd_z = 0.0
             else:
-                cvd_z = _rolling_zscore(buffers["cvd"], FEATURE_CVD_WINDOW)
+                cvd_z = _rolling_zscore(working_buffers["cvd"], FEATURE_CVD_WINDOW)
 
-            if len(buffers["volume"]) < FEATURE_VOLUME_WINDOW:
+            if len(working_buffers["volume"]) < FEATURE_VOLUME_WINDOW:
                 vol_ratio = 0.0
             else:
-                recent_vol = list(buffers["volume"])[-FEATURE_VOLUME_WINDOW:]
+                recent_vol = list(working_buffers["volume"])[-FEATURE_VOLUME_WINDOW:]
                 vol_ma = sum(recent_vol) / FEATURE_VOLUME_WINDOW
                 vol_ratio = volume / vol_ma if vol_ma else 0.0
 
@@ -1091,7 +1144,7 @@ class ImbalanceBot:
             if ema26_5m is None:
                 return None
 
-            closes = list(buffers["close"])
+            closes = list(working_buffers["close"])
             if len(closes) < 4:
                 mom3 = 0.0
             else:
@@ -1115,8 +1168,10 @@ class ImbalanceBot:
                 else:
                     rs = avg_gain / avg_loss
                     rsi_value = 100 - (100 / (1 + rs))
-                buffers["rsi"].append(rsi_value)
-                rsi_14_z = _rolling_zscore(buffers["rsi"], min(len(buffers["rsi"]), FEATURE_TR_WINDOW))
+                working_buffers["rsi"].append(rsi_value)
+                rsi_14_z = _rolling_zscore(
+                    working_buffers["rsi"], min(len(working_buffers["rsi"]), FEATURE_TR_WINDOW)
+                )
 
             if rsi_14_z is None:
                 return None
@@ -1165,6 +1220,11 @@ class ImbalanceBot:
         except Exception as exc:  # pragma: no cover - logging/handling
             logger.exception("Error al calcular features SHORT 5m", exc_info=exc)
             return None
+
+    def _store_short_features(self, sym, features, p_short):
+        snapshot = {**features, "p_short": p_short}
+        self._last_debug.setdefault(sym, {}).setdefault("ml_features_short", {}).update(snapshot)
+        return snapshot
 
     def _predict_probability(self, model, feature_vector, columns):
         if model is None:
@@ -1847,6 +1907,24 @@ class ImbalanceBot:
             self.symbols,
         )
 
+    def _ensure_short_features_after_warmup(self, sym, bar5):
+        if not bar5:
+            return
+        tr_history = self.tr_history_5m.get(sym)
+        tr_value = tr_history[-1] if tr_history else None
+        if tr_value is None:
+            return
+
+        short_features = self._calculate_ml_features_short_5m(
+            sym, bar5, tr_value, update_buffers=False
+        )
+        if short_features is None:
+            return
+
+        p_short = self._predict_short_probability_5m(short_features)
+        self.last_short_probability[sym] = p_short
+        self._store_short_features(sym, short_features, p_short)
+
     async def _warmup_history(self):
         if not self.symbols:
             return
@@ -1871,10 +1949,12 @@ class ImbalanceBot:
             len_5m = len(candles_5m)
             print(f"[WARMUP] {sym}: velas 1m={len_1m}, velas 5m={len_5m}")
 
+            parsed_candles_5m = []
             for candle in candles_5m:
                 bar5 = self._parse_rest_kline(candle)
                 if bar5 is None:
                     continue
+                parsed_candles_5m.append(bar5)
                 await self._handle_kline_5m(sym, bar5, is_warmup=True)
 
             for candle in candles_1m:
@@ -1882,6 +1962,9 @@ class ImbalanceBot:
                 if bar1 is None:
                     continue
                 await self._handle_kline_1m(sym, bar1, is_warmup=True)
+
+            if parsed_candles_5m:
+                self._ensure_short_features_after_warmup(sym, parsed_candles_5m[-1])
 
         print("[WARMUP] Finalizado. Iniciando WebSocket en modo live.")
 
@@ -2167,9 +2250,7 @@ class ImbalanceBot:
         if short_features is not None:
             p_short = self._predict_short_probability_5m(short_features)
             self.last_short_probability[sym] = p_short
-            self._last_debug.setdefault(sym, {}).setdefault(
-                "ml_features", {}
-            ).update({"p_short": p_short})
+            short_snapshot = self._store_short_features(sym, short_features, p_short)
 
             if (
                 not is_warmup
@@ -2194,6 +2275,12 @@ class ImbalanceBot:
                     )
                 )
                 self._track_order_task(task, sym, now_ts)
+
+            if not is_warmup:
+                print(
+                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
+                    _format_ml_short_features_line(sym, short_snapshot),
+                )
 
         if not is_warmup:
             print(
