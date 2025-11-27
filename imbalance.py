@@ -606,7 +606,23 @@ async def place_futures_order_async(
     # 11) Cantidad asignada al TP (posición completa)
     tp_quantity = quantity
 
-    # 12) Formatear SL y TPs al tickSize correspondiente
+    # 12) Ajustar SL/TP para que no queden en el mismo precio que la entrada
+    #     (un valor redondeado igual al precio actual se completa de inmediato
+    #     en Binance). Nos aseguramos de dejar al menos 1 tick de separación.
+    entry_rounded = float(f"{entry:.{precision_price}f}")
+    min_offset = tick_size
+    if signal == "long":
+        if entry_rounded - sl < min_offset:
+            sl = entry_rounded - min_offset
+        if tp1 - entry_rounded < min_offset:
+            tp1 = entry_rounded + min_offset
+    else:  # short
+        if entry_rounded - tp1 < min_offset:
+            tp1 = entry_rounded - min_offset
+        if sl - entry_rounded < min_offset:
+            sl = entry_rounded + min_offset
+
+    # 13) Formatear SL y TPs al tickSize correspondiente
     sl_price = f"{sl:.{precision_price}f}"
     tp1_price = f"{tp1:.{precision_price}f}"
     print(
@@ -617,7 +633,7 @@ async def place_futures_order_async(
         tp1_price,
     )
 
-    # 13) Enviar orden de mercado (MARKET)
+    # 14) Enviar orden de mercado (MARKET)
     side_order = Client.SIDE_BUY if signal == "long" else Client.SIDE_SELL
     try:
         await client.futures_create_order(
@@ -689,7 +705,7 @@ async def place_futures_order_async(
         except Exception as err:
             logger.exception("Error al cerrar posición para %s", sym, exc_info=err)
 
-    # 14) Programar SL y TP dentro de una transacción lógica
+    # 15) Programar SL y TP dentro de una transacción lógica
     trade_info = None
     try:
         sl_order = await client.futures_create_order(
