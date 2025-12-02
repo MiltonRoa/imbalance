@@ -669,7 +669,7 @@ async def place_futures_order_async(
                 (
                     f"⚠️ {signal.upper()} {sym}\n"
                     "Orden no ejecutada por fondos insuficientes. "
-                    f"Qty={quantity} Entry={entry_str}"
+                    f"Qty={quantity} Entry={entry_str}\n{features_line}"
                 )
             )
         return False
@@ -686,7 +686,7 @@ async def place_futures_order_async(
                 (
                     f"⚠️ {signal.upper()} {sym}\n"
                     "Orden no ejecutada por fondos insuficientes. "
-                    f"Qty={quantity} Entry={entry_str}"
+                    f"Qty={quantity} Entry={entry_str}\n{features_line}"
                 )
             )
         return False
@@ -976,7 +976,7 @@ class ImbalanceBot:
 
         ml_features = last.get("ml_features")
         if isinstance(ml_features, dict):
-            self._log_features_if_new(sym, ml_features)
+            self._log_features_if_new(sym, ml_features, force_print=True)
 
     def _log_features_if_new(
         self, sym: str, feature_snapshot: dict, is_warmup: bool = False, force_print: bool = False
