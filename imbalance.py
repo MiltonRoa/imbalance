@@ -14,9 +14,8 @@ import aiohttp
 import websockets
 from binance import AsyncClient, BinanceAPIException, Client
 import logging
-import pandas as pd
 try:
-    import numpy as np
+    import numpy as _np
 except ImportError:  # pragma: no cover - entorno sin numpy
     class _NumpyFallback:
         @staticmethod
@@ -37,7 +36,7 @@ except ImportError:  # pragma: no cover - entorno sin numpy
 
             return [[_sanitize(v) for v in row] for row in arr]
 
-    np = _NumpyFallback()
+    _np = _NumpyFallback()
 
 try:
     from joblib import load as joblib_load
@@ -1313,8 +1312,8 @@ class ImbalanceBot:
                 features.setdefault(key, 0.0)
 
             x = [features[name] for name in FEATURE_COLS]
-            x_df = pd.DataFrame([x], columns=FEATURE_COLS)
-            proba = model.predict_proba(x_df)
+            x_arr = _np.array([x], dtype=float)
+            proba = model.predict_proba(x_arr)
             row = proba[0]
             classes = getattr(model, "classes_", None)
             idx_class_1 = None
