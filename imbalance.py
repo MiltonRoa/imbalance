@@ -443,6 +443,8 @@ async def place_futures_order_async(
     atr1m_str = f"{atr1m:.6f}" if atr1m is not None else "None"
     # Entry se usa como precio de cierre de la vela de 1m
     entry_str = f"{entry:.6f}"
+    sl_str = f"{sl:.6f}"
+    tp1_str = f"{tp1:.6f}"
     close1m_str = entry_str
 
     symbol_debug = None
@@ -452,7 +454,7 @@ async def place_futures_order_async(
         if isinstance(candidate_debug, dict):
             symbol_debug = candidate_debug
 
-    price_line = f"Entry: {entry_str}  SL: {sl:.6f}  TP: {tp1:.6f}\n"
+    price_line = f"Entry: {entry_str}  SL: {sl_str}  TP: {tp1_str}\n"
 
     metrics_line = " | ".join(
         [
@@ -669,7 +671,7 @@ async def place_futures_order_async(
                 (
                     f"⚠️ {signal.upper()} {sym}\n"
                     "Orden no ejecutada por fondos insuficientes. "
-                    f"Qty={quantity} Entry={entry_str}\n{features_line}"
+                    f"Qty={quantity} Entry={entry_str} TP={tp1_str} SL={sl_str}\n{features_line}"
                 )
             )
         return False
@@ -686,7 +688,7 @@ async def place_futures_order_async(
                 (
                     f"⚠️ {signal.upper()} {sym}\n"
                     "Orden no ejecutada por fondos insuficientes. "
-                    f"Qty={quantity} Entry={entry_str}\n{features_line}"
+                    f"Qty={quantity} Entry={entry_str} TP={tp1_str} SL={sl_str}\n{features_line}"
                 )
             )
         return False
