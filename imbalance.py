@@ -110,6 +110,7 @@ FEATURE_CVD_WINDOW = 200
 FEATURE_VOLUME_WINDOW = 20
 FEATURE_BODY_WINDOW = 10
 FEATURE_CLOSE_WINDOW = 120
+FEATURE_ATR_WINDOW = 200
 LONG_MODEL_PATH = Path(__file__).with_name("ml_model_tp.pkl")
 
 
@@ -1066,20 +1067,20 @@ class ImbalanceBot:
         mom1 = close_price - close_lag1
         mom2 = close_price - close_lag2
         mom3 = close_price - close_lag3
-        mom1_to_atr5m = mom1 / atr5m
-        mom2_to_atr5m = mom2 / atr5m
-        mom3_to_atr5m = mom3 / atr5m
+        mom1_to_atr5m = mom1 / atr5m if atr5m else 0.0
+        mom2_to_atr5m = mom2 / atr5m if atr5m else 0.0
+        mom3_to_atr5m = mom3 / atr5m if atr5m else 0.0
         ret_log1 = math.log(close_price / close_lag1) if close_lag1 else 0.0
         ret_log3 = math.log(close_price / close_lag3) if close_lag3 else 0.0
 
-        dist_fast_1m = (close_price - ema_fast) / atr5m if ema_fast else 0.0
-        dist_slow_1m = (close_price - ema_slow) / atr5m if ema_slow else 0.0
+        dist_fast_1m = (close_price - ema_fast) / atr5m if ema_fast and atr5m else 0.0
+        dist_slow_1m = (close_price - ema_slow) / atr5m if ema_slow and atr5m else 0.0
         slope_fast_1m = ema_fast - prev_ema_fast if prev_ema_fast is not None else 0.0
         slope_slow_1m = ema_slow - prev_ema_slow if prev_ema_slow is not None else 0.0
 
         ema26_5m = bar.get("ema26_5m")
         slope_slow_5m = self.ema26_5m_slope.get(sym, 0.0)
-        dist_slow_5m = (close_price - ema26_5m) / atr5m if ema26_5m else 0.0
+        dist_slow_5m = (close_price - ema26_5m) / atr5m if ema26_5m and atr5m else 0.0
 
         vol_hist = self.volume_history.setdefault(sym, deque(maxlen=FEATURE_VOLUME_WINDOW * 2))
         vol_hist.append(volume)
