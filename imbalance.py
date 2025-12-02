@@ -285,7 +285,6 @@ FIXED_SYMBOLS = [
     "SOLUSDT",
     "XRPUSDT",
     "ADAUSDT",
-    "DOGEUSDT",
     "AVAXUSDT",
     "DOTUSDT",
     "LTCUSDT",
@@ -301,7 +300,6 @@ FIXED_SYMBOLS = [
     "RUNEUSDT",
     "STXUSDT",
     "GALAUSDT",
-    "SANDUSDT",
     "EGLDUSDT",
     "MINAUSDT",
     "IMXUSDT",
@@ -309,7 +307,6 @@ FIXED_SYMBOLS = [
     "1INCHUSDT",
     "AAVEUSDT",
     "ALGOUSDT",
-    "MANAUSDT",
     "ORDIUSDT",
     "WIFUSDT",
     "JUPUSDT",
@@ -318,7 +315,6 @@ FIXED_SYMBOLS = [
     "SFPUSDT",
     "CHZUSDT",
     "TWTUSDT",
-    "HBARUSDT",
 ]
 
 # Cada cuánto enviamos ping al WebSocket
