@@ -1162,6 +1162,24 @@ class ImbalanceBot:
             return None
 
         try:
+            # Algunos modelos se guardan envueltos en un diccionario, por
+            # ejemplo {"model": clf, "metadata": {...}}. Extraemos el primer
+            # candidato que exponga predict_proba para evitar AttributeError.
+            if isinstance(model, dict):
+                for key in ("model", "estimator", "classifier", "clf"):
+                    candidate = model.get(key)
+                    if hasattr(candidate, "predict_proba"):
+                        model = candidate
+                        break
+                else:
+                    for candidate in model.values():
+                        if hasattr(candidate, "predict_proba"):
+                            model = candidate
+                            break
+
+            if not hasattr(model, "predict_proba"):
+                return None
+
             x = np.array([feature_vector], dtype=float)
             x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
             x_df = pd.DataFrame(x, columns=columns)

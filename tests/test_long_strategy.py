@@ -1,9 +1,9 @@
-import time
-from types import ModuleType
-import sys
 import os
+import sys
+import time
 from collections import deque
 from datetime import datetime
+from types import ModuleType
 
 sys.modules.setdefault('aiohttp', ModuleType('aiohttp'))
 sys.modules.setdefault('websockets', ModuleType('websockets'))
@@ -25,6 +25,12 @@ class DummyModel:
 
     def predict_proba(self, _):
         return [self.proba_row]
+
+
+class WrappedModel(dict):
+    def __init__(self, inner):
+        super().__init__()
+        self["model"] = inner
 
 
 def _base_bot(sym='TESTUSDT'):
@@ -92,3 +98,11 @@ def test_respects_rate_limit_and_active_trade():
     bot.last_signal_time[sym] = 0
     bot.active_trades[sym] = {'dummy': True}
     assert bot.get_ml_signal_for_latest_bar(sym, bar, tr_value=1.0, is_warmup=False) is None
+
+
+def test_predict_probability_handles_wrapped_model():
+    bot = _base_bot()
+    wrapped = WrappedModel(DummyModel([0.3, 0.7]))
+    proba = bot._predict_probability(wrapped, [0.0] * len(FEATURE_COLS), FEATURE_COLS)
+
+    assert proba == 0.7
