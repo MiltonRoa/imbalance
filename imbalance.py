@@ -869,6 +869,9 @@ class ImbalanceBot:
         # Buffers de features por símbolo
         self.ml_feature_state = {}
 
+        # Registro para controlar la impresión de features en consola
+        self.last_feature_log = {}
+
     def _track_order_task(self, task, sym, now_ts=None):
         """Registra una tarea de orden y limpia al completarse.
 
@@ -973,9 +976,40 @@ class ImbalanceBot:
 
         ml_features = last.get("ml_features")
         if isinstance(ml_features, dict):
-            features_report = _format_ml_features_line(sym, ml_features)
-            for line in features_report.splitlines():
-                print(now_str, line)
+            self._log_features_if_new(sym, ml_features)
+
+    def _log_features_if_new(
+        self, sym: str, feature_snapshot: dict, is_warmup: bool = False, force_print: bool = False
+    ):
+        """Imprime los *features* en consola solo cuando cambian.
+
+        Durante el warmup solo se cachean; una vez en vivo se imprime una
+        línea por minuto siguiendo el mismo formato que Telegram.
+        """
+
+        if not isinstance(feature_snapshot, dict):
+            return
+
+        self._last_debug.setdefault(sym, {})["ml_features"] = feature_snapshot
+
+        close_time = feature_snapshot.get("close_time")
+        last_logged = self.last_feature_log.get(sym)
+
+        if is_warmup:
+            if close_time is not None:
+                self.last_feature_log[sym] = close_time
+            return
+
+        if not force_print and close_time is not None and close_time == last_logged:
+            return
+
+        if close_time is not None:
+            self.last_feature_log[sym] = close_time
+
+        now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
+        features_report = _format_ml_features_line(sym, feature_snapshot)
+        for line in features_report.splitlines():
+            print(now_str, line)
 
     def _get_feature_buffers(self, sym):
         state = self.ml_feature_state.get(sym)
@@ -1315,8 +1349,8 @@ class ImbalanceBot:
             return None
 
         p_long = self._predict_long_probability(features)
-        feature_snapshot = {**features, "p_long": p_long}
-        self._last_debug.setdefault(sym, {}).update({"ml_features": feature_snapshot})
+        feature_snapshot = {**features, "p_long": p_long, "close_time": bar.get("close_time")}
+        self._log_features_if_new(sym, feature_snapshot, is_warmup=is_warmup)
 
         if is_warmup:
             return None
@@ -1916,6 +1950,11 @@ class ImbalanceBot:
                     continue
                 await self._handle_kline_1m(sym, bar1, is_warmup=True)
 
+
+        for sym in self.symbols:
+            snapshot = self._last_debug.get(sym, {}).get("ml_features")
+            if isinstance(snapshot, dict):
+                self._log_features_if_new(sym, snapshot, force_print=True)
 
         print("[WARMUP] Finalizado. Iniciando WebSocket en modo live.")
 
