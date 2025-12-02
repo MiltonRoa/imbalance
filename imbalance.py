@@ -63,43 +63,54 @@ LEVERAGE = 30
 RISK_PER_TRADE = Decimal("2")
 
 FEATURE_COLS = [
-    "TR_z",
-    "vol_ratio",
-    "CVD_z",
-    "dist_slow_5m",
+    "ATR1m",
+    "ATR5m",
+    "atr_ratio_1m_5m",
+    "ATR5m_z",
+    "body_pct",
+    "wick_balance",
+    "body_pct_lag1",
+    "body_pct_lag2",
+    "body_pct_lag3",
+    "wick_balance_lag1",
+    "wick_balance_lag2",
+    "wick_balance_lag3",
+    "mom1",
+    "mom2",
     "mom3",
-    "atr5m",
+    "mom1_to_atr5m",
+    "mom2_to_atr5m",
+    "mom3_to_atr5m",
+    "ret_log1",
+    "ret_log3",
+    "dist_fast_1m",
+    "dist_slow_1m",
+    "slope_fast_1m",
+    "slope_slow_1m",
+    "dist_slow_5m",
+    "slope_slow_5m",
+    "vol_ratio",
+    "CVD",
+    "CVD_z",
+    "taker_buy_ratio",
+    "taker_buy_imbalance",
+    "hour_sin",
+    "hour_cos",
+    "dow_sin",
+    "dow_cos",
 ]
 
-FEATURE_COLS_SHORT_5M = [
-    "TR_z",
-    "vol_ratio",
-    "CVD_z",
-    "dist_slow_5m",
-    "mom3",
-    "atr5m",
-    "rsi_14_z",
-    "wick_upper_ratio",
-    "vwap_dist",
-    "vel_1m",
-    "sell_pressure",
-]
+LONG_PROBA_THRESHOLD = 0.60
 
-LONG_PROBA_THRESHOLD = 0.70
-SHORT_PROBA_THRESHOLD = 0.55
+LONG_TP_ATR_MULT = 1.5
+LONG_SL_ATR_MULT = 1.5
 
-LONG_TP_ATR_MULT = 1.0
-LONG_SL_ATR_MULT = 1.0
-SHORT_TP_ATR_MULT = 1.0
-SHORT_SL_ATR_MULT = 1.0
-
-FEATURE_TR_WINDOW = 50
-FEATURE_CVD_WINDOW = 50
-FEATURE_VOLUME_WINDOW = 10
-FEATURE_ATR_WINDOW = 100
+FEATURE_ATR5M_Z_WINDOW = 200
+FEATURE_CVD_WINDOW = 200
+FEATURE_VOLUME_WINDOW = 20
+FEATURE_BODY_WINDOW = 10
 FEATURE_CLOSE_WINDOW = 120
 LONG_MODEL_PATH = Path(__file__).with_name("ml_model_tp.pkl")
-SHORT_MODEL_PATH = Path(__file__).with_name("ml_model_short_5m.pkl")
 
 
 def _format_ml_features_line(symbol: str, features: dict) -> str:
@@ -113,40 +124,12 @@ def _format_ml_features_line(symbol: str, features: dict) -> str:
 
     return (
         f"[ML-FEATURES] {symbol} | "
-        f"TR_z={_fmt(features.get('tr_z'))}, "
+        f"ATR5m={_fmt(features.get('ATR5m'))}, "
+        f"ATR1m={_fmt(features.get('ATR1m'))}, "
         f"vol_ratio={_fmt(features.get('vol_ratio'))}, "
-        f"CVD_z={_fmt(features.get('cvd_z'))}, "
+        f"dist_fast_1m={_fmt(features.get('dist_fast_1m'))}, "
         f"dist_slow_5m={_fmt(features.get('dist_slow_5m'))}, "
-        f"mom3={_fmt(features.get('mom3'))}, "
-        f"atr5m={_fmt(features.get('atr5m'))}, "
-        f"p_long={_fmt(features.get('p_long'))}, "
-        f"p_short={_fmt(features.get('p_short'))}"
-    )
-
-
-def _format_ml_short_features_line(symbol: str, features: dict) -> str:
-    """Return a human readable representation of the short-only ML features."""
-
-    def _fmt(value):
-        try:
-            return f"{float(value):.4f}"
-        except (TypeError, ValueError):
-            return "nan"
-
-    return (
-        f"[ML-FEATURES-SHORT] {symbol} | "
-        f"TR_z={_fmt(features.get('TR_z') or features.get('tr_z'))}, "
-        f"vol_ratio={_fmt(features.get('vol_ratio'))}, "
-        f"CVD_z={_fmt(features.get('CVD_z') or features.get('cvd_z'))}, "
-        f"dist_slow_5m={_fmt(features.get('dist_slow_5m'))}, "
-        f"mom3={_fmt(features.get('mom3'))}, "
-        f"atr5m={_fmt(features.get('atr5m'))}, "
-        f"rsi_14_z={_fmt(features.get('rsi_14_z'))}, "
-        f"wick_upper_ratio={_fmt(features.get('wick_upper_ratio'))}, "
-        f"vwap_dist={_fmt(features.get('vwap_dist'))}, "
-        f"vel_1m={_fmt(features.get('vel_1m'))}, "
-        f"sell_pressure={_fmt(features.get('sell_pressure'))}, "
-        f"p_short={_fmt(features.get('p_short'))}"
+        f"p_long={_fmt(features.get('p_long'))}"
     )
 
 
@@ -459,22 +442,13 @@ async def place_futures_order_async(
     )
 
     ml_features = {}
-    ml_features_short = {}
     if isinstance(symbol_debug, dict):
         stored_features = symbol_debug.get("ml_features")
         if isinstance(stored_features, dict):
             ml_features = stored_features
-        stored_short_features = symbol_debug.get("ml_features_short")
-        if isinstance(stored_short_features, dict):
-            ml_features_short = stored_short_features
     features_line = _format_ml_features_line(sym, ml_features)
-    features_short_line = (
-        "\n" + _format_ml_short_features_line(sym, ml_features_short)
-        if ml_features_short
-        else ""
-    )
 
-    telegram_text = (f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line) + f"\n{features_line}{features_short_line}"
+    telegram_text = (f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line) + f"\n{features_line}"
 
     await _send_telegram_message(telegram_text)
 
@@ -784,7 +758,6 @@ class ImbalanceBot:
         enable_dashboard=False,
         ml_model=None,
         ml_model_long=None,
-        ml_model_short=None,
     ):
         self.api_key = api_key
         self.api_secret = api_secret
@@ -828,14 +801,25 @@ class ImbalanceBot:
         self.ema26_5m = {}
         self.ema50_5m = {}
         self.ema9_5m_hist = {}
+        self.ema26_5m_slope = {}
 
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m = {}
         self.prev_close_5m = {}
+        self.atr_history_5m = {}
 
         # Historial de True Range para ATR de 1 minuto
         self.tr_history_1m = {}
         self.prev_close_1m = {}
+
+        # Historial de microestructura
+        self.body_pct_history = {}
+        self.wick_balance_history = {}
+
+        # Historial de volumen y CVD
+        self.volume_history = {}
+        self.cvd_history = {}
+        self.cvd_cumulative = {}
 
         # Filtros de tamaño y precio por símbolo
         self.symbol_filters = {}
@@ -857,16 +841,9 @@ class ImbalanceBot:
             if ml_model is not None
             else _load_trained_model(LONG_MODEL_PATH)
         )
-        self.ml_model_short = (
-            ml_model_short if ml_model_short is not None else _load_trained_model(SHORT_MODEL_PATH)
-        )
 
         # Buffers de features por símbolo
         self.ml_feature_state = {}
-        self.ml_feature_state_short_5m = {}
-
-        # Últimas probabilidades SHORT por símbolo
-        self.last_short_probability = {}
 
     def _track_order_task(self, task, sym, now_ts=None):
         """Registra una tarea de orden y limpia al completarse.
@@ -970,11 +947,6 @@ class ImbalanceBot:
         ml_features = last.get("ml_features")
         if isinstance(ml_features, dict):
             log_parts.append(_format_ml_features_line(sym, ml_features))
-
-        ml_features_short = last.get("ml_features_short")
-        if isinstance(ml_features_short, dict):
-            log_parts.append(_format_ml_short_features_line(sym, ml_features_short))
-
         print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), " ".join(log_parts))
 
     def _get_feature_buffers(self, sym):
@@ -988,20 +960,6 @@ class ImbalanceBot:
                 "atr": deque(maxlen=FEATURE_ATR_WINDOW),
             }
             self.ml_feature_state[sym] = state
-        return state
-
-    def _get_feature_buffers_short_5m(self, sym):
-        state = self.ml_feature_state_short_5m.get(sym)
-        if state is None:
-            state = {
-                "tr": deque(maxlen=FEATURE_CLOSE_WINDOW),
-                "volume": deque(maxlen=FEATURE_CLOSE_WINDOW),
-                "cvd": deque(maxlen=FEATURE_CLOSE_WINDOW),
-                "close": deque(maxlen=FEATURE_CLOSE_WINDOW),
-                "atr": deque(maxlen=FEATURE_ATR_WINDOW),
-                "rsi": deque(maxlen=FEATURE_CLOSE_WINDOW),
-            }
-            self.ml_feature_state_short_5m[sym] = state
         return state
 
     def _sanitize_atr5m(self, sym, atr_value):
@@ -1031,230 +989,158 @@ class ImbalanceBot:
         history[-1] = cleaned
         return cleaned
 
-    def _sanitize_atr5m_short(self, sym, atr_value, buffers=None, update=True):
-        buffers = buffers if buffers is not None else self._get_feature_buffers_short_5m(sym)
-        history = buffers["atr"] if update else deque(buffers["atr"], maxlen=buffers["atr"].maxlen)
-        value = float(atr_value) if atr_value is not None else math.nan
-        if value == 0:
-            value = math.nan
-        history.append(value)
-        window = list(history)[-FEATURE_ATR_WINDOW:]
-        median_val = _nanmedian(window) if window else math.nan
-        cleaned = value
-        if math.isnan(cleaned) and not math.isnan(median_val):
-            cleaned = median_val
-        if math.isnan(cleaned):
-            for v in reversed(history):
-                if not math.isnan(v):
-                    cleaned = v
-                    break
-        if math.isnan(cleaned):
-            for v in history:
-                if not math.isnan(v):
-                    cleaned = v
-                    break
-        if math.isnan(cleaned):
-            cleaned = 0.0
-        history[-1] = cleaned
-        return cleaned
 
-    def _calculate_ml_features(self, sym, bar, tr_value):
+    def _build_feature_context(
+        self,
+        sym,
+        bar,
+        tr_value,
+        ema_fast,
+        ema_slow,
+        prev_ema_fast,
+        prev_ema_slow,
+    ):
         if tr_value is None:
             return None
 
-        buffers = self._get_feature_buffers(sym)
-        atr5m = self._sanitize_atr5m(sym, bar.get("atr5m"))
-        if atr5m is None or atr5m <= 0 or math.isnan(atr5m):
+        atr5m = float(bar.get("atr5m") or 0.0)
+        atr1m = float(self.atr_values_1m.get(sym) or 0.0)
+        if atr5m <= 0:
             return None
 
-        buffers["tr"].append(tr_value)
+        atr_history = self.atr_history_5m.setdefault(
+            sym, deque(maxlen=FEATURE_ATR5M_Z_WINDOW)
+        )
+        atr_history.append(atr5m)
+        atr_mean = sum(atr_history) / len(atr_history) if atr_history else 0.0
+        atr_var = (
+            sum((v - atr_mean) ** 2 for v in atr_history) / (len(atr_history) - 1)
+            if len(atr_history) > 1
+            else 0.0
+        )
+        atr_std = math.sqrt(atr_var) if atr_var > 0 else 0.0
+        atr5m_z = (atr5m - atr_mean) / atr_std if atr_std else 0.0
+
         volume = float(bar.get("volume", 0.0))
-        buffers["volume"].append(volume)
         taker_buy = float(bar.get("taker_buy_base_volume", 0.0))
-        sell = max(volume - taker_buy, 0.0)
-        cvd_delta = taker_buy - sell
-        buffers["cvd"].append(cvd_delta)
+        taker_sell = max(volume - taker_buy, 0.0)
         close_price = float(bar.get("close", 0.0))
-        buffers["close"].append(close_price)
+        open_val = float(bar.get("open", 0.0))
+        high_val = float(bar.get("high", 0.0))
+        low_val = float(bar.get("low", 0.0))
 
-        if len(buffers["tr"]) < FEATURE_TR_WINDOW:
-            tr_z = 0.0
-        else:
-            tr_z = _rolling_zscore(buffers["tr"], FEATURE_TR_WINDOW)
+        body = abs(close_price - open_val)
+        upper_wick = high_val - max(open_val, close_price)
+        lower_wick = min(open_val, close_price) - low_val
+        range_val = high_val - low_val
+        body_pct = body / range_val if range_val else 0.0
+        wick_balance = lower_wick - upper_wick
 
-        if len(buffers["cvd"]) < FEATURE_CVD_WINDOW:
-            cvd_z = 0.0
-        else:
-            cvd_z = _rolling_zscore(buffers["cvd"], FEATURE_CVD_WINDOW)
+        body_hist = self.body_pct_history.setdefault(sym, deque(maxlen=FEATURE_BODY_WINDOW))
+        wick_hist = self.wick_balance_history.setdefault(
+            sym, deque(maxlen=FEATURE_BODY_WINDOW)
+        )
+        body_pct_lags = list(body_hist)[-3:]
+        wick_lags = list(wick_hist)[-3:]
+        body_hist.append(body_pct)
+        wick_hist.append(wick_balance)
 
-        if len(buffers["volume"]) < FEATURE_VOLUME_WINDOW:
+        closes = list(self.closes_history.get(sym, []))
+        close_lag1 = closes[-1] if len(closes) >= 1 else close_price
+        close_lag2 = closes[-2] if len(closes) >= 2 else close_price
+        close_lag3 = closes[-3] if len(closes) >= 3 else close_price
+        mom1 = close_price - close_lag1
+        mom2 = close_price - close_lag2
+        mom3 = close_price - close_lag3
+        mom1_to_atr5m = mom1 / atr5m
+        mom2_to_atr5m = mom2 / atr5m
+        mom3_to_atr5m = mom3 / atr5m
+        ret_log1 = math.log(close_price / close_lag1) if close_lag1 else 0.0
+        ret_log3 = math.log(close_price / close_lag3) if close_lag3 else 0.0
+
+        dist_fast_1m = (close_price - ema_fast) / atr5m if ema_fast else 0.0
+        dist_slow_1m = (close_price - ema_slow) / atr5m if ema_slow else 0.0
+        slope_fast_1m = ema_fast - prev_ema_fast if prev_ema_fast is not None else 0.0
+        slope_slow_1m = ema_slow - prev_ema_slow if prev_ema_slow is not None else 0.0
+
+        ema26_5m = bar.get("ema26_5m")
+        slope_slow_5m = self.ema26_5m_slope.get(sym, 0.0)
+        dist_slow_5m = (close_price - ema26_5m) / atr5m if ema26_5m else 0.0
+
+        vol_hist = self.volume_history.setdefault(sym, deque(maxlen=FEATURE_VOLUME_WINDOW * 2))
+        vol_hist.append(volume)
+        if len(vol_hist) < FEATURE_VOLUME_WINDOW:
             vol_ratio = 0.0
         else:
-            recent_vol = list(buffers["volume"])[-FEATURE_VOLUME_WINDOW:]
+            recent_vol = list(vol_hist)[-FEATURE_VOLUME_WINDOW:]
             vol_ma = sum(recent_vol) / FEATURE_VOLUME_WINDOW
             vol_ratio = volume / vol_ma if vol_ma else 0.0
 
-        ema26_5m = bar.get("ema26_5m")
-        if ema26_5m is None:
-            return None
-
-        closes = list(buffers["close"])
-        if len(closes) < 4:
-            mom3 = 0.0
+        cvd_delta = taker_buy - taker_sell
+        cumulative = self.cvd_cumulative.get(sym, 0.0) + cvd_delta
+        self.cvd_cumulative[sym] = cumulative
+        cvd_hist = self.cvd_history.setdefault(sym, deque(maxlen=FEATURE_CVD_WINDOW))
+        cvd_hist.append(cumulative)
+        if len(cvd_hist) < 2:
+            cvd_z = 0.0
         else:
-            close_shift3 = closes[-4]
-            mom3 = (close_price - close_shift3) / atr5m
+            mean_cvd = sum(cvd_hist) / len(cvd_hist)
+            var_cvd = (
+                sum((v - mean_cvd) ** 2 for v in cvd_hist) / (len(cvd_hist) - 1)
+            )
+            std_cvd = math.sqrt(var_cvd) if var_cvd > 0 else 0.0
+            cvd_z = (cvd_hist[-1] - mean_cvd) / std_cvd if std_cvd else 0.0
 
-        dist_slow_5m = (close_price - ema26_5m) / atr5m
+        taker_buy_ratio = taker_buy / volume if volume else 0.0
+        taker_buy_imbalance = (taker_buy - taker_sell) / (volume + 1e-7)
 
-        features = {
-            "tr_z": tr_z,
-            "vol_ratio": vol_ratio,
-            "cvd_z": cvd_z,
-            "dist_slow_5m": dist_slow_5m,
+        ts = bar.get("open_time_local") or datetime.now(LOCAL_TZ)
+        hour = ts.hour
+        dow = ts.weekday()
+        hour_sin = math.sin(2 * math.pi * hour / 24)
+        hour_cos = math.cos(2 * math.pi * hour / 24)
+        dow_sin = math.sin(2 * math.pi * dow / 7)
+        dow_cos = math.cos(2 * math.pi * dow / 7)
+
+        return {
+            "ATR1m": atr1m,
+            "ATR5m": atr5m,
+            "atr_ratio_1m_5m": atr1m / atr5m if atr5m else 0.0,
+            "ATR5m_z": atr5m_z,
+            "body_pct": body_pct,
+            "wick_balance": wick_balance,
+            "body_pct_lag1": body_pct_lags[-1] if len(body_pct_lags) >= 1 else 0.0,
+            "body_pct_lag2": body_pct_lags[-2] if len(body_pct_lags) >= 2 else 0.0,
+            "body_pct_lag3": body_pct_lags[-3] if len(body_pct_lags) >= 3 else 0.0,
+            "wick_balance_lag1": wick_lags[-1] if len(wick_lags) >= 1 else 0.0,
+            "wick_balance_lag2": wick_lags[-2] if len(wick_lags) >= 2 else 0.0,
+            "wick_balance_lag3": wick_lags[-3] if len(wick_lags) >= 3 else 0.0,
+            "mom1": mom1,
+            "mom2": mom2,
             "mom3": mom3,
-            "atr5m": atr5m,
+            "mom1_to_atr5m": mom1_to_atr5m,
+            "mom2_to_atr5m": mom2_to_atr5m,
+            "mom3_to_atr5m": mom3_to_atr5m,
+            "ret_log1": ret_log1,
+            "ret_log3": ret_log3,
+            "dist_fast_1m": dist_fast_1m,
+            "dist_slow_1m": dist_slow_1m,
+            "slope_fast_1m": slope_fast_1m,
+            "slope_slow_1m": slope_slow_1m,
+            "dist_slow_5m": dist_slow_5m,
+            "slope_slow_5m": slope_slow_5m,
+            "vol_ratio": vol_ratio,
+            "CVD": cumulative,
+            "CVD_z": cvd_z,
+            "taker_buy_ratio": taker_buy_ratio,
+            "taker_buy_imbalance": taker_buy_imbalance,
+            "hour_sin": hour_sin,
+            "hour_cos": hour_cos,
+            "dow_sin": dow_sin,
+            "dow_cos": dow_cos,
             "close_price": close_price,
         }
 
-        return features
-
-    def _calculate_ml_features_short_5m(self, sym, bar, tr_value, update_buffers=True):
-        if tr_value is None:
-            return None
-
-        try:
-            buffers = self._get_feature_buffers_short_5m(sym)
-            working_buffers = (
-                buffers
-                if update_buffers
-                else {
-                    "tr": deque(buffers["tr"], maxlen=buffers["tr"].maxlen),
-                    "volume": deque(buffers["volume"], maxlen=buffers["volume"].maxlen),
-                    "cvd": deque(buffers["cvd"], maxlen=buffers["cvd"].maxlen),
-                    "close": deque(buffers["close"], maxlen=buffers["close"].maxlen),
-                    "atr": deque(buffers["atr"], maxlen=buffers["atr"].maxlen),
-                    "rsi": deque(buffers["rsi"], maxlen=buffers["rsi"].maxlen),
-                }
-            )
-            atr5m = self._sanitize_atr5m_short(
-                sym, bar.get("atr5m"), buffers=working_buffers, update=update_buffers
-            )
-            if atr5m is None or atr5m <= 0 or math.isnan(atr5m):
-                return None
-
-            working_buffers["tr"].append(tr_value)
-            volume = float(bar.get("volume", 0.0))
-            working_buffers["volume"].append(volume)
-            taker_buy = float(bar.get("taker_buy_base_volume", 0.0))
-            sell = max(volume - taker_buy, 0.0)
-            cvd_delta = taker_buy - sell
-            working_buffers["cvd"].append(cvd_delta)
-            close_price = float(bar.get("close", 0.0))
-            working_buffers["close"].append(close_price)
-
-            if len(working_buffers["tr"]) < FEATURE_TR_WINDOW:
-                tr_z = 0.0
-            else:
-                tr_z = _rolling_zscore(working_buffers["tr"], FEATURE_TR_WINDOW)
-
-            if len(working_buffers["cvd"]) < FEATURE_CVD_WINDOW:
-                cvd_z = 0.0
-            else:
-                cvd_z = _rolling_zscore(working_buffers["cvd"], FEATURE_CVD_WINDOW)
-
-            if len(working_buffers["volume"]) < FEATURE_VOLUME_WINDOW:
-                vol_ratio = 0.0
-            else:
-                recent_vol = list(working_buffers["volume"])[-FEATURE_VOLUME_WINDOW:]
-                vol_ma = sum(recent_vol) / FEATURE_VOLUME_WINDOW
-                vol_ratio = volume / vol_ma if vol_ma else 0.0
-
-            ema26_5m = bar.get("ema26_5m")
-            if ema26_5m is None:
-                return None
-
-            closes = list(working_buffers["close"])
-            if len(closes) < 4:
-                mom3 = 0.0
-            else:
-                close_shift3 = closes[-4]
-                mom3 = (close_price - close_shift3) / atr5m if atr5m else 0.0
-
-            dist_slow_5m = (close_price - ema26_5m) / atr5m if atr5m else 0.0
-
-            rsi_14_z = None
-            if len(closes) >= 15:
-                deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
-                recent = deltas[-14:]
-                gains = [d for d in recent if d > 0]
-                losses = [-d for d in recent if d < 0]
-                avg_gain = sum(gains) / 14 if gains else 0.0
-                avg_loss = sum(losses) / 14 if losses else 0.0
-                if avg_gain == 0 and avg_loss == 0:
-                    rsi_value = 50.0
-                elif avg_loss == 0:
-                    rsi_value = 100.0
-                else:
-                    rs = avg_gain / avg_loss
-                    rsi_value = 100 - (100 / (1 + rs))
-                working_buffers["rsi"].append(rsi_value)
-                rsi_14_z = _rolling_zscore(
-                    working_buffers["rsi"], min(len(working_buffers["rsi"]), FEATURE_TR_WINDOW)
-                )
-
-            if rsi_14_z is None:
-                return None
-
-            high_val = float(bar.get("high", 0.0))
-            low_val = float(bar.get("low", 0.0))
-            open_val = float(bar.get("open", 0.0))
-            body_top = max(open_val, close_price)
-            range_val = high_val - low_val
-            wick_upper_ratio = (high_val - body_top) / range_val if range_val else 0.0
-
-            typical_price = (high_val + low_val + close_price) / 3 if range_val or close_price else close_price
-            vwap_dist = (close_price - typical_price) / atr5m if atr5m else 0.0
-
-            closes_1m = self.closes_history.get(sym)
-            vel_1m = None
-            if closes_1m and len(closes_1m) >= 6:
-                close_prev = closes_1m[-6]
-                vel_1m = (closes_1m[-1] - close_prev) / 5
-            elif closes_1m and len(closes_1m) >= 2:
-                vel_1m = closes_1m[-1] - closes_1m[-2]
-
-            if vel_1m is None:
-                return None
-
-            vel_1m = vel_1m / atr5m if atr5m else 0.0
-
-            sell_pressure = (volume - taker_buy) / volume if volume else 0.0
-
-            features = {
-                "TR_z": tr_z,
-                "vol_ratio": vol_ratio,
-                "CVD_z": cvd_z,
-                "dist_slow_5m": dist_slow_5m,
-                "mom3": mom3,
-                "atr5m": atr5m,
-                "rsi_14_z": rsi_14_z,
-                "wick_upper_ratio": wick_upper_ratio,
-                "vwap_dist": vwap_dist,
-                "vel_1m": vel_1m,
-                "sell_pressure": sell_pressure,
-                "close_price": close_price,
-            }
-
-            return features
-        except Exception as exc:  # pragma: no cover - logging/handling
-            logger.exception("Error al calcular features SHORT 5m", exc_info=exc)
-            return None
-
-    def _store_short_features(self, sym, features, p_short):
-        snapshot = {**features, "p_short": p_short}
-        self._last_debug.setdefault(sym, {}).setdefault("ml_features_short", {}).update(snapshot)
-        return snapshot
 
     def _predict_probability(self, model, feature_vector, columns):
         if model is None:
@@ -1283,123 +1169,50 @@ class ImbalanceBot:
             return None
 
     def _predict_long_probability(self, features):
-        feature_vector = [
-            features.get("tr_z", 0.0),
-            features.get("vol_ratio", 0.0),
-            features.get("cvd_z", 0.0),
-            features.get("dist_slow_5m", 0.0),
-            features.get("mom3", 0.0),
-            features.get("atr5m", 0.0),
-        ]
-
+        feature_vector = [features.get(col, 0.0) for col in FEATURE_COLS]
         proba = self._predict_probability(self.ml_model_long, feature_vector, FEATURE_COLS)
         return proba if proba is not None else 0.0
 
-    def _predict_short_probability_5m(self, features):
-        feature_vector = [
-            features.get("TR_z", 0.0),
-            features.get("vol_ratio", 0.0),
-            features.get("CVD_z", 0.0),
-            features.get("dist_slow_5m", 0.0),
-            features.get("mom3", 0.0),
-            features.get("atr5m", 0.0),
-            features.get("rsi_14_z", 0.0),
-            features.get("wick_upper_ratio", 0.0),
-            features.get("vwap_dist", 0.0),
-            features.get("vel_1m", 0.0),
-            features.get("sell_pressure", 0.0),
-        ]
-
-        proba = self._predict_probability(
-            self.ml_model_short, feature_vector, FEATURE_COLS_SHORT_5M
-        )
-        return proba if proba is not None else 0.0
-
-    def _dual_ml_decision(self, p_long, p_short, atr_value, close_price):
-        if atr_value is None or atr_value <= 0:
-            return None
-
-        if p_long >= LONG_PROBA_THRESHOLD and p_long >= p_short:
-            side = "LONG"
-            tp_price = close_price + LONG_TP_ATR_MULT * atr_value
-            sl_price = close_price - LONG_SL_ATR_MULT * atr_value
-        elif p_short >= SHORT_PROBA_THRESHOLD and p_short > p_long:
-            side = "SHORT"
-            tp_price = close_price - SHORT_TP_ATR_MULT * atr_value
-            sl_price = close_price + SHORT_SL_ATR_MULT * atr_value
-        else:
-            return None
-
-        return side, tp_price, sl_price
-
     def get_ml_signal_for_latest_bar(self, sym, bar, tr_value, is_warmup=False):
-        if tr_value is None:
+        if tr_value is None or self.ml_model_long is None:
             return None
 
-        features = self._calculate_ml_features(sym, bar, tr_value)
+        ema_fast = self.ema9.get(sym)
+        ema_slow = self.ema26.get(sym)
+        prev_fast = self._last_debug.get(sym, {}).get("ema9_prev")
+        prev_slow = self._last_debug.get(sym, {}).get("ema26_prev")
+        features = self._build_feature_context(
+            sym, bar, tr_value, ema_fast, ema_slow, prev_fast, prev_slow
+        )
         if features is None:
             return None
 
-        if self.ml_model_long is None:
-            return None
-
         p_long = self._predict_long_probability(features)
-        p_short = self.last_short_probability.get(sym)
-
-        if p_short is None and self.ml_model_short is not None:
-            fallback_vector = [
-                features.get("tr_z", 0.0),
-                features.get("vol_ratio", 0.0),
-                features.get("cvd_z", 0.0),
-                features.get("dist_slow_5m", 0.0),
-                features.get("mom3", 0.0),
-                features.get("atr5m", 0.0),
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-            ]
-            p_short = self._predict_probability(
-                self.ml_model_short, fallback_vector, FEATURE_COLS_SHORT_5M
-            )
-
-        p_short = p_short if p_short is not None else 0.0
-
-        feature_snapshot = {
-            "tr_z": features["tr_z"],
-            "vol_ratio": features["vol_ratio"],
-            "cvd_z": features["cvd_z"],
-            "dist_slow_5m": features["dist_slow_5m"],
-            "mom3": features["mom3"],
-            "atr5m": features["atr5m"],
-            "p_long": p_long,
-            "p_short": p_short,
-        }
-
+        feature_snapshot = {**features, "p_long": p_long}
         self._last_debug.setdefault(sym, {}).update({"ml_features": feature_snapshot})
-
-        if not is_warmup:
-            print(
-                datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                _format_ml_features_line(sym, feature_snapshot),
-            )
 
         if is_warmup:
             return None
 
-        decision = self._dual_ml_decision(
-            p_long,
-            p_short,
-            features.get("atr5m"),
-            features.get("close_price"),
-        )
-
-        if decision is None:
+        now_ts = time.time()
+        last_ts = self.last_signal_time.get(sym, 0)
+        if now_ts - last_ts < 300:
             return None
 
-        side, tp_price, sl_price = decision
+        if sym in self.active_trades:
+            return None
+
+        if not (
+            p_long >= LONG_PROBA_THRESHOLD
+            and features.get("vol_ratio", 0.0) > 1.0
+            and features.get("dist_fast_1m", 0.0) > 0.0
+        ):
+            return None
+
         entry_price = features["close_price"]
+        atr5m = features["ATR5m"]
+        tp_price = entry_price + LONG_TP_ATR_MULT * atr5m
+        sl_price = entry_price - LONG_SL_ATR_MULT * atr5m
 
         entry_time = bar.get("open_time_local")
         if isinstance(entry_time, datetime):
@@ -1407,14 +1220,13 @@ class ImbalanceBot:
 
         return {
             "symbol": sym,
-            "side": side,
+            "side": "LONG",
             "entry_price": entry_price,
             "tp_price": tp_price,
             "sl_price": sl_price,
             "entry_time": entry_time,
             "p_long": p_long,
-            "p_short": p_short,
-            "atr5m": features["atr5m"],
+            "atr5m": atr5m,
         }
 
     async def _monitor_trade(self, sym):
@@ -1937,23 +1749,6 @@ class ImbalanceBot:
             self.symbols,
         )
 
-    def _ensure_short_features_after_warmup(self, sym, bar5):
-        if not bar5:
-            return
-        tr_history = self.tr_history_5m.get(sym)
-        tr_value = tr_history[-1] if tr_history else None
-        if tr_value is None:
-            return
-
-        short_features = self._calculate_ml_features_short_5m(
-            sym, bar5, tr_value, update_buffers=False
-        )
-        if short_features is None:
-            return
-
-        p_short = self._predict_short_probability_5m(short_features)
-        self.last_short_probability[sym] = p_short
-        self._store_short_features(sym, short_features, p_short)
 
     async def _warmup_history(self):
         if not self.symbols:
@@ -1993,8 +1788,6 @@ class ImbalanceBot:
                     continue
                 await self._handle_kline_1m(sym, bar1, is_warmup=True)
 
-            if parsed_candles_5m:
-                self._ensure_short_features_after_warmup(sym, parsed_candles_5m[-1])
 
         print("[WARMUP] Finalizado. Iniciando WebSocket en modo live.")
 
@@ -2101,7 +1894,6 @@ class ImbalanceBot:
         now_ts = time.time()
 
         if is_closed:
-            closes_hist.append(close_price)
             high_hist = self.high_history.setdefault(sym, deque(maxlen=INIT_CANDLES))
             low_hist = self.low_history.setdefault(sym, deque(maxlen=INIT_CANDLES))
             high_hist.append(high_val)
@@ -2126,6 +1918,7 @@ class ImbalanceBot:
             self.prev_close_1m[sym] = close_price
 
             debug_entry = self._last_debug.setdefault(sym, {})
+            debug_entry.update({"ema9_prev": self.ema9.get(sym), "ema26_prev": self.ema26.get(sym)})
 
             if not is_warmup:
                 self._debug_state(
@@ -2167,11 +1960,11 @@ class ImbalanceBot:
             signal = self.get_ml_signal_for_latest_bar(
                 sym, bar_payload, tr, is_warmup=is_warmup
             )
+            closes_hist.append(close_price)
             if signal:
                 debug_entry.update(
                     {
                         "p_long": signal.get("p_long"),
-                        "p_short": signal.get("p_short"),
                     }
                 )
 
@@ -2243,6 +2036,7 @@ class ImbalanceBot:
         self.ema9_5m[sym] = ema9_new
         self.ema26_5m[sym] = ema26_new
         self.ema50_5m[sym] = ema50_new
+        self.ema26_5m_slope[sym] = ema26_new - prev26_5 if prev26_5 is not None else 0.0
         hist9 = self.ema9_5m_hist.setdefault(sym, deque(maxlen=2))
         hist9.append(ema9_new)
 
@@ -2261,56 +2055,6 @@ class ImbalanceBot:
         self.atr_values[sym] = atr
         self.atr_pct_values[sym] = atr / close_5m if close_5m else 0.0
         self.prev_close_5m[sym] = close_5m
-
-        short_features = self._calculate_ml_features_short_5m(
-            sym,
-            {
-                "open": open_5m,
-                "high": high_5m,
-                "low": low_5m,
-                "close": close_5m,
-                "volume": volume_5m,
-                "taker_buy_base_volume": taker_buy_volume_5m,
-                "ema26_5m": self.ema26_5m.get(sym),
-                "atr5m": atr,
-            },
-            tr,
-        )
-
-        if short_features is not None:
-            p_short = self._predict_short_probability_5m(short_features)
-            self.last_short_probability[sym] = p_short
-            short_snapshot = self._store_short_features(sym, short_features, p_short)
-
-            if (
-                not is_warmup
-                and atr > 0
-                and p_short >= SHORT_PROBA_THRESHOLD
-                and p_short > 0
-            ):
-                entry_price = close_5m
-                tp_price = entry_price - SHORT_TP_ATR_MULT * atr
-                sl_price = entry_price + SHORT_SL_ATR_MULT * atr
-                now_ts = time.time()
-                task = asyncio.create_task(
-                    place_futures_order_async(
-                        self.client,
-                        self,
-                        sym,
-                        "short",
-                        entry_price,
-                        sl_price,
-                        tp_price,
-                        atr1m=self.atr_values_1m.get(sym),
-                    )
-                )
-                self._track_order_task(task, sym, now_ts)
-
-            if not is_warmup:
-                print(
-                    datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                    _format_ml_short_features_line(sym, short_snapshot),
-                )
 
         if not is_warmup:
             print(
