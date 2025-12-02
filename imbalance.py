@@ -114,23 +114,33 @@ LONG_MODEL_PATH = Path(__file__).with_name("ml_model_tp.pkl")
 
 
 def _format_ml_features_line(symbol: str, features: dict) -> str:
-    """Return a human readable representation of the ML features."""
+    """Return a human readable representation of all ML features."""
 
     def _fmt(value):
         try:
-            return f"{float(value):.4f}"
+            return f"{float(value):.6f}"
         except (TypeError, ValueError):
             return "nan"
 
-    return (
-        f"[ML-FEATURES] {symbol} | "
-        f"ATR5m={_fmt(features.get('ATR5m'))}, "
-        f"ATR1m={_fmt(features.get('ATR1m'))}, "
-        f"vol_ratio={_fmt(features.get('vol_ratio'))}, "
-        f"dist_fast_1m={_fmt(features.get('dist_fast_1m'))}, "
-        f"dist_slow_5m={_fmt(features.get('dist_slow_5m'))}, "
-        f"p_long={_fmt(features.get('p_long'))}"
-    )
+    if not isinstance(features, dict) or not features:
+        return f"[ML-FEATURES] {symbol} | sin datos"
+
+    pairs = [f"{name}={_fmt(features.get(name))}" for name in FEATURE_COLS]
+    if "p_long" in features:
+        pairs.append(f"p_long={_fmt(features.get('p_long'))}")
+
+    lines = []
+    chunk = []
+    for idx, pair in enumerate(pairs, start=1):
+        chunk.append(pair)
+        if idx % 6 == 0:
+            lines.append(", ".join(chunk))
+            chunk = []
+    if chunk:
+        lines.append(", ".join(chunk))
+
+    header = f"[ML-FEATURES] {symbol}"
+    return header + "\n" + "\n".join(lines)
 
 
 def _normalize_class_label(label) -> str:
@@ -944,10 +954,14 @@ class ImbalanceBot:
             f"ATR5m: {atr_5m_str}",
         ]
 
+        now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
+        print(now_str, " ".join(log_parts))
+
         ml_features = last.get("ml_features")
         if isinstance(ml_features, dict):
-            log_parts.append(_format_ml_features_line(sym, ml_features))
-        print(datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), " ".join(log_parts))
+            features_report = _format_ml_features_line(sym, ml_features)
+            for line in features_report.splitlines():
+                print(now_str, line)
 
     def _get_feature_buffers(self, sym):
         state = self.ml_feature_state.get(sym)
@@ -1860,14 +1874,16 @@ class ImbalanceBot:
         ema26_tmp = None
         ema50_tmp = None
         closes_hist = self.closes_history.setdefault(sym, deque(maxlen=INIT_CANDLES))
-        if len(closes_hist) >= required:
+        previous_closes = list(closes_hist)
+        history_with_current = previous_closes + [close_price]
+        if len(history_with_current) >= required:
             prev_ema9 = self.ema9.get(sym)
             prev_ema26 = self.ema26.get(sym)
             prev_ema50 = self.ema50.get(sym)
             if prev_ema9 is None:
-                prev_ema9 = sum(list(closes_hist)[-EMA_PERIOD:]) / EMA_PERIOD
-            if prev_ema26 is None and len(closes_hist) >= 26:
-                prev_ema26 = sum(list(closes_hist)[-26:]) / 26
+                prev_ema9 = sum(history_with_current[-EMA_PERIOD:]) / EMA_PERIOD
+            if prev_ema26 is None and len(history_with_current) >= 26:
+                prev_ema26 = sum(history_with_current[-26:]) / 26
             ema9_tmp = close_price * (2 / 10) + prev_ema9 * (1 - 2 / 10)
             if prev_ema26 is not None:
                 ema26_tmp = close_price * (2 / 27) + prev_ema26 * (1 - 2 / 27)
@@ -1888,7 +1904,9 @@ class ImbalanceBot:
                 ema26_1m=ema26_tmp,
             )
 
-        if len(closes_hist) < required:
+        closes_hist.append(close_price)
+
+        if len(history_with_current) < required:
             return
 
         now_ts = time.time()
@@ -1960,7 +1978,6 @@ class ImbalanceBot:
             signal = self.get_ml_signal_for_latest_bar(
                 sym, bar_payload, tr, is_warmup=is_warmup
             )
-            closes_hist.append(close_price)
             if signal:
                 debug_entry.update(
                     {
