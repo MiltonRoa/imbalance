@@ -63,26 +63,34 @@ LEVERAGE = 30
 RISK_PER_TRADE = Decimal("2")
 
 FEATURE_COLS = [
+    "atr5m",
     "ATR1m",
-    "ATR5m",
-    "atr_ratio_1m_5m",
     "ATR5m_z",
+    "atr_ratio_1m_5m",
     "body_pct",
     "wick_balance",
+    "body_to_atr5m",
+    "range_to_atr5m",
     "body_pct_lag1",
     "body_pct_lag2",
     "body_pct_lag3",
     "wick_balance_lag1",
     "wick_balance_lag2",
     "wick_balance_lag3",
-    "mom1",
-    "mom2",
-    "mom3",
+    "body_dir",
+    "body_dir_lag1",
+    "body_dir_lag2",
+    "body_dir_lag3",
+    "close_lag1",
+    "close_lag2",
+    "close_lag3",
     "mom1_to_atr5m",
     "mom2_to_atr5m",
     "mom3_to_atr5m",
     "ret_log1",
     "ret_log3",
+    "close_rel_high10",
+    "close_rel_low10",
     "dist_fast_1m",
     "dist_slow_1m",
     "slope_fast_1m",
@@ -90,10 +98,11 @@ FEATURE_COLS = [
     "dist_slow_5m",
     "slope_slow_5m",
     "vol_ratio",
-    "CVD",
     "CVD_z",
     "taker_buy_ratio",
     "taker_buy_imbalance",
+    "hour",
+    "dayofweek",
     "hour_sin",
     "hour_cos",
     "dow_sin",
@@ -111,7 +120,8 @@ FEATURE_VOLUME_WINDOW = 20
 FEATURE_BODY_WINDOW = 10
 FEATURE_CLOSE_WINDOW = 120
 FEATURE_ATR_WINDOW = 200
-LONG_MODEL_PATH = Path(__file__).with_name("ml_model_tp.pkl")
+LONG_MODEL_PATH = Path(__file__).with_name("model_long_1m_v2.pkl")
+TINY_VALUE = 1e-8
 
 
 def _format_ml_features_line(symbol: str, features: dict) -> str:
@@ -798,6 +808,7 @@ class ImbalanceBot:
 
         # Historial de cierres de velas 1m por símbolo
         self.closes_history = {}
+        self.close_history = self.closes_history
         self.high_history = {}
         self.low_history = {}
         # Últimos valores OHLC de vela 5m cerrada
@@ -811,6 +822,7 @@ class ImbalanceBot:
         self.ema9_5m = {}
         self.ema26_5m = {}
         self.ema50_5m = {}
+        self.prev_ema50_5m = {}
         self.ema9_5m_hist = {}
         self.ema26_5m_slope = {}
 
@@ -826,6 +838,7 @@ class ImbalanceBot:
         # Historial de microestructura
         self.body_pct_history = {}
         self.wick_balance_history = {}
+        self.body_dir_history = {}
 
         # Historial de volumen y CVD
         self.volume_history = {}
@@ -1018,10 +1031,10 @@ class ImbalanceBot:
         if tr_value is None:
             return None
 
+        tiny = TINY_VALUE
+
         atr5m = float(bar.get("atr5m") or 0.0)
         atr1m = float(self.atr_values_1m.get(sym) or 0.0)
-        if atr5m <= 0:
-            return None
 
         atr_history = self.atr_history_5m.setdefault(
             sym, deque(maxlen=FEATURE_ATR5M_Z_WINDOW)
@@ -1044,51 +1057,113 @@ class ImbalanceBot:
         high_val = float(bar.get("high", 0.0))
         low_val = float(bar.get("low", 0.0))
 
-        body = abs(close_price - open_val)
-        upper_wick = high_val - max(open_val, close_price)
-        lower_wick = min(open_val, close_price) - low_val
         range_val = high_val - low_val
-        body_pct = body / range_val if range_val else 0.0
-        wick_balance = lower_wick - upper_wick
+        range_den = max(range_val, tiny)
+        body_pct = (close_price - open_val) / range_den
+        mid_body = (close_price + open_val) / 2
+        mid_range = (high_val + low_val) / 2
+        wick_balance = (mid_body - mid_range) / range_den
+        body_to_atr5m = abs(close_price - open_val) / max(atr5m, tiny)
+        range_to_atr5m = range_val / max(atr5m, tiny)
+        body_dir = 1 if close_price > open_val else -1 if close_price < open_val else 0
 
         body_hist = self.body_pct_history.setdefault(sym, deque(maxlen=FEATURE_BODY_WINDOW))
         wick_hist = self.wick_balance_history.setdefault(
             sym, deque(maxlen=FEATURE_BODY_WINDOW)
         )
+        body_dir_hist = self.body_dir_history.setdefault(
+            sym, deque(maxlen=FEATURE_BODY_WINDOW)
+        )
+
         body_pct_lags = list(body_hist)[-3:]
         wick_lags = list(wick_hist)[-3:]
+        body_dir_lags = list(body_dir_hist)[-3:]
+
         body_hist.append(body_pct)
         wick_hist.append(wick_balance)
+        body_dir_hist.append(body_dir)
 
-        closes = list(self.closes_history.get(sym, []))
-        close_lag1 = closes[-1] if len(closes) >= 1 else close_price
-        close_lag2 = closes[-2] if len(closes) >= 2 else close_price
-        close_lag3 = closes[-3] if len(closes) >= 3 else close_price
-        mom1 = close_price - close_lag1
-        mom2 = close_price - close_lag2
-        mom3 = close_price - close_lag3
-        mom1_to_atr5m = mom1 / atr5m if atr5m else 0.0
-        mom2_to_atr5m = mom2 / atr5m if atr5m else 0.0
-        mom3_to_atr5m = mom3 / atr5m if atr5m else 0.0
-        ret_log1 = math.log(close_price / close_lag1) if close_lag1 else 0.0
-        ret_log3 = math.log(close_price / close_lag3) if close_lag3 else 0.0
+        close_hist = self.closes_history.setdefault(sym, deque(maxlen=FEATURE_CLOSE_WINDOW))
+        close_hist_list = list(close_hist)
+        if close_hist_list and close_hist_list[-1] == close_price:
+            close_hist_list = close_hist_list[:-1]
+        close_lag1 = close_hist_list[-1] if len(close_hist_list) >= 1 else close_price
+        close_lag2 = close_hist_list[-2] if len(close_hist_list) >= 2 else close_price
+        close_lag3 = close_hist_list[-3] if len(close_hist_list) >= 3 else close_price
+        if not close_hist or close_hist[-1] != close_price:
+            close_hist.append(close_price)
 
-        dist_fast_1m = (close_price - ema_fast) / atr5m if ema_fast and atr5m else 0.0
-        dist_slow_1m = (close_price - ema_slow) / atr5m if ema_slow and atr5m else 0.0
-        slope_fast_1m = ema_fast - prev_ema_fast if prev_ema_fast is not None else 0.0
-        slope_slow_1m = ema_slow - prev_ema_slow if prev_ema_slow is not None else 0.0
+        high_hist = self.high_history.setdefault(sym, deque(maxlen=FEATURE_CLOSE_WINDOW))
+        low_hist = self.low_history.setdefault(sym, deque(maxlen=FEATURE_CLOSE_WINDOW))
+        if not high_hist or high_hist[-1] != high_val:
+            high_hist.append(high_val)
+        if not low_hist or low_hist[-1] != low_val:
+            low_hist.append(low_val)
 
-        ema26_5m = bar.get("ema26_5m")
-        slope_slow_5m = self.ema26_5m_slope.get(sym, 0.0)
-        dist_slow_5m = (close_price - ema26_5m) / atr5m if ema26_5m and atr5m else 0.0
+        last_highs = list(high_hist)[-10:]
+        last_lows = list(low_hist)[-10:]
 
-        vol_hist = self.volume_history.setdefault(sym, deque(maxlen=FEATURE_VOLUME_WINDOW * 2))
+        mom1_to_atr5m = (close_price - close_lag1) / max(atr5m, tiny)
+        mom2_to_atr5m = (close_price - close_lag2) / max(atr5m, tiny)
+        mom3_to_atr5m = (close_price - close_lag3) / max(atr5m, tiny)
+        ret_log1 = (
+            math.log(close_price / close_lag1)
+            if close_price > 0 and close_lag1 > 0
+            else 0.0
+        )
+        ret_log3 = (
+            math.log(close_price / close_lag3)
+            if close_price > 0 and close_lag3 > 0
+            else 0.0
+        )
+
+        close_rel_high10 = (
+            (close_price - max(last_highs)) / max(atr5m, tiny) if last_highs else 0.0
+        )
+        close_rel_low10 = (
+            (close_price - min(last_lows)) / max(atr5m, tiny) if last_lows else 0.0
+        )
+
+        dist_fast_1m = (
+            (close_price - ema_fast) / max(atr5m, tiny)
+            if ema_fast is not None
+            else 0.0
+        )
+        dist_slow_1m = (
+            (close_price - ema_slow) / max(atr5m, tiny)
+            if ema_slow is not None
+            else 0.0
+        )
+        slope_fast_1m = (
+            (ema_fast - prev_ema_fast) / max(atr5m, tiny)
+            if prev_ema_fast is not None and ema_fast is not None
+            else 0.0
+        )
+        slope_slow_1m = (
+            (ema_slow - prev_ema_slow) / max(atr5m, tiny)
+            if prev_ema_slow is not None and ema_slow is not None
+            else 0.0
+        )
+
+        ema_slow_5m = self.ema50_5m.get(sym)
+        prev_ema_slow_5m = self.prev_ema50_5m.get(sym)
+        dist_slow_5m = (
+            (close_price - ema_slow_5m) / max(atr5m, tiny)
+            if ema_slow_5m is not None
+            else 0.0
+        )
+        slope_slow_5m = (
+            (ema_slow_5m - prev_ema_slow_5m) / max(atr5m, tiny)
+            if ema_slow_5m is not None and prev_ema_slow_5m is not None
+            else 0.0
+        )
+
+        vol_hist = self.volume_history.setdefault(sym, deque(maxlen=FEATURE_VOLUME_WINDOW))
         vol_hist.append(volume)
         if len(vol_hist) < FEATURE_VOLUME_WINDOW:
             vol_ratio = 0.0
         else:
-            recent_vol = list(vol_hist)[-FEATURE_VOLUME_WINDOW:]
-            vol_ma = sum(recent_vol) / FEATURE_VOLUME_WINDOW
+            vol_ma = sum(vol_hist) / FEATURE_VOLUME_WINDOW
             vol_ratio = volume / vol_ma if vol_ma else 0.0
 
         cvd_delta = taker_buy - taker_sell
@@ -1096,20 +1171,17 @@ class ImbalanceBot:
         self.cvd_cumulative[sym] = cumulative
         cvd_hist = self.cvd_history.setdefault(sym, deque(maxlen=FEATURE_CVD_WINDOW))
         cvd_hist.append(cumulative)
-        if len(cvd_hist) < 2:
-            cvd_z = 0.0
-        else:
-            mean_cvd = sum(cvd_hist) / len(cvd_hist)
-            var_cvd = (
-                sum((v - mean_cvd) ** 2 for v in cvd_hist) / (len(cvd_hist) - 1)
-            )
-            std_cvd = math.sqrt(var_cvd) if var_cvd > 0 else 0.0
-            cvd_z = (cvd_hist[-1] - mean_cvd) / std_cvd if std_cvd else 0.0
+        cvd_z = _rolling_zscore(cvd_hist, FEATURE_CVD_WINDOW)
 
-        taker_buy_ratio = taker_buy / volume if volume else 0.0
-        taker_buy_imbalance = (taker_buy - taker_sell) / (volume + 1e-7)
+        taker_buy_ratio = taker_buy / max(volume, tiny)
+        taker_buy_imbalance = (taker_buy - taker_sell) / max(volume, tiny)
 
-        ts = bar.get("open_time_local") or datetime.now(LOCAL_TZ)
+        close_time = bar.get("close_time")
+        ts = (
+            datetime.fromtimestamp(close_time / 1000, tz=LOCAL_TZ)
+            if close_time
+            else datetime.now(LOCAL_TZ)
+        )
         hour = ts.hour
         dow = ts.weekday()
         hour_sin = math.sin(2 * math.pi * hour / 24)
@@ -1117,27 +1189,35 @@ class ImbalanceBot:
         dow_sin = math.sin(2 * math.pi * dow / 7)
         dow_cos = math.cos(2 * math.pi * dow / 7)
 
-        return {
+        features = {
+            "atr5m": atr5m,
             "ATR1m": atr1m,
-            "ATR5m": atr5m,
-            "atr_ratio_1m_5m": atr1m / atr5m if atr5m else 0.0,
             "ATR5m_z": atr5m_z,
+            "atr_ratio_1m_5m": atr1m / atr5m if atr5m > 0 else 0.0,
             "body_pct": body_pct,
             "wick_balance": wick_balance,
+            "body_to_atr5m": body_to_atr5m,
+            "range_to_atr5m": range_to_atr5m,
             "body_pct_lag1": body_pct_lags[-1] if len(body_pct_lags) >= 1 else 0.0,
             "body_pct_lag2": body_pct_lags[-2] if len(body_pct_lags) >= 2 else 0.0,
             "body_pct_lag3": body_pct_lags[-3] if len(body_pct_lags) >= 3 else 0.0,
             "wick_balance_lag1": wick_lags[-1] if len(wick_lags) >= 1 else 0.0,
             "wick_balance_lag2": wick_lags[-2] if len(wick_lags) >= 2 else 0.0,
             "wick_balance_lag3": wick_lags[-3] if len(wick_lags) >= 3 else 0.0,
-            "mom1": mom1,
-            "mom2": mom2,
-            "mom3": mom3,
+            "body_dir": body_dir,
+            "body_dir_lag1": body_dir_lags[-1] if len(body_dir_lags) >= 1 else 0.0,
+            "body_dir_lag2": body_dir_lags[-2] if len(body_dir_lags) >= 2 else 0.0,
+            "body_dir_lag3": body_dir_lags[-3] if len(body_dir_lags) >= 3 else 0.0,
+            "close_lag1": close_lag1,
+            "close_lag2": close_lag2,
+            "close_lag3": close_lag3,
             "mom1_to_atr5m": mom1_to_atr5m,
             "mom2_to_atr5m": mom2_to_atr5m,
             "mom3_to_atr5m": mom3_to_atr5m,
             "ret_log1": ret_log1,
             "ret_log3": ret_log3,
+            "close_rel_high10": close_rel_high10,
+            "close_rel_low10": close_rel_low10,
             "dist_fast_1m": dist_fast_1m,
             "dist_slow_1m": dist_slow_1m,
             "slope_fast_1m": slope_fast_1m,
@@ -1145,10 +1225,11 @@ class ImbalanceBot:
             "dist_slow_5m": dist_slow_5m,
             "slope_slow_5m": slope_slow_5m,
             "vol_ratio": vol_ratio,
-            "CVD": cumulative,
             "CVD_z": cvd_z,
             "taker_buy_ratio": taker_buy_ratio,
             "taker_buy_imbalance": taker_buy_imbalance,
+            "hour": hour,
+            "dayofweek": dow,
             "hour_sin": hour_sin,
             "hour_cos": hour_cos,
             "dow_sin": dow_sin,
@@ -1156,8 +1237,13 @@ class ImbalanceBot:
             "close_price": close_price,
         }
 
+        for key in FEATURE_COLS:
+            features.setdefault(key, 0.0)
 
-    def _predict_probability(self, model, feature_vector, columns):
+        return features
+
+
+    def _predict_probability(self, model, features, columns=None):
         if model is None:
             return None
 
@@ -1180,9 +1266,18 @@ class ImbalanceBot:
             if not hasattr(model, "predict_proba"):
                 return None
 
-            x = np.array([feature_vector], dtype=float)
-            x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
-            x_df = pd.DataFrame(x, columns=columns)
+            if not isinstance(features, dict):
+                columns = columns or FEATURE_COLS
+                try:
+                    features = {name: value for name, value in zip(columns, features)}
+                except Exception:
+                    return None
+
+            for key in FEATURE_COLS:
+                features.setdefault(key, 0.0)
+
+            x = [features[name] for name in FEATURE_COLS]
+            x_df = pd.DataFrame([x], columns=FEATURE_COLS)
             proba = model.predict_proba(x_df)
             row = proba[0]
             classes = getattr(model, "classes_", None)
@@ -1202,8 +1297,7 @@ class ImbalanceBot:
             return None
 
     def _predict_long_probability(self, features):
-        feature_vector = [features.get(col, 0.0) for col in FEATURE_COLS]
-        proba = self._predict_probability(self.ml_model_long, feature_vector, FEATURE_COLS)
+        proba = self._predict_probability(self.ml_model_long, features)
         return proba if proba is not None else 0.0
 
     def get_ml_signal_for_latest_bar(self, sym, bar, tr_value, is_warmup=False):
@@ -1243,7 +1337,7 @@ class ImbalanceBot:
             return None
 
         entry_price = features["close_price"]
-        atr5m = features["ATR5m"]
+        atr5m = features["atr5m"]
         tp_price = entry_price + LONG_TP_ATR_MULT * atr5m
         sl_price = entry_price - LONG_SL_ATR_MULT * atr5m
 
@@ -1755,6 +1849,7 @@ class ImbalanceBot:
             s: self.closes_history.get(s, deque(maxlen=INIT_CANDLES))
             for s in self.symbols
         }
+        self.close_history = self.closes_history
         self.high_history = {
             s: self.high_history.get(s, deque(maxlen=INIT_CANDLES))
             for s in self.symbols
@@ -1991,6 +2086,7 @@ class ImbalanceBot:
                 "taker_buy_base_volume": taker_buy_volume,
                 "ema26_5m": self.ema26_5m.get(sym),
                 "atr5m": self.atr_values.get(sym),
+                "close_time": close_time,
                 "open_time_local": open_time_local,
             }
 
@@ -2056,6 +2152,7 @@ class ImbalanceBot:
         prev9_5 = self.ema9_5m.get(sym)
         prev26_5 = self.ema26_5m.get(sym)
         prev50_5 = self.ema50_5m.get(sym)
+        self.prev_ema50_5m[sym] = prev50_5
         ema9_new = (
             close_5m if prev9_5 is None else close_5m * (2 / 10) + prev9_5 * (1 - 2 / 10)
         )
