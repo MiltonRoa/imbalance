@@ -6,7 +6,7 @@ from decimal import Decimal
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from collections import deque
+from collections import deque, defaultdict
 from typing import Deque
 import os
 import sys
@@ -826,7 +826,7 @@ class ImbalanceBot:
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m = {}
         self.prev_close_5m = {}
-        self.atr_history_5m = {}
+        self.atr5m_history = defaultdict(lambda: deque(maxlen=300))
 
         # Historial de True Range para ATR de 1 minuto
         self.tr_history_1m = {}
@@ -1079,18 +1079,18 @@ class ImbalanceBot:
         atr5m = float(bar.get("atr5m") or 0.0)
         atr1m = float(self.atr_values_1m.get(sym) or 0.0)
 
-        atr_history = self.atr_history_5m.setdefault(
-            sym, deque(maxlen=FEATURE_ATR5M_Z_WINDOW)
-        )
-        atr_history.append(atr5m)
-        atr_mean = sum(atr_history) / len(atr_history) if atr_history else 0.0
-        atr_var = (
-            sum((v - atr_mean) ** 2 for v in atr_history) / (len(atr_history) - 1)
-            if len(atr_history) > 1
-            else 0.0
-        )
-        atr_std = math.sqrt(atr_var) if atr_var > 0 else 0.0
-        atr5m_z = (atr5m - atr_mean) / atr_std if atr_std else 0.0
+        atr5m_history = self.atr5m_history[sym]
+        atr5m_history.append(atr5m)
+        if len(atr5m_history) >= FEATURE_ATR5M_Z_WINDOW:
+            arr = _np.array(list(atr5m_history)[-FEATURE_ATR5M_Z_WINDOW:])
+            atr5m_mean = arr.mean()
+            atr5m_std = arr.std()
+            if atr5m_std > 0:
+                atr5m_z = (atr5m - atr5m_mean) / atr5m_std
+            else:
+                atr5m_z = 0.0
+        else:
+            atr5m_z = 0.0
 
         volume = float(bar.get("volume", 0.0))
         taker_buy = float(bar.get("taker_buy_base_volume", 0.0))
