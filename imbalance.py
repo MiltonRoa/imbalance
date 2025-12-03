@@ -973,10 +973,17 @@ class ImbalanceBot:
 
         ml_features = last.get("ml_features")
         if isinstance(ml_features, dict):
-            self._log_features_if_new(sym, ml_features, force_print=True)
+            features_report = _format_ml_features_line(sym, ml_features)
+            for line in features_report.splitlines():
+                print(now_str, line)
 
     def _log_features_if_new(
-        self, sym: str, feature_snapshot: dict, is_warmup: bool = False, force_print: bool = False
+        self,
+        sym: str,
+        feature_snapshot: dict,
+        is_warmup: bool = False,
+        force_print: bool = False,
+        print_features: bool = True,
     ):
         """Imprime los *features* en consola solo cuando cambian.
 
@@ -1002,6 +1009,9 @@ class ImbalanceBot:
 
         if close_time is not None:
             self.last_feature_log[sym] = close_time
+
+        if not print_features:
+            return
 
         now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
         features_report = _format_ml_features_line(sym, feature_snapshot)
@@ -1347,7 +1357,9 @@ class ImbalanceBot:
 
         p_long = self._predict_long_probability(features)
         feature_snapshot = {**features, "p_long": p_long, "close_time": bar.get("close_time")}
-        self._log_features_if_new(sym, feature_snapshot, is_warmup=is_warmup)
+        self._log_features_if_new(
+            sym, feature_snapshot, is_warmup=is_warmup, print_features=False
+        )
 
         if is_warmup:
             return None
@@ -2077,17 +2089,6 @@ class ImbalanceBot:
             debug_entry = self._last_debug.setdefault(sym, {})
             debug_entry.update({"ema9_prev": self.ema9.get(sym), "ema26_prev": self.ema26.get(sym)})
 
-            if not is_warmup:
-                self._debug_state(
-                    sym,
-                    close_price=close_price,
-                    open_price=open_val,
-                    high_val=high_val,
-                    low_val=low_val,
-                    ema9_1m=ema9_tmp,
-                    ema26_1m=ema26_tmp,
-                )
-
             self.ema9[sym] = ema9_tmp
             self.ema26[sym] = ema26_tmp
             self.ema50[sym] = ema50_tmp
@@ -2118,6 +2119,17 @@ class ImbalanceBot:
             signal = self.get_ml_signal_for_latest_bar(
                 sym, bar_payload, tr, is_warmup=is_warmup
             )
+
+            if not is_warmup:
+                self._debug_state(
+                    sym,
+                    close_price=close_price,
+                    open_price=open_val,
+                    high_val=high_val,
+                    low_val=low_val,
+                    ema9_1m=ema9_tmp,
+                    ema26_1m=ema26_tmp,
+                )
             if signal:
                 debug_entry.update(
                     {
