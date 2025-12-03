@@ -328,7 +328,7 @@ REFILTER_INTERVAL = 3600  # 1 hora
 LOCAL_TZ = ZoneInfo("America/Asuncion")
 
 # Número de velas iniciales para precargar datos
-INIT_CANDLES = 120
+INIT_CANDLES = 300
 
 # Periodo de la EMA de 1 minuto usada en el filtro de proximidad al precio
 EMA_PERIOD = 9
@@ -1916,10 +1916,10 @@ class ImbalanceBot:
         for sym in self.symbols:
             try:
                 candles_1m = await self.client.futures_klines(
-                    symbol=sym, interval="1m", limit=60
+                    symbol=sym, interval="1m", limit=INIT_CANDLES
                 )
                 candles_5m = await self.client.futures_klines(
-                    symbol=sym, interval="5m", limit=60
+                    symbol=sym, interval="5m", limit=INIT_CANDLES
                 )
             except Exception as exc:
                 print(
@@ -2041,17 +2041,6 @@ class ImbalanceBot:
                 close_price
                 if prev_ema50 is None
                 else close_price * (2 / 51) + prev_ema50 * (1 - 2 / 51)
-            )
-
-        if not is_closed and not is_warmup:
-            self._debug_state(
-                sym,
-                close_price=close_price,
-                open_price=open_val,
-                high_val=high_val,
-                low_val=low_val,
-                ema9_1m=ema9_tmp,
-                ema26_1m=ema26_tmp,
             )
 
         closes_hist.append(close_price)
