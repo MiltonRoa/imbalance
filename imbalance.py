@@ -1070,6 +1070,7 @@ class ImbalanceBot:
         ema_slow,
         prev_ema_fast,
         prev_ema_slow,
+        is_warmup=False,
     ):
         if tr_value is None:
             return None
@@ -1080,9 +1081,14 @@ class ImbalanceBot:
         atr1m = float(self.atr_values_1m.get(sym) or 0.0)
 
         atr5m_history = self.atr5m_history[sym]
-        atr5m_history.append(atr5m)
-        if len(atr5m_history) >= FEATURE_ATR5M_Z_WINDOW:
-            arr = _np.array(list(atr5m_history)[-FEATURE_ATR5M_Z_WINDOW:])
+        if is_warmup:
+            atr_window = list(atr5m_history) + [atr5m]
+        else:
+            atr5m_history.append(atr5m)
+            atr_window = list(atr5m_history)
+
+        if len(atr_window) >= FEATURE_ATR5M_Z_WINDOW:
+            arr = _np.array(atr_window[-FEATURE_ATR5M_Z_WINDOW:])
             atr5m_mean = arr.mean()
             atr5m_std = arr.std()
             if atr5m_std > 0:
@@ -1352,7 +1358,14 @@ class ImbalanceBot:
         prev_fast = self._last_debug.get(sym, {}).get("ema9_prev")
         prev_slow = self._last_debug.get(sym, {}).get("ema26_prev")
         features = self._build_feature_context(
-            sym, bar, tr_value, ema_fast, ema_slow, prev_fast, prev_slow
+            sym,
+            bar,
+            tr_value,
+            ema_fast,
+            ema_slow,
+            prev_fast,
+            prev_slow,
+            is_warmup=is_warmup,
         )
         if features is None:
             return None
@@ -1954,6 +1967,27 @@ class ImbalanceBot:
                     continue
                 parsed_candles_5m.append(bar5)
                 await self._handle_kline_5m(sym, bar5, is_warmup=True)
+
+            atr5m_history = self.atr5m_history[sym]
+            atr5m_history.clear()
+            tr_buffer = deque(maxlen=ATR_PERIOD)
+            prev_close_5m = None
+            for bar5 in parsed_candles_5m:
+                high_5m = float(bar5.get("high", 0))
+                low_5m = float(bar5.get("low", 0))
+                close_5m = float(bar5.get("close", 0))
+                if prev_close_5m is not None:
+                    tr_val = max(
+                        high_5m - low_5m,
+                        abs(high_5m - prev_close_5m),
+                        abs(low_5m - prev_close_5m),
+                    )
+                else:
+                    tr_val = high_5m - low_5m
+                tr_buffer.append(tr_val)
+                atr5m_value = sum(tr_buffer) / len(tr_buffer)
+                atr5m_history.append(atr5m_value)
+                prev_close_5m = close_5m
 
             for candle in candles_1m:
                 bar1 = self._parse_rest_kline(candle)
