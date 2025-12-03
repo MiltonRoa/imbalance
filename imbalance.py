@@ -907,6 +907,7 @@ class ImbalanceBot:
         low_val=None,
         ema9_1m=None,
         ema26_1m=None,
+        print_output: bool = True,
     ):
         """Imprime los valores actuales de los indicadores principales."""
         previous_values = self._last_debug.get(sym, {})
@@ -963,19 +964,20 @@ class ImbalanceBot:
         close_str = f"{close_price:.6f}" if close_price is not None else "None"
         atr_5m_str = f"{atr_5m:.6f}"
 
-        log_parts = [
-            f"[DEBUG_reader] Close1m: {close_str}",
-            f"ATR5m: {atr_5m_str}",
-        ]
+        if print_output:
+            log_parts = [
+                f"[DEBUG_reader] Close1m: {close_str}",
+                f"ATR5m: {atr_5m_str}",
+            ]
 
-        now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
-        print(now_str, " ".join(log_parts))
+            now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
+            print(now_str, " ".join(log_parts))
 
-        ml_features = last.get("ml_features")
-        if isinstance(ml_features, dict):
-            features_report = _format_ml_features_line(sym, ml_features)
-            for line in features_report.splitlines():
-                print(now_str, line)
+            ml_features = last.get("ml_features")
+            if isinstance(ml_features, dict):
+                features_report = _format_ml_features_line(sym, ml_features)
+                for line in features_report.splitlines():
+                    print(now_str, line)
 
     def _log_features_if_new(
         self,
@@ -2129,6 +2131,7 @@ class ImbalanceBot:
                     low_val=low_val,
                     ema9_1m=ema9_tmp,
                     ema26_1m=ema26_tmp,
+                    print_output=False,
                 )
             if signal:
                 debug_entry.update(
@@ -2185,7 +2188,7 @@ class ImbalanceBot:
             }
         )
         if not is_warmup:
-            self._debug_state(sym)
+            self._debug_state(sym, print_output=False)
         prev9_5 = self.ema9_5m.get(sym)
         prev26_5 = self.ema26_5m.get(sym)
         prev50_5 = self.ema50_5m.get(sym)
@@ -2288,8 +2291,9 @@ class ImbalanceBot:
             elif f"@kline_5m" in stream:
                 bar5 = self._parse_ws_kline(data.get("k", {}))
                 await self._handle_kline_5m(sym, bar5, is_warmup=False)
-            else:
-                self._debug_state(sym)
+
+            # Imprime siempre los últimos valores conocidos para el símbolo
+            self._debug_state(sym)
 
 
 if __name__ == "__main__":
