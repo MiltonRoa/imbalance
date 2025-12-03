@@ -1387,11 +1387,13 @@ class ImbalanceBot:
         if sym in self.active_trades:
             return None
 
-        if not (
-            p_long >= LONG_PROBA_THRESHOLD
-            and features.get("vol_ratio", 0.0) > 1.0
-            and features.get("dist_fast_1m", 0.0) > 0.0
-        ):
+        if p_long is None or p_long < LONG_PROBA_THRESHOLD:
+            return None
+
+        if features["vol_ratio"] <= 1.0:
+            return None
+
+        if features["dist_fast_1m"] <= 0:
             return None
 
         entry_price = features["close_price"]
