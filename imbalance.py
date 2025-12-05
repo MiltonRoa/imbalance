@@ -113,6 +113,16 @@ LONG_PROBA_THRESHOLD = 0.60
 LONG_TP_ATR_MULT = 1.5
 LONG_SL_ATR_MULT = 1.5
 
+SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v2.pkl")
+SHORT_PROBA_BASE = 0.60
+SHORT_PROBA_PREMIUM = 0.68
+
+SHORT_TP_ATR_MULT = 1.5
+SHORT_SL_ATR_MULT = 1.5
+
+SHORT_MIN_BODY_PCT = 0.20
+SHORT_COOLDOWN_SECONDS = 300
+
 FEATURE_ATR5M_Z_WINDOW = 200
 FEATURE_CVD_WINDOW = 200
 FEATURE_VOLUME_WINDOW = 20
@@ -138,6 +148,8 @@ def _format_ml_features_line(symbol: str, features: dict) -> str:
     pairs = [f"{name}={_fmt(features.get(name))}" for name in FEATURE_COLS]
     if "p_long" in features:
         pairs.append(f"p_long={_fmt(features.get('p_long'))}")
+    if "p_short" in features:
+        pairs.append(f"p_short={_fmt(features.get('p_short'))}")
 
     lines = []
     chunk = []
@@ -862,6 +874,7 @@ class ImbalanceBot:
             if ml_model is not None
             else _load_trained_model(LONG_MODEL_PATH)
         )
+        self.ml_model_short = _load_trained_model(SHORT_MODEL_PATH)
 
         # Buffers de features por símbolo
         self.ml_feature_state = {}
@@ -1349,6 +1362,10 @@ class ImbalanceBot:
         proba = self._predict_probability(self.ml_model_long, features)
         return proba if proba is not None else 0.0
 
+    def _predict_short_probability(self, features):
+        proba = self._predict_probability(self.ml_model_short, features)
+        return proba if proba is not None else 0.0
+
     def get_ml_signal_for_latest_bar(self, sym, bar, tr_value, is_warmup=False):
         if tr_value is None or self.ml_model_long is None:
             return None
@@ -1371,7 +1388,13 @@ class ImbalanceBot:
             return None
 
         p_long = self._predict_long_probability(features)
-        feature_snapshot = {**features, "p_long": p_long, "close_time": bar.get("close_time")}
+        p_short = self._predict_short_probability(features)
+        feature_snapshot = {
+            **features,
+            "p_long": p_long,
+            "p_short": p_short,
+            "close_time": bar.get("close_time"),
+        }
         self._log_features_if_new(
             sym, feature_snapshot, is_warmup=is_warmup, print_features=False
         )
@@ -1413,6 +1436,64 @@ class ImbalanceBot:
             "sl_price": sl_price,
             "entry_time": entry_time,
             "p_long": p_long,
+            "atr5m": atr5m,
+        }
+
+    def get_ml_short_signal_for_latest_bar(self, sym, bar, features, is_warmup=False):
+        if self.ml_model_short is None:
+            return None
+
+        if not isinstance(features, dict):
+            return None
+
+        p_short = self._predict_short_probability(features)
+
+        if is_warmup:
+            return None
+
+        now_ts = time.time()
+        last_ts = self.last_signal_time.get(sym, 0)
+        if now_ts - last_ts < SHORT_COOLDOWN_SECONDS:
+            return None
+
+        active_trade = self.active_trades.get(sym)
+        if active_trade and active_trade.get("close_side") == Client.SIDE_SELL:
+            return None
+
+        if p_short < SHORT_PROBA_BASE:
+            return None
+
+        premium_signal = p_short >= SHORT_PROBA_PREMIUM
+        if not premium_signal:
+            if features.get("vol_ratio", 0) <= 1.0:
+                return None
+            if features.get("dist_fast_1m", 0) >= 0:
+                return None
+            if features.get("CVD_z", 0) >= 0:
+                return None
+            if features.get("body_pct", 0) <= SHORT_MIN_BODY_PCT:
+                return None
+            if features.get("slope_fast_1m", 0) >= 0:
+                return None
+
+        entry_price = features.get("close_price")
+        atr5m = features.get("atr5m")
+
+        tp_price = entry_price - SHORT_TP_ATR_MULT * atr5m
+        sl_price = entry_price + SHORT_SL_ATR_MULT * atr5m
+
+        entry_time = bar.get("open_time_local")
+        if isinstance(entry_time, datetime):
+            entry_time = entry_time.isoformat()
+
+        return {
+            "symbol": sym,
+            "side": "SHORT",
+            "entry_price": entry_price,
+            "tp_price": tp_price,
+            "sl_price": sl_price,
+            "entry_time": entry_time,
+            "p_short": p_short,
             "atr5m": atr5m,
         }
 
@@ -2158,6 +2239,12 @@ class ImbalanceBot:
                 sym, bar_payload, tr, is_warmup=is_warmup
             )
 
+            features_snapshot = self._last_debug.get(sym, {}).get("ml_features")
+
+            short_signal = self.get_ml_short_signal_for_latest_bar(
+                sym, bar_payload, features_snapshot, is_warmup=is_warmup
+            )
+
             if not is_warmup:
                 self._debug_state(
                     sym,
@@ -2175,6 +2262,8 @@ class ImbalanceBot:
                         "p_long": signal.get("p_long"),
                     }
                 )
+            if features_snapshot:
+                debug_entry.update({"p_short": features_snapshot.get("p_short")})
 
             if (
                 not is_warmup
@@ -2192,6 +2281,27 @@ class ImbalanceBot:
                         signal["entry_price"],
                         signal["sl_price"],
                         signal["tp_price"],
+                        atr1m=atr_1m,
+                    )
+                )
+                self._track_order_task(task, sym, now_ts)
+
+            if (
+                not is_warmup
+                and short_signal
+                and short_signal.get("atr5m", 0) > 0
+                and short_signal.get("side", "").upper() == "SHORT"
+            ):
+                direction = short_signal["side"].lower()
+                task = asyncio.create_task(
+                    place_futures_order_async(
+                        self.client,
+                        self,
+                        sym,
+                        direction,
+                        short_signal["entry_price"],
+                        short_signal["sl_price"],
+                        short_signal["tp_price"],
                         atr1m=atr_1m,
                     )
                 )
