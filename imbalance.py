@@ -16,6 +16,7 @@ from binance import AsyncClient, BinanceAPIException, Client
 import logging
 try:
     import numpy as _np
+    import pandas as _pd
 except ImportError:  # pragma: no cover - entorno sin numpy
     class _NumpyFallback:
         @staticmethod
@@ -1332,9 +1333,11 @@ class ImbalanceBot:
             for key in FEATURE_COLS:
                 features.setdefault(key, 0.0)
 
-            x = [features[name] for name in FEATURE_COLS]
-            x_arr = _np.array([x], dtype=float)
-            proba = model.predict_proba(x_arr)
+            # Construimos un DataFrame con nombres de columnas para evitar el warning
+            row_dict = {name: features[name] for name in FEATURE_COLS}
+            x_df = _pd.DataFrame([row_dict], columns=FEATURE_COLS)
+
+            proba = model.predict_proba(x_df)
             row = proba[0]
             classes = getattr(model, "classes_", None)
             idx_class_1 = None
