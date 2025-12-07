@@ -53,7 +53,7 @@ def _base_bot(sym='TESTUSDT'):
 def test_generates_long_signal_when_conditions_met():
     sym = 'TESTUSDT'
     bot = _base_bot(sym)
-    bot.ml_model_long = DummyModel([0.1, 0.8])
+    bot.ml_model_long = DummyModel([0.05, 0.95])
     bot._last_debug[sym] = {'ema9_prev': 99.5, 'ema26_prev': 99.0}
     bar = {
         'open': 101.0,
