@@ -100,15 +100,9 @@ FEATURE_COLS = [
     "CVD_z",
     "taker_buy_ratio",
     "taker_buy_imbalance",
-    "hour",
-    "dayofweek",
-    "hour_sin",
-    "hour_cos",
-    "dow_sin",
-    "dow_cos",
 ]
 
-LONG_PROBA_THRESHOLD = 0.60
+LONG_PROBA_THRESHOLD = 0.90
 
 LONG_TP_ATR_MULT = 1.5
 LONG_SL_ATR_MULT = 1.5
@@ -129,7 +123,7 @@ FEATURE_VOLUME_WINDOW = 20
 FEATURE_BODY_WINDOW = 10
 FEATURE_CLOSE_WINDOW = 120
 FEATURE_ATR_WINDOW = 200
-LONG_MODEL_PATH = Path(__file__).with_name("model_long_1m_v2.pkl")
+LONG_MODEL_PATH = Path(__file__).with_name("model_long_1m_v3_lgbm.pkl")
 TINY_VALUE = 1e-8
 
 
@@ -1411,12 +1405,6 @@ class ImbalanceBot:
             return None
 
         if p_long is None or p_long < LONG_PROBA_THRESHOLD:
-            return None
-
-        if features["vol_ratio"] <= 1.0:
-            return None
-
-        if features["dist_fast_1m"] <= 0:
             return None
 
         entry_price = features["close_price"]
