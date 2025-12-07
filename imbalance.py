@@ -107,14 +107,14 @@ LONG_PROBA_THRESHOLD = 0.90
 LONG_TP_ATR_MULT = 1.5
 LONG_SL_ATR_MULT = 1.5
 
-SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v2.pkl")
-SHORT_PROBA_BASE = 0.60
-SHORT_PROBA_PREMIUM = 0.68
+SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v3_lgbm.pkl")
+
+# Umbral único para SHORT v3 (sin filtros extra)
+SHORT_PROBA_BASE = 0.90
 
 SHORT_TP_ATR_MULT = 1.5
 SHORT_SL_ATR_MULT = 1.5
 
-SHORT_MIN_BODY_PCT = 0.20
 SHORT_COOLDOWN_SECONDS = 300
 
 FEATURE_ATR5M_Z_WINDOW = 200
@@ -1448,24 +1448,15 @@ class ImbalanceBot:
         if active_trade and active_trade.get("close_side") == Client.SIDE_SELL:
             return None
 
+        # Única condición de entrada: probabilidad SHORT suficiente
         if p_short < SHORT_PROBA_BASE:
             return None
 
-        premium_signal = p_short >= SHORT_PROBA_PREMIUM
-        if not premium_signal:
-            if features.get("vol_ratio", 0) <= 1.0:
-                return None
-            if features.get("dist_fast_1m", 0) >= 0:
-                return None
-            if features.get("CVD_z", 0) >= 0:
-                return None
-            if features.get("body_pct", 0) <= SHORT_MIN_BODY_PCT:
-                return None
-            if features.get("slope_fast_1m", 0) >= 0:
-                return None
-
         entry_price = features.get("close_price")
         atr5m = features.get("atr5m")
+
+        if entry_price is None or atr5m is None:
+            return None
 
         tp_price = entry_price - SHORT_TP_ATR_MULT * atr5m
         sl_price = entry_price + SHORT_SL_ATR_MULT * atr5m
