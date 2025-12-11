@@ -508,6 +508,9 @@ async def place_futures_order_async(
                 leverage_to_use = max_leverage
             else:
                 # Si el error no es por apalancamiento, abortamos
+                await _send_telegram_message(
+                    f"⚠️ No se pudo abrir posición {signal.upper()} {sym}\nMotivo: {e}"
+                )
                 return False
         except Exception as e2:
             print(
@@ -516,6 +519,9 @@ async def place_futures_order_async(
                 sym,
                 "):",
                 e2,
+            )
+            await _send_telegram_message(
+                f"⚠️ No se pudo abrir posición {signal.upper()} {sym}\nMotivo: {e2}"
             )
             return False
 
@@ -538,6 +544,10 @@ async def place_futures_order_async(
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             f"[ERROR] Filtros no encontrados para {sym}",
+        )
+        error_msg = f"[ERROR] Filtros no encontrados para {sym}"
+        await _send_telegram_message(
+            f"⚠️ No se pudo abrir posición {signal.upper()} {sym}\nMotivo: {error_msg}"
         )
         return False
 
@@ -654,14 +664,9 @@ async def place_futures_order_async(
             "):",
             e,
         )
-        if _is_insufficient_funds_error(e):
-            await _send_telegram_message(
-                (
-                    f"⚠️ {signal.upper()} {sym}\n"
-                    "Orden no ejecutada por fondos insuficientes. "
-                    f"Qty={quantity} Entry={entry_str} TP={tp1_str} SL={sl_str}\n{features_line}"
-                )
-            )
+        await _send_telegram_message(
+            f"⚠️ No se pudo abrir posición {signal.upper()} {sym}\nError MARKET: {e}"
+        )
         return False
     except Exception as e:
         print(
@@ -671,14 +676,9 @@ async def place_futures_order_async(
             "):",
             e,
         )
-        if _is_insufficient_funds_error(e):
-            await _send_telegram_message(
-                (
-                    f"⚠️ {signal.upper()} {sym}\n"
-                    "Orden no ejecutada por fondos insuficientes. "
-                    f"Qty={quantity} Entry={entry_str} TP={tp1_str} SL={sl_str}\n{features_line}"
-                )
-            )
+        await _send_telegram_message(
+            f"⚠️ No se pudo abrir posición {signal.upper()} {sym}\nExcepción: {e}"
+        )
         return False
 
     opposite = Client.SIDE_SELL if signal == "long" else Client.SIDE_BUY
