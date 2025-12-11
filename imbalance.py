@@ -727,6 +727,8 @@ async def place_futures_order_async(
             type="STOP_MARKET",
             stopPrice=sl_price,
             closePosition=True,
+            workingType="MARK_PRICE",
+            priceProtect=True,
         )
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), "– SL programado a", sl_price
@@ -739,6 +741,8 @@ async def place_futures_order_async(
             stopPrice=tp1_price,
             quantity=tp_quantity,
             reduceOnly=True,
+            workingType="MARK_PRICE",
+            priceProtect=True,
         )
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
