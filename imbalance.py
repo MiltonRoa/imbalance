@@ -1404,6 +1404,8 @@ class ImbalanceBot:
         if now_ts - last_ts < 300:
             return None
 
+        # Solo bloqueamos si ya existe una posición abierta en este símbolo;
+        # otros pares pueden operar en paralelo.
         if sym in self.active_trades:
             return None
 
@@ -1447,8 +1449,9 @@ class ImbalanceBot:
         if now_ts - last_ts < SHORT_COOLDOWN_SECONDS:
             return None
 
-        active_trade = self.active_trades.get(sym)
-        if active_trade and active_trade.get("close_side") == Client.SIDE_SELL:
+        # Solo bloqueamos si ya existe una posición abierta en este símbolo;
+        # otros pares pueden operar en paralelo.
+        if sym in self.active_trades:
             return None
 
         # Única condición de entrada: probabilidad SHORT suficiente
@@ -2396,8 +2399,7 @@ class ImbalanceBot:
     async def _reader(self, ws):
         """
         Lee los mensajes del WebSocket de velas y procesa cada vela de 1 minuto
-        cerrada, evaluando los filtros de cuerpo, EMAs y posición en rango para
-        decidir si dispara una entrada.
+        cerrada para decidir si dispara una entrada.
         """
         async for msg_str in ws:
             msg = json.loads(msg_str)
