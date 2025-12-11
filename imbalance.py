@@ -632,20 +632,6 @@ async def place_futures_order_async(
         tp1_price,
     )
 
-    # 13bis) Verificar que el TP cubra al menos la comisión estimada (0,1%)
-    price_diff = tp1 - entry if signal == "long" else entry - tp1
-    gross_profit = quantity_num * price_diff
-    estimated_commission = quantity_num * float(entry) * 0.001
-    if gross_profit <= estimated_commission:
-        print(
-            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "– TP descartado: ganancia bruta",
-            gross_profit,
-            "<= comisión estimada",
-            estimated_commission,
-        )
-        return False
-
     # 14) Enviar orden de mercado (MARKET)
     side_order = Client.SIDE_BUY if signal == "long" else Client.SIDE_SELL
     try:
