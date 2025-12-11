@@ -416,78 +416,6 @@ def count_decimal_places(value: str) -> int:
     return max(0, -d.normalize().as_tuple().exponent)
 
 
-async def create_algo_sl_tp_orders(
-    client,
-    sym,
-    side_close,
-    sl_price,
-    tp_price,
-    tp_quantity,
-    working_type="MARK_PRICE",
-    entry_price=None,
-    precision_price=None,
-):
-    """Create Algo Orders for SL and TP using Binance Futures endpoints.
-
-    This helper issues a STOP order to close the position fully and a
-    TAKE_PROFIT order for the provided quantity. It returns the trade info
-    structure expected by ``bot.active_trades``.
-    """
-
-    def _extract_order_id(response):
-        for key in ("algoId", "orderId", "algoOrderId", "order_id", "id"):
-            if key in response:
-                return response[key]
-        return None
-
-    stop_params = {
-        "symbol": sym,
-        "side": side_close,
-        "type": "STOP",
-        "stopPrice": sl_price,
-        "closePosition": True,
-        "workingType": working_type,
-    }
-    sl_order = await client._request_futures_api(
-        "post", "algo/order", data=stop_params
-    )
-    print(
-        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-        "– SL ALGO programado a",
-        sl_price,
-    )
-
-    tp_params = {
-        "symbol": sym,
-        "side": side_close,
-        "type": "TAKE_PROFIT",
-        "stopPrice": tp_price,
-        "quantity": tp_quantity,
-        "reduceOnly": True,
-        "workingType": working_type,
-    }
-    tp_order = await client._request_futures_api(
-        "post", "algo/order", data=tp_params
-    )
-    print(
-        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-        f"– TP ALGO programado a {tp_price} qty={tp_quantity}",
-    )
-
-    stop_order_id = _extract_order_id(sl_order)
-    tp_order_id = _extract_order_id(tp_order)
-
-    return {
-        "close_side": side_close,
-        "stop_order_id": stop_order_id,
-        "tp_order_ids": [tp_order_id] if tp_order_id is not None else [],
-        "tp1_order_id": tp_order_id,
-        "entry_price": entry_price,
-        "precision_price": precision_price,
-        "tp1_filled": False,
-    }
-
-
 async def place_futures_order_async(
     client,
     bot,
@@ -501,7 +429,7 @@ async def place_futures_order_async(
     """Envía una orden de mercado y programa las órdenes de salida.
 
     Se envía una orden ``MARKET`` para abrir la posición, junto con órdenes
-    ``ALGO STOP`` y ``ALGO TAKE_PROFIT`` basadas en niveles de
+    ``STOP_MARKET`` y ``TAKE_PROFIT_MARKET`` basadas en niveles de
     ATR. No se utiliza trailing stop. Cuando la posición se cierra, las
     órdenes pendientes se cancelan. Cumple además con:
 
@@ -793,33 +721,71 @@ async def place_futures_order_async(
     # 15) Programar SL y TP dentro de una transacción lógica
     trade_info = None
     try:
-        trade_info = await create_algo_sl_tp_orders(
-            client,
-            sym,
-            opposite,
-            sl_price,
-            tp1_price,
-            tp_quantity,
-            working_type="MARK_PRICE",
-            entry_price=float(f"{entry:.{precision_price}f}"),
-            precision_price=precision_price,
-        )
-        if hasattr(bot, "active_trades") and trade_info is not None:
-            bot.active_trades[sym] = trade_info
+        try:
+            sl_order = await client.futures_create_order(
+                symbol=sym,
+                side=opposite,
+                type="STOP_MARKET",
+                stopPrice=sl_price,
+                closePosition=True,
+                workingType="MARK_PRICE",
+            )
+
+            tp_order1 = await client.futures_create_order(
+                symbol=sym,
+                side=opposite,
+                type="TAKE_PROFIT_MARKET",
+                stopPrice=tp1_price,
+                quantity=tp_quantity,
+                reduceOnly=True,
+                workingType="MARK_PRICE",
+            )
+
+        except BinanceAPIException as e:
+            if getattr(e, "code", None) == -4120 or "Algo Order API" in str(e):
+                try:
+                    sl_order = await client.futures_create_order(
+                        symbol=sym,
+                        side=opposite,
+                        type="STOP_MARKET",
+                        stopPrice=sl_price,
+                        closePosition=True,
+                        workingType="CONTRACT_PRICE",
+                    )
+
+                    tp_order1 = await client.futures_create_order(
+                        symbol=sym,
+                        side=opposite,
+                        type="TAKE_PROFIT_MARKET",
+                        stopPrice=tp1_price,
+                        quantity=tp_quantity,
+                        reduceOnly=True,
+                        workingType="CONTRACT_PRICE",
+                    )
+                except Exception as e2:
+                    raise e2
+            else:
+                raise e
+
+        tp_ids = [tp_order1["orderId"]]
+        tp1_id = tp_order1["orderId"]
+        trade_info = {
+            "close_side": opposite,
+            "stop_order_id": sl_order["orderId"],
+            "tp_order_ids": tp_ids,
+            "tp1_order_id": tp1_id,
+            "entry_price": float(f"{entry:.{precision_price}f}"),
+            "precision_price": precision_price,
+            "tp1_filled": False,
+        }
+        bot.active_trades[sym] = trade_info
     except Exception as e:
-        print(
-            datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-            "– ERROR al programar SL/TP con Algo Orders (",
-            sym,
-            "):",
-            e,
-        )
-        logger.error(
-            "Fallo al programar SL/TP con Algo Orders para %s", sym, exc_info=e
-        )
+        now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
+        print(now_str, "– ERROR al programar SL/TP (", sym, "):", e)
+        logger.error("Fallo al programar SL/TP para %s", sym, exc_info=e)
         await _send_telegram_message(
-            f"⚠️ ERROR al crear SL/TP con Algo Orders {signal.upper()} {sym}\n"
-            f"Entry={entry:.6f} SL={sl_price} TP={tp1_price}\n"
+            f"⚠️ ERROR al crear SL/TP {signal.upper()} {sym}\n"
+            f"Entry={entry:.{precision_price}f} SL={sl_price} TP={tp1_price}\n"
             f"Error: {e}\n"
             "La posición quedó ABIERTA sin SL/TP. Revisar y gestionar manualmente."
         )
