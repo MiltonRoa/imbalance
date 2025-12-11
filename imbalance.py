@@ -728,7 +728,6 @@ async def place_futures_order_async(
             stopPrice=sl_price,
             closePosition=True,
             workingType="MARK_PRICE",
-            priceProtect=True,
         )
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"), "– SL programado a", sl_price
@@ -742,7 +741,6 @@ async def place_futures_order_async(
             quantity=tp_quantity,
             reduceOnly=True,
             workingType="MARK_PRICE",
-            priceProtect=True,
         )
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
@@ -770,7 +768,12 @@ async def place_futures_order_async(
             e,
         )
         logger.error("Fallo al programar SL/TP para %s", sym, exc_info=e)
-        await _close_position()
+        await _send_telegram_message(
+            f"⚠️ ERROR al crear SL/TP {signal.upper()} {sym}\n"
+            f"Entry={entry:.6f} SL={sl_price} TP={tp1_price}\n"
+            f"Error: {e}\n"
+            "La posición quedó ABIERTA sin SL/TP. Revisar y gestionar manualmente."
+        )
         return False
 
     if trade_info is not None:
