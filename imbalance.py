@@ -749,11 +749,14 @@ async def place_futures_order_async(
                 break
 
         tp_qty_num = math.floor(position_amt / step_size) * step_size
-        if tp_qty_num <= 0:
+        if tp_qty_num < min_qty:
             return None
-        return f"{tp_qty_num:.{precision_qty}f}"
 
-    tp_quantity = await _real_tp_quantity()
+        tp_qty_str = f"{tp_qty_num:.{precision_qty}f}"
+        if float(tp_qty_str) <= 0:
+            return None
+
+        return tp_qty_str
 
     # 12) Ajustar SL/TP para que no queden en el mismo precio que la entrada
     #     (un valor redondeado igual al precio actual se completa de inmediato
@@ -796,6 +799,7 @@ async def place_futures_order_async(
             ", qty=",
             quantity,
         )
+        tp_quantity = await _real_tp_quantity()
     except BinanceAPIException as e:
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
