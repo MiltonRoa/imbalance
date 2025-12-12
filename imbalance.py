@@ -444,7 +444,7 @@ async def futures_create_algo_conditional(
         "symbol": symbol,
         "side": side,
         "type": order_type,
-        "triggerPrice": trigger_price,
+        "triggerPrice": str(trigger_price),
         "workingType": "MARK_PRICE",
         "timestamp": int(time.time() * 1000),
     }
@@ -455,6 +455,8 @@ async def futures_create_algo_conditional(
     if close_position:
         params["closePosition"] = "true"
     elif reduce_only:
+        if quantity is None:
+            raise ValueError("quantity es obligatorio cuando reduce_only=True")
         params["reduceOnly"] = "true"
         params["quantity"] = str(quantity)
     elif quantity is not None:
@@ -494,7 +496,7 @@ async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_
             side=side,
             order_type="TAKE_PROFIT_MARKET",
             trigger_price=str(tp_price),
-            quantity=str(tp_quantity),
+            quantity=tp_quantity,
             reduce_only=True,
         )
     except Exception as exc:
