@@ -487,7 +487,7 @@ async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_
             "⚠️ ERROR al crear SL/TP (ALGO) "
             f"{symbol}. La posición quedó ABIERTA sin SL/TP.\n{exc}"
         )
-        raise
+        return None, None, None, None
 
     if tp_quantity is None:
         msg = (
@@ -513,9 +513,9 @@ async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_
         logger.exception("Error al crear TP (ALGO) para %s", symbol, exc_info=exc)
         await _send_telegram_message(
             "⚠️ ERROR al crear SL/TP (ALGO) "
-            f"{symbol}. La posición quedó ABIERTA sin SL/TP.\n{exc}"
+            f"{symbol}. La posición quedó ABIERTA con SL, sin TP.\n{exc}"
         )
-        raise
+        return sl_order, stop_algo_id, None, None
 
     return sl_order, stop_algo_id, tp_order, tp_algo_id
 
