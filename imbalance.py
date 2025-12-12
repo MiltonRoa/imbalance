@@ -474,7 +474,7 @@ async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_
         "symbol": symbol,
         "side": side,
         "type": "STOP_MARKET",
-        "stopPrice": sl_price,
+        "triggerPrice": sl_price,
         "closePosition": "true",
         "workingType": "MARK_PRICE",
         "timestamp": int(time.time() * 1000),
@@ -482,7 +482,7 @@ async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_
 
     try:
         sl_order = await client._request_futures_api(
-            "post", "algo/order", signed=True, data=stop_data
+            "post", "algoOrder", signed=True, data=stop_data
         )
         stop_algo_id = sl_order.get("algoId") if isinstance(sl_order, dict) else None
     except Exception as exc:
@@ -497,7 +497,7 @@ async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_
         "symbol": symbol,
         "side": side,
         "type": "TAKE_PROFIT_MARKET",
-        "stopPrice": tp_price,
+        "triggerPrice": tp_price,
         "quantity": str(tp_quantity),
         "reduceOnly": "true",
         "workingType": "MARK_PRICE",
@@ -506,7 +506,7 @@ async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_
 
     try:
         tp_order = await client._request_futures_api(
-            "post", "algo/order", signed=True, data=tp_data
+            "post", "algoOrder", signed=True, data=tp_data
         )
         tp_algo_id = tp_order.get("algoId") if isinstance(tp_order, dict) else None
     except Exception as exc:
