@@ -460,7 +460,9 @@ async def futures_create_algo_conditional(
     elif quantity is not None:
         params["quantity"] = str(quantity)
 
-    resp = await client._request_futures_api("post", "algoOrder", data=params)
+    resp = await client._request_futures_api(
+        "post", "algoOrder", signed=True, data=params
+    )
     algo_id = resp.get("algoId") if isinstance(resp, dict) else None
     return resp, algo_id
 
@@ -1515,20 +1517,6 @@ class ImbalanceBot:
             if trade is None:
                 continue
 
-            # Verificar si se debe mover el SL a break-even
-            tp1_id = trade.get("tp1_order_id")
-            if tp1_id and not trade.get("tp1_filled"):
-                try:
-                    tp1_info = await self.client.futures_get_order(symbol=sym, orderId=tp1_id)
-                    if tp1_info and tp1_info.get("status") == "FILLED":
-                        trade["tp1_filled"] = True
-                except Exception as e:
-                    print(
-                        datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
-                        f"[ERROR monitor] No se pudo obtener estado de TP1 {sym}:",
-                        e,
-                    )
-
             # Verificar si la posición sigue abierta
             try:
                 pos_info = await self.client.futures_position_information(symbol=sym)
@@ -1555,6 +1543,7 @@ class ImbalanceBot:
                     await self.client._request_futures_api(
                         "delete",
                         "algoOpenOrders",
+                        signed=True,
                         data={"symbol": sym, "timestamp": int(time.time() * 1000)},
                     )
                     print(
