@@ -470,21 +470,15 @@ async def futures_create_algo_conditional(
 async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_quantity):
     """Create STOP/TP algo orders with signing and detailed failure handling."""
 
-    stop_data = {
-        "symbol": symbol,
-        "side": side,
-        "type": "STOP_MARKET",
-        "triggerPrice": sl_price,
-        "closePosition": "true",
-        "workingType": "MARK_PRICE",
-        "timestamp": int(time.time() * 1000),
-    }
-
     try:
-        sl_order = await client._request_futures_api(
-            "post", "algoOrder", signed=True, data=stop_data
+        sl_order, stop_algo_id = await futures_create_algo_conditional(
+            client,
+            symbol=symbol,
+            side=side,
+            order_type="STOP_MARKET",
+            trigger_price=str(sl_price),
+            close_position=True,
         )
-        stop_algo_id = sl_order.get("algoId") if isinstance(sl_order, dict) else None
     except Exception as exc:
         logger.exception("Error al crear SL (ALGO) para %s", symbol, exc_info=exc)
         await _send_telegram_message(
@@ -493,22 +487,16 @@ async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_
         )
         raise
 
-    tp_data = {
-        "symbol": symbol,
-        "side": side,
-        "type": "TAKE_PROFIT_MARKET",
-        "triggerPrice": tp_price,
-        "quantity": str(tp_quantity),
-        "reduceOnly": "true",
-        "workingType": "MARK_PRICE",
-        "timestamp": int(time.time() * 1000),
-    }
-
     try:
-        tp_order = await client._request_futures_api(
-            "post", "algoOrder", signed=True, data=tp_data
+        tp_order, tp_algo_id = await futures_create_algo_conditional(
+            client,
+            symbol=symbol,
+            side=side,
+            order_type="TAKE_PROFIT_MARKET",
+            trigger_price=str(tp_price),
+            quantity=str(tp_quantity),
+            reduce_only=True,
         )
-        tp_algo_id = tp_order.get("algoId") if isinstance(tp_order, dict) else None
     except Exception as exc:
         logger.exception("Error al crear TP (ALGO) para %s", symbol, exc_info=exc)
         await _send_telegram_message(
