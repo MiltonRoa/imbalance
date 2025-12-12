@@ -489,6 +489,16 @@ async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_
         )
         raise
 
+    if tp_quantity is None:
+        msg = (
+            "No se pudo determinar la cantidad real para TP; se deja la posición abierta"
+        )
+        logger.error(msg)
+        await _send_telegram_message(
+            "⚠️ ERROR al crear SL/TP (ALGO) " f"{symbol}. {msg}"
+        )
+        return sl_order, stop_algo_id, None, None
+
     try:
         tp_order, tp_algo_id = await futures_create_algo_conditional(
             client,
@@ -706,8 +716,44 @@ async def place_futures_order_async(
                 quantity,
             )
 
-    # 11) Cantidad asignada al TP (posición completa)
-    tp_quantity = quantity
+    # 11) Cantidad real para TP basada en la posición abierta
+    async def _real_tp_quantity():
+        delays = [0, 0.2, 0.4, 0.6]
+        position_amt = 0.0
+        for delay in delays:
+            if delay:
+                await asyncio.sleep(delay)
+            try:
+                pos = await client.futures_position_information(symbol=sym)
+            except Exception as exc:
+                logger.exception(
+                    "Error al obtener la posición real para %s", sym, exc_info=exc
+                )
+                continue
+
+            if isinstance(pos, list) and pos:
+                entry = next(
+                    (p for p in pos if abs(float(p.get("positionAmt", 0))) > 0), None
+                )
+            else:
+                entry = pos if pos else None
+            if entry is None:
+                continue
+
+            try:
+                position_amt = abs(float(entry.get("positionAmt", 0)))
+            except (TypeError, ValueError):
+                position_amt = 0.0
+
+            if position_amt > 0:
+                break
+
+        tp_qty_num = math.floor(position_amt / step_size) * step_size
+        if tp_qty_num <= 0:
+            return None
+        return f"{tp_qty_num:.{precision_qty}f}"
+
+    tp_quantity = await _real_tp_quantity()
 
     # 12) Ajustar SL/TP para que no queden en el mismo precio que la entrada
     #     (un valor redondeado igual al precio actual se completa de inmediato
