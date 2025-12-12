@@ -31,10 +31,11 @@ Signals are generated in real time from the 1‑minute candles. When a candle
 closes with a directional body, the bot immediately executes the trade—there
 is no additional EMA proximity filter.
 
-Upon entry the bot submits a `STOP_MARKET` order and a single take-profit
-based on the 5‑minute ATR: both stop and target sit `1.0 × ATR5m` away from
-the entry price in opposite directions. There is no scaling out—every trade
-closes entirely at that target unless the stop is hit first.
+Upon entry the bot submits conditional `STOP_MARKET`/`TAKE_PROFIT_MARKET`
+algo orders (``/fapi/v1/algoOrder`` with ``workingType=MARK_PRICE``) based on
+the 5‑minute ATR: both stop and target sit `1.0 × ATR5m` away from the entry
+price in opposite directions. There is no scaling out—every trade closes
+entirely at that target unless the stop is hit first.
 
 
 Al abrir una operación se calculan el `STOP_MARKET` y un único objetivo de
@@ -62,8 +63,8 @@ DASHBOARD=1 python imbalance.py
 python imbalance.py --dashboard
 ```
 
-The dashboard clears the console every second showing symbol, stop order ID
-and the single TP order ID for each active trade.
+The dashboard clears the console every second showing symbol, stop algo ID
+and the single TP algo ID for each active trade.
 Regular log messages appear normally when the dashboard is not enabled.
 
 ## License
