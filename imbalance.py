@@ -426,7 +426,6 @@ async def futures_create_algo_conditional(
     quantity=None,
     close_position=False,
     reduce_only=False,
-    working_type="MARK_PRICE",
     client_algo_id=None,
 ):
     """
@@ -434,6 +433,7 @@ async def futures_create_algo_conditional(
 
     - order_type será "STOP_MARKET" (SL) o "TAKE_PROFIT_MARKET" (TP).
     - trigger_price va en el parámetro 'triggerPrice' (no 'stopPrice').
+    - workingType siempre es "MARK_PRICE".
     - closePosition=true se usa SOLO para SL de cierre total (no enviar quantity ni reduceOnly en ese caso).
     - reduceOnly=true se usa SOLO para TP con quantity (no enviar closePosition en ese caso).
     Devuelve la respuesta y el algoId (si viene como 'algoId').
@@ -445,7 +445,7 @@ async def futures_create_algo_conditional(
         "side": side,
         "type": order_type,
         "triggerPrice": trigger_price,
-        "workingType": working_type,
+        "workingType": "MARK_PRICE",
         "timestamp": int(time.time() * 1000),
     }
 
@@ -765,7 +765,6 @@ async def place_futures_order_async(
             order_type="STOP_MARKET",
             trigger_price=sl_price,
             close_position=True,
-            working_type="MARK_PRICE",
         )
 
         tp_order1, tp_algo_id = await futures_create_algo_conditional(
@@ -776,7 +775,6 @@ async def place_futures_order_async(
             trigger_price=tp1_price,
             quantity=tp_quantity,
             reduce_only=True,
-            working_type="MARK_PRICE",
         )
 
         trade_info = {
