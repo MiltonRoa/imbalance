@@ -467,6 +467,59 @@ async def futures_create_algo_conditional(
     return resp, algo_id
 
 
+async def create_algo_sl_tp_orders(client, symbol, side, sl_price, tp_price, tp_quantity):
+    """Create STOP/TP algo orders with signing and detailed failure handling."""
+
+    stop_data = {
+        "symbol": symbol,
+        "side": side,
+        "type": "STOP_MARKET",
+        "stopPrice": sl_price,
+        "closePosition": "true",
+        "workingType": "MARK_PRICE",
+        "timestamp": int(time.time() * 1000),
+    }
+
+    try:
+        sl_order = await client._request_futures_api(
+            "post", "algo/order", signed=True, data=stop_data
+        )
+        stop_algo_id = sl_order.get("algoId") if isinstance(sl_order, dict) else None
+    except Exception as exc:
+        logger.exception("Error al crear SL (ALGO) para %s", symbol, exc_info=exc)
+        await _send_telegram_message(
+            "⚠️ ERROR al crear SL/TP (ALGO) "
+            f"{symbol}. La posición quedó ABIERTA sin SL/TP.\n{exc}"
+        )
+        raise
+
+    tp_data = {
+        "symbol": symbol,
+        "side": side,
+        "type": "TAKE_PROFIT_MARKET",
+        "stopPrice": tp_price,
+        "quantity": str(tp_quantity),
+        "reduceOnly": "true",
+        "workingType": "MARK_PRICE",
+        "timestamp": int(time.time() * 1000),
+    }
+
+    try:
+        tp_order = await client._request_futures_api(
+            "post", "algo/order", signed=True, data=tp_data
+        )
+        tp_algo_id = tp_order.get("algoId") if isinstance(tp_order, dict) else None
+    except Exception as exc:
+        logger.exception("Error al crear TP (ALGO) para %s", symbol, exc_info=exc)
+        await _send_telegram_message(
+            "⚠️ ERROR al crear SL/TP (ALGO) "
+            f"{symbol}. La posición quedó ABIERTA sin SL/TP.\n{exc}"
+        )
+        raise
+
+    return sl_order, stop_algo_id, tp_order, tp_algo_id
+
+
 async def place_futures_order_async(
     client,
     bot,
@@ -758,23 +811,8 @@ async def place_futures_order_async(
     # 15) Programar SL y TP dentro de una transacción lógica
     trade_info = None
     try:
-        sl_order, stop_algo_id = await futures_create_algo_conditional(
-            client,
-            symbol=sym,
-            side=opposite,
-            order_type="STOP_MARKET",
-            trigger_price=sl_price,
-            close_position=True,
-        )
-
-        tp_order1, tp_algo_id = await futures_create_algo_conditional(
-            client,
-            symbol=sym,
-            side=opposite,
-            order_type="TAKE_PROFIT_MARKET",
-            trigger_price=tp1_price,
-            quantity=tp_quantity,
-            reduce_only=True,
+        sl_order, stop_algo_id, tp_order1, tp_algo_id = await create_algo_sl_tp_orders(
+            client, sym, opposite, sl_price, tp1_price, tp_quantity
         )
 
         trade_info = {
@@ -789,9 +827,6 @@ async def place_futures_order_async(
         now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
         print(now_str, "– ERROR al crear SL/TP (ALGO) (", sym, "):", e)
         logger.error("Fallo al programar SL/TP (ALGO) para %s", sym, exc_info=e)
-        await _send_telegram_message(
-            f"⚠️ ERROR al crear SL/TP (ALGO) {sym}. La posición quedó ABIERTA sin SL/TP.\n{e}"
-        )
         return False
 
     if trade_info is not None:
