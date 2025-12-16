@@ -131,6 +131,8 @@ FEATURE_CLOSE_WINDOW = 120
 FEATURE_ATR_WINDOW = 200
 LONG_MODEL_PATH = Path(__file__).with_name("model_long_1m_v3_lgbm.pkl")
 TINY_VALUE = 1e-8
+STRUCT_WINDOWS = [12, 36, 120]
+STRUCT_EPS = 1e-9
 
 
 def _format_ml_features_line(symbol: str, features: dict) -> str:
@@ -1172,116 +1174,186 @@ class ImbalanceBot:
 
     def _build_struct_feature_vector(self, sym):
         history = list(self._get_struct_history(sym))
-        if len(history) < 120:
+        if len(history) < 2:
             return None
 
-        tiny = TINY_VALUE
+        effective_history = history[:-1]
+        if not effective_history:
+            return None
 
-        volumes = [candle.get("volume", 0.0) for candle in history]
-        base_rows = []
-        for idx, candle in enumerate(history):
+        eps = STRUCT_EPS
+        windows = STRUCT_WINDOWS
+
+        ema26_hist = list(self.ema26_5m_hist.get(sym, deque()))
+        ema26_now = self.ema26_5m.get(sym)
+        ema26_prev_15 = ema26_hist[-16] if len(ema26_hist) >= 16 else None
+
+        base_series = {
+            "range_to_atr5m": [],
+            "body_pct": [],
+            "wick_balance": [],
+            "vol_ratio": [],
+            "CVD_z": [],
+            "atr_ratio_1m_5m": [],
+            "body_to_atr5m": [],
+            "dist_slow_5m": [],
+            "slope_slow_5m": [],
+        }
+        body_dirs = []
+        highs = []
+        lows = []
+        closes = []
+        atrs = []
+
+        volumes = [float(candle.get("volume", 0.0)) for candle in effective_history]
+        cvd_deltas = []
+        for idx, candle in enumerate(effective_history):
             open_val = float(candle.get("open", 0.0))
             high_val = float(candle.get("high", 0.0))
             low_val = float(candle.get("low", 0.0))
             close_val = float(candle.get("close", 0.0))
-            atr_val = float(candle.get("atr5m", 0.0))
-            atr_norm = atr_val if atr_val > 0 else tiny
+            volume_val = float(candle.get("volume", 0.0))
+            buy_val = float(candle.get("taker_buy_base_volume", 0.0))
+            atr5m_val = float(candle.get("atr5m", 0.0))
+            atr1m_val = float(candle.get("atr1m", 0.0))
+            ema26_val = candle.get("ema26_5m") if candle.get("ema26_5m") is not None else ema26_now
 
             range_val = high_val - low_val
-            range_den = range_val if range_val != 0 else tiny
-            range_to_atr5m = range_val / max(atr_norm, tiny)
+            range_to_atr5m = range_val / max(atr5m_val, eps)
             body_abs = abs(close_val - open_val)
-            body_pct = body_abs / range_den
-            body_dir = 1 if close_val > open_val else -1 if close_val < open_val else 0
-            wick_balance = (
-                ((min(open_val, close_val) - low_val) - (high_val - max(open_val, close_val)))
-                / range_den
-            )
+            body_pct = body_abs / max(range_val, eps)
+            lower_wick = min(open_val, close_val) - low_val
+            upper_wick = high_val - max(open_val, close_val)
+            wick_balance = (lower_wick - upper_wick) / max(range_val, eps)
 
-            vol_window = volumes[max(0, idx - 49) : idx + 1]
+            vol_window = volumes[max(0, idx - 50) : idx]
             if len(vol_window) >= 50:
                 vol_ma = sum(vol_window) / len(vol_window)
-                vol_ratio = volumes[idx] / vol_ma if vol_ma else 0.0
+                vol_ratio = volume_val / vol_ma if vol_ma else 0.0
             else:
                 vol_ratio = 0.0
 
-            base_rows.append(
-                {
-                    "range_to_atr5m": range_to_atr5m,
-                    "body_dir": body_dir,
-                    "body_pct": body_pct,
-                    "wick_balance": wick_balance,
-                    "vol_ratio": vol_ratio,
-                    "close": close_val,
-                    "low": low_val,
-                    "high": high_val,
-                    "atr5m": atr_norm,
-                }
+            sell_val = max(volume_val - buy_val, 0.0)
+            cvd_delta = buy_val - sell_val
+            cvd_deltas.append(cvd_delta)
+            if len(cvd_deltas) >= 200:
+                window_cvd = cvd_deltas[-200:]
+                mean_cvd = sum(window_cvd) / len(window_cvd)
+                std_cvd = math.sqrt(
+                    sum((v - mean_cvd) ** 2 for v in window_cvd) / len(window_cvd)
+                )
+                cvd_z = (cvd_delta - mean_cvd) / std_cvd if std_cvd > 0 else 0.0
+            else:
+                cvd_z = 0.0
+
+            atr_ratio = atr1m_val / max(atr5m_val, eps)
+            body_to_atr5m = body_abs / max(atr5m_val, eps)
+            dist_slow_5m = (
+                (close_val - ema26_val) / max(atr5m_val, eps) if ema26_val is not None else 0.0
             )
 
-        def _mean_std(values):
-            if not values:
-                return 0.0, 0.0
-            mean_val = sum(values) / len(values)
-            variance = sum((v - mean_val) ** 2 for v in values) / len(values)
-            return mean_val, math.sqrt(variance)
+            if ema26_val is not None and ema26_prev_15 is not None:
+                slope_slow_5m = (ema26_val - ema26_prev_15) / (3.0 * max(atr5m_val, eps))
+            else:
+                slope_slow_5m = 0.0
+
+            base_series["range_to_atr5m"].append(range_to_atr5m)
+            base_series["body_pct"].append(body_pct)
+            body_dir = 1 if close_val > open_val else -1 if close_val < open_val else 0
+            body_dirs.append(body_dir)
+            base_series["wick_balance"].append(wick_balance)
+            base_series["vol_ratio"].append(vol_ratio)
+            base_series["CVD_z"].append(cvd_z)
+            base_series["atr_ratio_1m_5m"].append(atr_ratio)
+            base_series["body_to_atr5m"].append(body_to_atr5m)
+            base_series["dist_slow_5m"].append(dist_slow_5m)
+            base_series["slope_slow_5m"].append(slope_slow_5m)
+
+            highs.append(high_val)
+            lows.append(low_val)
+            closes.append(close_val)
+            atrs.append(atr5m_val)
+
+        def _rolling_stats(values, window):
+            if len(values) < window:
+                return 0.0, 0.0, 0.0, 0.0, 0.0
+            segment = values[-window:]
+            mean_val = sum(segment) / len(segment)
+            std_val = math.sqrt(sum((v - mean_val) ** 2 for v in segment) / len(segment))
+            min_val = min(segment)
+            max_val = max(segment)
+
+            t = [i for i in range(len(segment))]
+            t_mean = sum(t) / len(t)
+            x_mean = mean_val
+            numerator = sum((ti - t_mean) * (xi - x_mean) for ti, xi in zip(t, segment))
+            denominator = sum((ti - t_mean) ** 2 for ti in t) or 1.0
+            slope = numerator / denominator
+            return mean_val, std_val, min_val, max_val, segment[-1], slope
 
         struct_feat_dict = {}
 
-        def _aggregate_window(rows, window):
-            if len(rows) < window:
-                return None
-            slice_rows = rows[-window:]
+        for window in windows:
+            for col, series in base_series.items():
+                mean_val, std_val, min_val, max_val, last_val, slope_val = _rolling_stats(
+                    series, window
+                )
+                struct_feat_dict[f"w{window}_{col}_mean"] = mean_val
+                struct_feat_dict[f"w{window}_{col}_std"] = std_val
+                struct_feat_dict[f"w{window}_{col}_min"] = min_val
+                struct_feat_dict[f"w{window}_{col}_max"] = max_val
+                struct_feat_dict[f"w{window}_{col}_last"] = last_val
+                struct_feat_dict[f"w{window}_{col}_slope"] = slope_val
 
-            ranges = [r["range_to_atr5m"] for r in slice_rows]
-            body_dirs = [r["body_dir"] for r in slice_rows]
-            body_pcts = [r["body_pct"] for r in slice_rows]
-            wick_balances = [r["wick_balance"] for r in slice_rows]
-            vol_ratios = [r["vol_ratio"] for r in slice_rows]
-            lows = [r["low"] for r in slice_rows]
-            highs = [r["high"] for r in slice_rows]
-            close_last = slice_rows[-1]["close"]
-            atr_last = slice_rows[-1]["atr5m"] or tiny
+        def _body_dir_features(series, window):
+            if len(series) < window:
+                return 0.0, 0.0, 0.0, 0.0, 0.0
+            segment = series[-window:]
+            total = float(len(segment))
+            pct_up = sum(1 for v in segment if v == 1) / total
+            pct_down = sum(1 for v in segment if v == -1) / total
+            run_up = run_dn = max_run_up = max_run_dn = 0
+            for val in segment:
+                if val == 1:
+                    run_up += 1
+                    run_dn = 0
+                elif val == -1:
+                    run_dn += 1
+                    run_up = 0
+                else:
+                    run_up = run_dn = 0
+                max_run_up = max(max_run_up, run_up)
+                max_run_dn = max(max_run_dn, run_dn)
+            return sum(segment), pct_up, pct_down, float(max_run_up), float(max_run_dn)
 
-            mean_range, std_range = _mean_std(ranges)
-            mean_body_pct, std_body_pct = _mean_std(body_pcts)
-            mean_wick, std_wick = _mean_std(wick_balances)
-            mean_vol, std_vol = _mean_std(vol_ratios)
+        for window in windows:
+            bd_sum, pct_up, pct_down, run_up, run_dn = _body_dir_features(body_dirs, window)
+            struct_feat_dict[f"w{window}_bodydir_sum"] = bd_sum
+            struct_feat_dict[f"w{window}_pct_up"] = pct_up
+            struct_feat_dict[f"w{window}_pct_down"] = pct_down
+            struct_feat_dict[f"w{window}_max_run_up"] = run_up
+            struct_feat_dict[f"w{window}_max_run_dn"] = run_dn
 
-            dist_close_to_low = (close_last - min(lows)) / max(atr_last, tiny)
-            dist_close_to_high = (max(highs) - close_last) / max(atr_last, tiny)
+        def _swing_features(window):
+            if len(highs) < window or len(lows) < window or len(closes) < 1:
+                return 0.0, 0.0, 0.0
+            high_n = max(highs[-window:])
+            low_n = min(lows[-window:])
+            close_last = closes[-1]
+            atr_last = atrs[-1] if atrs else 0.0
+            dist_high = (high_n - close_last) / max(atr_last, eps)
+            dist_low = (close_last - low_n) / max(atr_last, eps)
+            pos_range = (close_last - low_n) / max(high_n - low_n, eps)
+            return dist_high, dist_low, pos_range
 
-            return {
-                f"range_to_atr5m_mean_{window}": mean_range,
-                f"range_to_atr5m_std_{window}": std_range,
-                f"body_dir_sum_{window}": sum(body_dirs),
-                f"body_pct_mean_{window}": mean_body_pct,
-                f"body_pct_std_{window}": std_body_pct,
-                f"wick_balance_mean_{window}": mean_wick,
-                f"wick_balance_std_{window}": std_wick,
-                f"vol_ratio_mean_{window}": mean_vol,
-                f"vol_ratio_std_{window}": std_vol,
-                f"dist_close_to_low_{window}": dist_close_to_low,
-                f"dist_close_to_high_{window}": dist_close_to_high,
-            }
+        for window in windows:
+            dist_high, dist_low, pos_range = _swing_features(window)
+            struct_feat_dict[f"w{window}_dist_to_high_atr"] = dist_high
+            struct_feat_dict[f"w{window}_dist_to_low_atr"] = dist_low
+            struct_feat_dict[f"w{window}_pos_in_range"] = pos_range
 
-        for window in (12, 36, 120):
-            agg = _aggregate_window(base_rows, window)
-            if agg is None:
-                return None
-            struct_feat_dict.update(agg)
-
-        latest = history[-1]
-        struct_feat_dict.update(
-            {
-                "last_close": float(latest.get("close", 0.0)),
-                "last_open": float(latest.get("open", 0.0)),
-                "last_high": float(latest.get("high", 0.0)),
-                "last_low": float(latest.get("low", 0.0)),
-                "last_volume": float(latest.get("volume", 0.0)),
-                "last_atr5m": float(latest.get("atr5m", 0.0) or 0.0),
-            }
-        )
+        last_atr = atrs[-1] if atrs else 0.0
+        struct_feat_dict["atr5m"] = last_atr
 
         return struct_feat_dict
 
@@ -1294,13 +1366,28 @@ class ImbalanceBot:
             return None
 
         feature_names = self.struct_feature_names or []
-        provided_count = len(struct_feat_dict)
-        print(
-            f"[STRUCT] features_model={len(feature_names)} | provided={provided_count}"
-        )
+        names = feature_names or list(struct_feat_dict.keys())
+        provided_count = sum(1 for name in names if name in struct_feat_dict)
+        print(f"[STRUCT] features_model={len(names)} | provided={provided_count}")
+
+        if names:
+            print("[STRUCT] ------------------------------")
+            chunk = []
+            for idx, name in enumerate(names, start=1):
+                value = struct_feat_dict.get(name, 0.0)
+                try:
+                    formatted = f"{float(value):.6f}"
+                except (TypeError, ValueError):
+                    formatted = "nan"
+                chunk.append(f"{name}={formatted}")
+                if idx % 6 == 0:
+                    print("[STRUCT] " + ", ".join(chunk))
+                    chunk = []
+            if chunk:
+                print("[STRUCT] " + ", ".join(chunk))
+            print("[STRUCT] ==============================")
 
         try:
-            names = feature_names or list(struct_feat_dict.keys())
             X = [[struct_feat_dict.get(name, 0.0) for name in names]]
             dtype = getattr(_np, "float32", float)
             X_struct = _np.array(X, dtype=dtype)
@@ -2563,7 +2650,10 @@ class ImbalanceBot:
                     "low": low_val,
                     "close": close_price,
                     "volume": volume,
+                    "taker_buy_base_volume": taker_buy_volume,
                     "atr5m": bar_payload.get("atr5m"),
+                    "atr1m": atr_1m,
+                    "ema26_5m": self.ema26_5m.get(sym),
                 }
             )
 
