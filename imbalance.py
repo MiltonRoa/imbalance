@@ -1324,6 +1324,30 @@ class ImbalanceBot:
                 for line in features_report.splitlines():
                     print(now_str, line)
 
+            struct_pack = last.get("struct_long_features")
+            if isinstance(struct_pack, dict):
+                def _fmt(value):
+                    try:
+                        return f"{float(value):.6f}"
+                    except (TypeError, ValueError):
+                        return "nan"
+
+                print(now_str, "-------------------- ESTRUCTURA --------------------")
+
+                p_struct_long = struct_pack.get("p_struct_long")
+                if p_struct_long is not None:
+                    print(now_str, f"p_struct_long={_fmt(p_struct_long)}")
+
+                names = STRUCT_LONG_FEATURES or [
+                    key for key in struct_pack.keys() if key not in {"p_struct_long", "close_time"}
+                ]
+                for name in names:
+                    if name in {"p_struct_long", "close_time"}:
+                        continue
+                    print(now_str, f"{name}={_fmt(struct_pack.get(name))}")
+
+                print(now_str, "----------------------------------------------------")
+
     def _log_features_if_new(
         self,
         sym: str,
@@ -1784,14 +1808,17 @@ class ImbalanceBot:
         struct_features = None
         p_struct_long = None
         if ENABLE_STRUCT_LONG:
-            df_struct = self._get_struct_history_df(sym)
-            struct_features = compute_struct_long_features(df_struct)
-            if struct_features is None:
+            struct_pack = self._last_debug.get(sym, {}).get("struct_long_features")
+            if not isinstance(struct_pack, dict) or "p_struct_long" not in struct_pack:
                 return None
-            p_struct_long = predict_p_struct_long(struct_features)
-            self._log_struct_features(sym, struct_features, p_struct_long)
-            if p_struct_long < TH_STRUCT_LONG:
+            p_struct_long = struct_pack.get("p_struct_long")
+            if p_struct_long is None or p_struct_long < TH_STRUCT_LONG:
                 return None
+            struct_features = {
+                k: v
+                for k, v in struct_pack.items()
+                if k not in ("p_struct_long", "close_time")
+            }
 
         entry_price = features["close_price"]
         atr5m = features["atr5m"]
@@ -2609,6 +2636,17 @@ class ImbalanceBot:
                 "close_time": close_time,
                 "open_time_local": open_time_local,
             }
+
+            df_struct = self._get_struct_history_df(sym)
+            struct_feats = compute_struct_long_features(df_struct)
+            if struct_feats is not None:
+                p_struct_long = predict_p_struct_long(struct_feats)
+                debug_entry = self._last_debug.setdefault(sym, {})
+                debug_entry["struct_long_features"] = {
+                    **struct_feats,
+                    "p_struct_long": p_struct_long,
+                    "close_time": close_time,
+                }
 
             ema26_5m_now = self.ema26_5m.get(sym)
             if ema26_5m_now is not None:
