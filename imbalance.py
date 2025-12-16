@@ -1166,7 +1166,7 @@ class ImbalanceBot:
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m = {}
         self.prev_close_5m = {}
-        self.atr5m_history = defaultdict(lambda: deque(maxlen=300))
+        self.atr5m_history = defaultdict(lambda: deque(maxlen=INIT_CANDLES))
 
         # Historial de True Range para ATR de 1 minuto
         self.tr_history_1m = {}
@@ -2557,6 +2557,9 @@ class ImbalanceBot:
     async def _handle_kline_1m(self, sym, bar, is_warmup=False):
         if bar is None:
             return
+        is_closed = bool(bar.get("is_closed", False))
+        if not is_closed:
+            return
         close_price = float(bar.get("close", 0))
         open_val = float(bar.get("open", 0))
         high_val = float(bar.get("high", 0))
@@ -2564,7 +2567,6 @@ class ImbalanceBot:
         volume = float(bar.get("volume", 0))
         taker_buy_volume = float(bar.get("taker_buy_base_volume", 0))
         close_time = int(bar.get("close_time") or 0)
-        is_closed = bool(bar.get("is_closed", False))
         open_time_local = bar.get("open_time_local")
 
         required = EMA_PERIOD
@@ -2907,11 +2909,13 @@ class ImbalanceBot:
 
             if f"@kline_1m" in stream:
                 bar = self._parse_ws_kline(data.get("k", {}))
-                await self._handle_kline_1m(sym, bar, is_warmup=False)
+                if bar and bar.get("is_closed"):
+                    await self._handle_kline_1m(sym, bar, is_warmup=False)
 
             elif f"@kline_5m" in stream:
                 bar5 = self._parse_ws_kline(data.get("k", {}))
-                await self._handle_kline_5m(sym, bar5, is_warmup=False)
+                if bar5 and bar5.get("is_closed"):
+                    await self._handle_kline_5m(sym, bar5, is_warmup=False)
 
             # Imprime siempre los últimos valores conocidos para el símbolo
             self._debug_state(sym)
