@@ -109,12 +109,17 @@ LONG_TP_ATR_MULT = 1.5
 LONG_SL_ATR_MULT = 1.5
 
 SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v3_lgbm.pkl")
+STRUCT_MODEL_PATH = Path(
+    __file__
+).with_name("struct_short_1m_v1_lgbm_365d_30d.pkl")
 
 # Umbral único para SHORT v3 (sin filtros extra)
 SHORT_PROBA_BASE = 0.90
 
 SHORT_TP_ATR_MULT = 1.5
 SHORT_SL_ATR_MULT = 1.5
+
+STRUCT_PROBA_THRESHOLD = 0.60
 
 SHORT_COOLDOWN_SECONDS = 300
 
@@ -145,6 +150,8 @@ def _format_ml_features_line(symbol: str, features: dict) -> str:
         pairs.append(f"p_long={_fmt(features.get('p_long'))}")
     if "p_short" in features:
         pairs.append(f"p_short={_fmt(features.get('p_short'))}")
+    if "p_struct" in features:
+        pairs.append(f"p_struct={_fmt(features.get('p_struct'))}")
 
     lines = []
     chunk = []
@@ -970,9 +977,13 @@ class ImbalanceBot:
             else _load_trained_model(LONG_MODEL_PATH)
         )
         self.ml_model_short = _load_trained_model(SHORT_MODEL_PATH)
+        self.struct_short_model = _load_trained_model(STRUCT_MODEL_PATH)
 
         # Buffers de features por símbolo
         self.ml_feature_state = {}
+
+        # Historial para el modelo estructural SHORT
+        self.struct_history = {}
 
         # Registro para controlar la impresión de features en consola
         self.last_feature_log = {}
@@ -1140,6 +1151,144 @@ class ImbalanceBot:
             }
             self.ml_feature_state[sym] = state
         return state
+
+    def _get_struct_history(self, sym):
+        hist = self.struct_history.get(sym)
+        if hist is None:
+            hist = deque(maxlen=500)
+            self.struct_history[sym] = hist
+        return hist
+
+    def _build_struct_feature_vector(self, sym):
+        history = list(self._get_struct_history(sym))
+        if len(history) < 120:
+            return None
+
+        tiny = TINY_VALUE
+
+        volumes = [candle.get("volume", 0.0) for candle in history]
+        base_rows = []
+        for idx, candle in enumerate(history):
+            open_val = float(candle.get("open", 0.0))
+            high_val = float(candle.get("high", 0.0))
+            low_val = float(candle.get("low", 0.0))
+            close_val = float(candle.get("close", 0.0))
+            atr_val = float(candle.get("atr5m", 0.0))
+            atr_norm = atr_val if atr_val > 0 else tiny
+
+            range_val = high_val - low_val
+            range_den = range_val if range_val != 0 else tiny
+            range_to_atr5m = range_val / max(atr_norm, tiny)
+            body_abs = abs(close_val - open_val)
+            body_pct = body_abs / range_den
+            body_dir = 1 if close_val > open_val else -1 if close_val < open_val else 0
+            wick_balance = (
+                ((min(open_val, close_val) - low_val) - (high_val - max(open_val, close_val)))
+                / range_den
+            )
+
+            vol_window = volumes[max(0, idx - 49) : idx + 1]
+            if len(vol_window) >= 50:
+                vol_ma = sum(vol_window) / len(vol_window)
+                vol_ratio = volumes[idx] / vol_ma if vol_ma else 0.0
+            else:
+                vol_ratio = 0.0
+
+            base_rows.append(
+                {
+                    "range_to_atr5m": range_to_atr5m,
+                    "body_dir": body_dir,
+                    "body_pct": body_pct,
+                    "wick_balance": wick_balance,
+                    "vol_ratio": vol_ratio,
+                    "close": close_val,
+                    "low": low_val,
+                    "high": high_val,
+                    "atr5m": atr_norm,
+                }
+            )
+
+        def _mean_std(values):
+            if not values:
+                return 0.0, 0.0
+            mean_val = sum(values) / len(values)
+            variance = sum((v - mean_val) ** 2 for v in values) / len(values)
+            return mean_val, math.sqrt(variance)
+
+        def _aggregate_window(rows, window):
+            if len(rows) < window:
+                return None
+            slice_rows = rows[-window:]
+
+            ranges = [r["range_to_atr5m"] for r in slice_rows]
+            body_dirs = [r["body_dir"] for r in slice_rows]
+            body_pcts = [r["body_pct"] for r in slice_rows]
+            wick_balances = [r["wick_balance"] for r in slice_rows]
+            vol_ratios = [r["vol_ratio"] for r in slice_rows]
+            lows = [r["low"] for r in slice_rows]
+            highs = [r["high"] for r in slice_rows]
+            close_last = slice_rows[-1]["close"]
+            atr_last = slice_rows[-1]["atr5m"] or tiny
+
+            mean_range, std_range = _mean_std(ranges)
+            mean_body_pct, std_body_pct = _mean_std(body_pcts)
+            mean_wick, std_wick = _mean_std(wick_balances)
+            mean_vol, std_vol = _mean_std(vol_ratios)
+
+            dist_close_to_low = (close_last - min(lows)) / max(atr_last, tiny)
+            dist_close_to_high = (max(highs) - close_last) / max(atr_last, tiny)
+
+            return [
+                mean_range,
+                std_range,
+                sum(body_dirs),
+                mean_body_pct,
+                std_body_pct,
+                mean_wick,
+                std_wick,
+                mean_vol,
+                std_vol,
+                dist_close_to_low,
+                dist_close_to_high,
+            ]
+
+        feature_vector = []
+        for window in (12, 36, 120):
+            agg = _aggregate_window(base_rows, window)
+            if agg is None:
+                return None
+            feature_vector.extend(agg)
+
+        if hasattr(_np, "array"):
+            dtype = getattr(_np, "float32", float)
+            feature_vector = _np.array(feature_vector, dtype=dtype).tolist()
+
+        return feature_vector
+
+    def _predict_struct_short_probability(self, sym):
+        if self.struct_short_model is None:
+            return None
+
+        feature_vector = self._build_struct_feature_vector(sym)
+        if feature_vector is None:
+            return None
+
+        try:
+            dtype = getattr(_np, "float32", float)
+            X_struct = _np.array([feature_vector], dtype=dtype)
+            num_iter = getattr(self.struct_short_model, "best_iteration", None)
+            if num_iter is not None:
+                proba = self.struct_short_model.predict(
+                    X_struct, num_iteration=num_iter
+                )
+            else:
+                proba = self.struct_short_model.predict(X_struct)
+            return float(proba[0]) if proba is not None else None
+        except Exception as exc:  # pragma: no cover - logging/handling
+            logger.exception(
+                "Error al obtener probabilidad estructural SHORT para %s", sym, exc_info=exc
+            )
+            return None
 
     def _sanitize_atr5m(self, sym, atr_value):
         buffers = self._get_feature_buffers(sym)
@@ -1541,6 +1690,16 @@ class ImbalanceBot:
 
         p_short = self._predict_short_probability(features)
 
+        p_struct = self._predict_struct_short_probability(sym)
+
+        snapshot = None
+        if isinstance(features, dict):
+            snapshot = {**features, "p_short": p_short, "p_struct": p_struct}
+            snapshot["close_time"] = snapshot.get("close_time") or bar.get("close_time")
+            self._log_features_if_new(
+                sym, snapshot, is_warmup=is_warmup, print_features=False
+            )
+
         if is_warmup:
             return None
 
@@ -1552,6 +1711,9 @@ class ImbalanceBot:
         # Solo bloqueamos si ya existe una posición abierta en este símbolo;
         # otros pares pueden operar en paralelo.
         if sym in self.active_trades:
+            return None
+
+        if p_struct is None or p_struct < STRUCT_PROBA_THRESHOLD:
             return None
 
         # Única condición de entrada: probabilidad SHORT suficiente
@@ -1579,6 +1741,7 @@ class ImbalanceBot:
             "sl_price": sl_price,
             "entry_time": entry_time,
             "p_short": p_short,
+            "p_struct": p_struct,
             "atr5m": atr5m,
         }
 
@@ -2295,6 +2458,8 @@ class ImbalanceBot:
                 sym, bar_payload, features_snapshot, is_warmup=is_warmup
             )
 
+            features_snapshot = self._last_debug.get(sym, {}).get("ml_features")
+
             if not is_warmup:
                 self._debug_state(
                     sym,
@@ -2313,7 +2478,12 @@ class ImbalanceBot:
                     }
                 )
             if features_snapshot:
-                debug_entry.update({"p_short": features_snapshot.get("p_short")})
+                debug_entry.update(
+                    {
+                        "p_short": features_snapshot.get("p_short"),
+                        "p_struct": features_snapshot.get("p_struct"),
+                    }
+                )
 
             if (
                 not is_warmup
@@ -2356,6 +2526,18 @@ class ImbalanceBot:
                     )
                 )
                 self._track_order_task(task, sym, now_ts)
+
+            struct_hist = self._get_struct_history(sym)
+            struct_hist.append(
+                {
+                    "open": open_val,
+                    "high": high_val,
+                    "low": low_val,
+                    "close": close_price,
+                    "volume": volume,
+                    "atr5m": bar_payload.get("atr5m"),
+                }
+            )
 
     async def _handle_kline_5m(self, sym, bar, is_warmup=False):
         if bar is None:
