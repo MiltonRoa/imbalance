@@ -978,6 +978,17 @@ class ImbalanceBot:
         )
         self.ml_model_short = _load_trained_model(SHORT_MODEL_PATH)
         self.struct_short_model = _load_trained_model(STRUCT_MODEL_PATH)
+        self.struct_feature_names = []
+        if self.struct_short_model is not None:
+            try:
+                feature_names = getattr(self.struct_short_model, "feature_name", None)
+                if callable(feature_names):
+                    self.struct_feature_names = list(feature_names())
+            except Exception as exc:  # pragma: no cover - logging/handling
+                logger.exception(
+                    "No se pudieron obtener las features del modelo estructural",
+                    exc_info=exc,
+                )
 
         # Buffers de features por símbolo
         self.ml_feature_state = {}
@@ -1215,6 +1226,8 @@ class ImbalanceBot:
             variance = sum((v - mean_val) ** 2 for v in values) / len(values)
             return mean_val, math.sqrt(variance)
 
+        struct_feat_dict = {}
+
         def _aggregate_window(rows, window):
             if len(rows) < window:
                 return None
@@ -1238,44 +1251,59 @@ class ImbalanceBot:
             dist_close_to_low = (close_last - min(lows)) / max(atr_last, tiny)
             dist_close_to_high = (max(highs) - close_last) / max(atr_last, tiny)
 
-            return [
-                mean_range,
-                std_range,
-                sum(body_dirs),
-                mean_body_pct,
-                std_body_pct,
-                mean_wick,
-                std_wick,
-                mean_vol,
-                std_vol,
-                dist_close_to_low,
-                dist_close_to_high,
-            ]
+            return {
+                f"range_to_atr5m_mean_{window}": mean_range,
+                f"range_to_atr5m_std_{window}": std_range,
+                f"body_dir_sum_{window}": sum(body_dirs),
+                f"body_pct_mean_{window}": mean_body_pct,
+                f"body_pct_std_{window}": std_body_pct,
+                f"wick_balance_mean_{window}": mean_wick,
+                f"wick_balance_std_{window}": std_wick,
+                f"vol_ratio_mean_{window}": mean_vol,
+                f"vol_ratio_std_{window}": std_vol,
+                f"dist_close_to_low_{window}": dist_close_to_low,
+                f"dist_close_to_high_{window}": dist_close_to_high,
+            }
 
-        feature_vector = []
         for window in (12, 36, 120):
             agg = _aggregate_window(base_rows, window)
             if agg is None:
                 return None
-            feature_vector.extend(agg)
+            struct_feat_dict.update(agg)
 
-        if hasattr(_np, "array"):
-            dtype = getattr(_np, "float32", float)
-            feature_vector = _np.array(feature_vector, dtype=dtype).tolist()
+        latest = history[-1]
+        struct_feat_dict.update(
+            {
+                "last_close": float(latest.get("close", 0.0)),
+                "last_open": float(latest.get("open", 0.0)),
+                "last_high": float(latest.get("high", 0.0)),
+                "last_low": float(latest.get("low", 0.0)),
+                "last_volume": float(latest.get("volume", 0.0)),
+                "last_atr5m": float(latest.get("atr5m", 0.0) or 0.0),
+            }
+        )
 
-        return feature_vector
+        return struct_feat_dict
 
     def _predict_struct_short_probability(self, sym):
         if self.struct_short_model is None:
             return None
 
-        feature_vector = self._build_struct_feature_vector(sym)
-        if feature_vector is None:
+        struct_feat_dict = self._build_struct_feature_vector(sym)
+        if struct_feat_dict is None:
             return None
 
+        feature_names = self.struct_feature_names or []
+        provided_count = len(struct_feat_dict)
+        print(
+            f"[STRUCT] features_model={len(feature_names)} | provided={provided_count}"
+        )
+
         try:
+            names = feature_names or list(struct_feat_dict.keys())
+            X = [[struct_feat_dict.get(name, 0.0) for name in names]]
             dtype = getattr(_np, "float32", float)
-            X_struct = _np.array([feature_vector], dtype=dtype)
+            X_struct = _np.array(X, dtype=dtype)
             num_iter = getattr(self.struct_short_model, "best_iteration", None)
             if num_iter is not None:
                 proba = self.struct_short_model.predict(
