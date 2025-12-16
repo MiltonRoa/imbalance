@@ -776,6 +776,12 @@ async def place_futures_order_async(
         if isinstance(candidate_debug, dict):
             symbol_debug = candidate_debug
 
+    if hasattr(bot, "_ensure_struct_debug_defaults"):
+        try:
+            bot._ensure_struct_debug_defaults(sym)
+        except Exception:
+            pass
+
     price_line = f"Entry: {entry_str}  SL: {sl_str}  TP: {tp1_str}\n"
 
     metrics_line = " | ".join(
@@ -799,7 +805,7 @@ async def place_futures_order_async(
     struct_features_line = _format_struct_features_lines(struct_features)
 
     telegram_text = (f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line) + f"\n{features_line}"
-    if struct_features:
+    if str(signal).upper() == "LONG":
         telegram_text += f"\n{struct_features_line}"
 
     await _send_telegram_message(telegram_text)
@@ -1255,6 +1261,7 @@ class ImbalanceBot:
         print_output: bool = True,
     ):
         """Imprime los valores actuales de los indicadores principales."""
+        self._ensure_struct_debug_defaults(sym)
         previous_values = self._last_debug.get(sym, {})
         if close_price is None:
             close_price = previous_values.get("close_price")
@@ -1324,29 +1331,27 @@ class ImbalanceBot:
                 for line in features_report.splitlines():
                     print(now_str, line)
 
-            struct_pack = last.get("struct_long_features")
-            if isinstance(struct_pack, dict):
-                def _fmt(value):
-                    try:
-                        return f"{float(value):.6f}"
-                    except (TypeError, ValueError):
-                        return "nan"
+            struct_pack = last.get("struct_long_features", {})
 
-                print(now_str, "-------------------- ESTRUCTURA --------------------")
+            def _fmt(value):
+                try:
+                    return f"{float(value):.6f}"
+                except (TypeError, ValueError):
+                    return "nan"
 
-                p_struct_long = struct_pack.get("p_struct_long")
-                if p_struct_long is not None:
-                    print(now_str, f"p_struct_long={_fmt(p_struct_long)}")
+            print(now_str, "-------------------- ESTRUCTURA --------------------")
 
-                names = STRUCT_LONG_FEATURES or [
-                    key for key in struct_pack.keys() if key not in {"p_struct_long", "close_time"}
-                ]
-                for name in names:
-                    if name in {"p_struct_long", "close_time"}:
-                        continue
-                    print(now_str, f"{name}={_fmt(struct_pack.get(name))}")
+            print(now_str, f"p_struct_long={_fmt(struct_pack.get('p_struct_long'))}")
 
-                print(now_str, "----------------------------------------------------")
+            names = STRUCT_LONG_FEATURES or [
+                key for key in struct_pack.keys() if key not in {"p_struct_long", "close_time"}
+            ]
+            for name in names:
+                if name in {"p_struct_long", "close_time"}:
+                    continue
+                print(now_str, f"{name}={_fmt(struct_pack.get(name))}")
+
+            print(now_str, "----------------------------------------------------")
 
     def _log_features_if_new(
         self,
@@ -1419,6 +1424,26 @@ class ImbalanceBot:
         if "close_time" in df.columns:
             df = df.sort_values("close_time")
         return df.reset_index(drop=True)
+
+    def _default_struct_long_features(self) -> dict:
+        names = STRUCT_LONG_FEATURES or []
+        defaults = {name: 0.0 for name in names}
+        defaults.update({"p_struct_long": 0.0, "close_time": 0.0})
+        return defaults
+
+    def _ensure_struct_debug_defaults(self, sym: str):
+        defaults = self._default_struct_long_features()
+        entry = self._last_debug.setdefault(sym, {})
+        struct_pack = entry.get("struct_long_features")
+
+        if not isinstance(struct_pack, dict):
+            entry["struct_long_features"] = defaults.copy()
+            return
+
+        for key, value in defaults.items():
+            struct_pack.setdefault(key, value)
+
+        entry["struct_long_features"] = struct_pack
 
     def _log_struct_features(self, sym, struct_feats: dict | None, p_struct_long: float | None):
         lines = _format_struct_features_lines(
@@ -2380,6 +2405,9 @@ class ImbalanceBot:
         self.prev_close_1m = {s: prev_close_1m_tmp.get(s) for s in self.symbols}
         self.atr_values_1m = {s: atr_1m_tmp.get(s, 0.0) for s in self.symbols}
 
+        for sym in self.symbols:
+            self._ensure_struct_debug_defaults(sym)
+
         print(
             datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
             "– Pares seleccionados:",
@@ -2410,6 +2438,8 @@ class ImbalanceBot:
             len_1m = len(candles_1m)
             len_5m = len(candles_5m)
             print(f"[WARMUP] {sym}: velas 1m={len_1m}, velas 5m={len_5m}")
+
+            self._ensure_struct_debug_defaults(sym)
 
             parsed_candles_5m = []
             for candle in candles_5m:
@@ -2445,6 +2475,25 @@ class ImbalanceBot:
                 if bar1 is None:
                     continue
                 await self._handle_kline_1m(sym, bar1, is_warmup=True)
+
+            df_struct = self._get_struct_history_df(sym)
+            struct_feats = compute_struct_long_features(df_struct)
+            if struct_feats is not None:
+                p_struct_long = predict_p_struct_long(struct_feats)
+                close_time_struct = None
+                if isinstance(df_struct, pd.DataFrame) and not df_struct.empty:
+                    close_time_struct = df_struct.get("close_time")
+                    if close_time_struct is not None:
+                        close_time_struct = close_time_struct.iloc[-1]
+
+                struct_snapshot = self._default_struct_long_features()
+                struct_snapshot.update(struct_feats)
+                struct_snapshot.update(
+                    {"p_struct_long": p_struct_long, "close_time": close_time_struct}
+                )
+
+                debug_entry = self._last_debug.setdefault(sym, {})
+                debug_entry["struct_long_features"] = struct_snapshot
 
 
         for sym in self.symbols:
@@ -2565,6 +2614,7 @@ class ImbalanceBot:
         now_ts = time.time()
 
         if is_closed:
+            self._ensure_struct_debug_defaults(sym)
             high_hist = self.high_history.setdefault(sym, deque(maxlen=INIT_CANDLES))
             low_hist = self.low_history.setdefault(sym, deque(maxlen=INIT_CANDLES))
             high_hist.append(high_val)
@@ -2642,11 +2692,12 @@ class ImbalanceBot:
             if struct_feats is not None:
                 p_struct_long = predict_p_struct_long(struct_feats)
                 debug_entry = self._last_debug.setdefault(sym, {})
-                debug_entry["struct_long_features"] = {
-                    **struct_feats,
-                    "p_struct_long": p_struct_long,
-                    "close_time": close_time,
-                }
+                struct_snapshot = self._default_struct_long_features()
+                struct_snapshot.update(struct_feats)
+                struct_snapshot.update(
+                    {"p_struct_long": p_struct_long, "close_time": close_time}
+                )
+                debug_entry["struct_long_features"] = struct_snapshot
 
             ema26_5m_now = self.ema26_5m.get(sym)
             if ema26_5m_now is not None:
@@ -2683,11 +2734,6 @@ class ImbalanceBot:
                         "p_long": signal.get("p_long"),
                     }
                 )
-                if signal.get("struct_features"):
-                    debug_entry["struct_long_features"] = {
-                        **signal.get("struct_features", {}),
-                        "p_struct_long": signal.get("p_struct_long"),
-                    }
             if features_snapshot:
                 debug_entry.update(
                     {
