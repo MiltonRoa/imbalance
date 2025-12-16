@@ -107,8 +107,8 @@ FEATURE_COLS = [
 
 LONG_PROBA_THRESHOLD = 0.90
 
-LONG_TP_ATR_MULT = 1.5
-LONG_SL_ATR_MULT = 1.5
+LONG_TP_ATR_MULT = 2.0
+LONG_SL_ATR_MULT = 2.0
 
 ENABLE_STRUCT_LONG = True
 TH_STRUCT_LONG = 0.57
@@ -122,8 +122,8 @@ SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v3_lgbm.pkl")
 # Umbral único para SHORT v3 (sin filtros extra)
 SHORT_PROBA_BASE = 0.90
 
-SHORT_TP_ATR_MULT = 1.5
-SHORT_SL_ATR_MULT = 1.5
+SHORT_TP_ATR_MULT = 2.0
+SHORT_SL_ATR_MULT = 2.0
 
 SHORT_COOLDOWN_SECONDS = 300
 
@@ -449,26 +449,22 @@ def _load_struct_long_model():
     if STRUCT_LONG_MODEL is not None:
         return STRUCT_LONG_MODEL
 
-    model_path = Path(MODEL_STRUCT_LONG_PATH)
-    loaded = joblib_load(model_path)
+    model_path = Path(__file__).with_name(MODEL_STRUCT_LONG_PATH)
+    loaded = _load_trained_model(model_path)
     if not isinstance(loaded, dict):
-        raise ValueError(
-            f"El modelo estructural LONG debe ser un diccionario con 'model' y 'features' ({model_path})"
-        )
+        return None
 
     model = loaded.get("model")
     features = loaded.get("features")
 
     if model is None:
-        raise ValueError("Falta la clave 'model' en el modelo estructural LONG")
+        return None
 
     if not isinstance(features, (list, tuple)) or len(features) != 9:
-        raise ValueError("'features' debe ser una lista de 9 strings para el modelo estructural LONG")
-
-    features_list = [str(f) for f in features]
+        return None
 
     STRUCT_LONG_MODEL = model
-    STRUCT_LONG_FEATURES = features_list
+    STRUCT_LONG_FEATURES = [str(f) for f in features]
     return STRUCT_LONG_MODEL
 
 
