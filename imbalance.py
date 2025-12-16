@@ -1199,6 +1199,9 @@ class ImbalanceBot:
             if ml_model is not None
             else _load_trained_model(LONG_MODEL_PATH)
         )
+        self.long_model_features = None
+        if isinstance(self.ml_model_long, dict):
+            self.long_model_features = self.ml_model_long.get("features")
         self.ml_model_short = _load_trained_model(SHORT_MODEL_PATH)
 
         if ENABLE_STRUCT_LONG:
@@ -1667,64 +1670,46 @@ class ImbalanceBot:
         return features
 
 
-    def _predict_probability(self, model, features, columns=None):
-        if model is None:
+    def _predict_probability(self, model_packed, features_dict, feature_list_override=None):
+        if model_packed is None:
             return None
 
         try:
-            # Algunos modelos se guardan envueltos en un diccionario, por
-            # ejemplo {"model": clf, "metadata": {...}}. Extraemos el primer
-            # candidato que exponga predict_proba para evitar AttributeError.
-            if isinstance(model, dict):
-                for key in ("model", "estimator", "classifier", "clf"):
-                    candidate = model.get(key)
-                    if hasattr(candidate, "predict_proba"):
-                        model = candidate
-                        break
-                else:
-                    for candidate in model.values():
-                        if hasattr(candidate, "predict_proba"):
-                            model = candidate
-                            break
+            feat_list = feature_list_override
 
-            if not hasattr(model, "predict_proba"):
+            # Unwrap dict {"model": ..., "features": [...]}
+            if isinstance(model_packed, dict):
+                if feat_list is None:
+                    feat_list = model_packed.get("features")
+                model = model_packed.get("model", None)
+            else:
+                model = model_packed
+
+            if model is None or not hasattr(model, "predict_proba"):
                 return None
 
-            if not isinstance(features, dict):
-                columns = columns or FEATURE_COLS
-                try:
-                    features = {name: value for name, value in zip(columns, features)}
-                except Exception:
-                    return None
+            if feat_list is None:
+                feat_list = FEATURE_COLS  # fallback de seguridad
 
-            for key in FEATURE_COLS:
-                features.setdefault(key, 0.0)
+            row = {f: float(features_dict.get(f, 0.0)) for f in feat_list}
+            x_df = pd.DataFrame([row], columns=feat_list)
 
-            # Construimos un DataFrame con nombres de columnas para evitar el warning
-            row_dict = {name: features[name] for name in FEATURE_COLS}
-            x_df = _pd.DataFrame([row_dict], columns=FEATURE_COLS)
+            proba = model.predict_proba(x_df)[0]
+            return float(proba[1] if len(proba) > 1 else proba[0])
 
-            proba = model.predict_proba(x_df)
-            row = proba[0]
-            classes = getattr(model, "classes_", None)
-            idx_class_1 = None
-            if classes is not None:
-                for idx, class_label in enumerate(classes):
-                    if class_label == 1:
-                        idx_class_1 = idx
-                        break
-
-            if idx_class_1 is None:
-                idx_class_1 = 1 if len(row) > 1 else 0
-
-            return float(row[idx_class_1])
-        except Exception as exc:  # pragma: no cover - logging/handling
-            logger.exception("Error al obtener predict_proba", exc_info=exc)
+        except Exception:
+            logger.exception("Error en predict_proba LONG")
             return None
 
     def _predict_long_probability(self, features):
-        proba = self._predict_probability(self.ml_model_long, features)
-        return proba if proba is not None else 0.0
+        return (
+            self._predict_probability(
+                self.ml_model_long,
+                features,
+                self.long_model_features
+            )
+            or 0.0
+        )
 
     def _predict_short_probability(self, features):
         proba = self._predict_probability(self.ml_model_short, features)
@@ -1750,6 +1735,11 @@ class ImbalanceBot:
         )
         if features is None:
             return None
+
+        if not is_warmup and isinstance(self.long_model_features, (list, tuple)):
+            missing = [f for f in self.long_model_features if f not in features]
+            if missing:
+                print(f"[LONG][WARN] faltan {len(missing)} features del modelo: {missing[:10]}")
 
         p_long = self._predict_long_probability(features)
         p_short = self._predict_short_probability(features)
