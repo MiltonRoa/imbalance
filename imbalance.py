@@ -1155,6 +1155,7 @@ class ImbalanceBot:
         self.prev_ema50_5m = {}
         self.ema9_5m_hist = {}
         self.ema26_5m_slope = {}
+        self.ema26_5m_hist_1m = defaultdict(lambda: deque(maxlen=40))
 
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m = {}
@@ -1572,16 +1573,27 @@ class ImbalanceBot:
             else 0.0
         )
 
-        ema_slow_5m = self.ema50_5m.get(sym)
-        prev_ema_slow_5m = self.prev_ema50_5m.get(sym)
+        ema26_5m_val = bar.get("ema26_5m")
+        if ema26_5m_val is None:
+            ema26_5m_val = self.ema26_5m.get(sym)
+        ema26_5m_val = float(ema26_5m_val) if ema26_5m_val is not None else None
+
         dist_slow_5m = (
-            (close_price - ema_slow_5m) / max(atr5m, tiny)
-            if ema_slow_5m is not None
+            (close_price - ema26_5m_val) / max(atr5m, tiny)
+            if ema26_5m_val is not None and math.isfinite(ema26_5m_val)
             else 0.0
         )
+
+        hist = self.ema26_5m_hist_1m.get(sym, deque())
+        ema26_5m_lag15 = hist[-16] if len(hist) >= 16 else None
         slope_slow_5m = (
-            (ema_slow_5m - prev_ema_slow_5m) / max(atr5m, tiny)
-            if ema_slow_5m is not None and prev_ema_slow_5m is not None
+            (ema26_5m_val - ema26_5m_lag15) / (3.0 * max(atr5m, tiny))
+            if (
+                ema26_5m_val is not None
+                and ema26_5m_lag15 is not None
+                and math.isfinite(ema26_5m_val)
+                and math.isfinite(ema26_5m_lag15)
+            )
             else 0.0
         )
 
@@ -2597,6 +2609,12 @@ class ImbalanceBot:
                 "close_time": close_time,
                 "open_time_local": open_time_local,
             }
+
+            ema26_5m_now = self.ema26_5m.get(sym)
+            if ema26_5m_now is not None:
+                self.ema26_5m_hist_1m[sym].append(float(ema26_5m_now))
+            else:
+                self.ema26_5m_hist_1m[sym].append(float("nan"))
 
             signal = self.get_ml_signal_for_latest_bar(
                 sym, bar_payload, tr, is_warmup=is_warmup
