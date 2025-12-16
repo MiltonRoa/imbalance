@@ -109,17 +109,12 @@ LONG_TP_ATR_MULT = 1.5
 LONG_SL_ATR_MULT = 1.5
 
 SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v3_lgbm.pkl")
-STRUCT_MODEL_PATH = Path(
-    __file__
-).with_name("struct_short_1m_v1_lgbm_365d_30d.pkl")
 
 # Umbral único para SHORT v3 (sin filtros extra)
 SHORT_PROBA_BASE = 0.90
 
 SHORT_TP_ATR_MULT = 1.5
 SHORT_SL_ATR_MULT = 1.5
-
-STRUCT_PROBA_THRESHOLD = 0.60
 
 SHORT_COOLDOWN_SECONDS = 300
 
@@ -131,8 +126,6 @@ FEATURE_CLOSE_WINDOW = 120
 FEATURE_ATR_WINDOW = 200
 LONG_MODEL_PATH = Path(__file__).with_name("model_long_1m_v3_lgbm.pkl")
 TINY_VALUE = 1e-8
-STRUCT_WINDOWS = [12, 36, 120]
-STRUCT_EPS = 1e-9
 
 
 def _format_ml_features_line(symbol: str, features: dict) -> str:
@@ -152,8 +145,6 @@ def _format_ml_features_line(symbol: str, features: dict) -> str:
         pairs.append(f"p_long={_fmt(features.get('p_long'))}")
     if "p_short" in features:
         pairs.append(f"p_short={_fmt(features.get('p_short'))}")
-    if "p_struct" in features:
-        pairs.append(f"p_struct={_fmt(features.get('p_struct'))}")
 
     lines = []
     chunk = []
@@ -979,24 +970,9 @@ class ImbalanceBot:
             else _load_trained_model(LONG_MODEL_PATH)
         )
         self.ml_model_short = _load_trained_model(SHORT_MODEL_PATH)
-        self.struct_short_model = _load_trained_model(STRUCT_MODEL_PATH)
-        self.struct_feature_names = []
-        if self.struct_short_model is not None:
-            try:
-                feature_names = getattr(self.struct_short_model, "feature_name", None)
-                if callable(feature_names):
-                    self.struct_feature_names = list(feature_names())
-            except Exception as exc:  # pragma: no cover - logging/handling
-                logger.exception(
-                    "No se pudieron obtener las features del modelo estructural",
-                    exc_info=exc,
-                )
 
         # Buffers de features por símbolo
         self.ml_feature_state = {}
-
-        # Historial para el modelo estructural SHORT
-        self.struct_history = {}
 
         # Registro para controlar la impresión de features en consola
         self.last_feature_log = {}
@@ -1164,246 +1140,6 @@ class ImbalanceBot:
             }
             self.ml_feature_state[sym] = state
         return state
-
-    def _get_struct_history(self, sym):
-        hist = self.struct_history.get(sym)
-        if hist is None:
-            hist = deque(maxlen=500)
-            self.struct_history[sym] = hist
-        return hist
-
-    def _build_struct_feature_vector(self, sym):
-        history = list(self._get_struct_history(sym))
-        if len(history) < 2:
-            return None
-
-        effective_history = history[:-1]
-        if not effective_history:
-            return None
-
-        eps = STRUCT_EPS
-        windows = STRUCT_WINDOWS
-
-        ema26_hist = list(self.ema26_5m_hist.get(sym, deque()))
-        ema26_now = self.ema26_5m.get(sym)
-        ema26_prev_15 = ema26_hist[-16] if len(ema26_hist) >= 16 else None
-
-        base_series = {
-            "range_to_atr5m": [],
-            "body_pct": [],
-            "wick_balance": [],
-            "vol_ratio": [],
-            "CVD_z": [],
-            "atr_ratio_1m_5m": [],
-            "body_to_atr5m": [],
-            "dist_slow_5m": [],
-            "slope_slow_5m": [],
-        }
-        body_dirs = []
-        highs = []
-        lows = []
-        closes = []
-        atrs = []
-
-        volumes = [float(candle.get("volume", 0.0)) for candle in effective_history]
-        cvd_deltas = []
-        for idx, candle in enumerate(effective_history):
-            open_val = float(candle.get("open", 0.0))
-            high_val = float(candle.get("high", 0.0))
-            low_val = float(candle.get("low", 0.0))
-            close_val = float(candle.get("close", 0.0))
-            volume_val = float(candle.get("volume", 0.0))
-            buy_val = float(candle.get("taker_buy_base_volume", 0.0))
-            atr5m_val = float(candle.get("atr5m", 0.0))
-            atr1m_val = float(candle.get("atr1m", 0.0))
-            ema26_val = candle.get("ema26_5m") if candle.get("ema26_5m") is not None else ema26_now
-
-            range_val = high_val - low_val
-            range_to_atr5m = range_val / max(atr5m_val, eps)
-            body_abs = abs(close_val - open_val)
-            body_pct = body_abs / max(range_val, eps)
-            lower_wick = min(open_val, close_val) - low_val
-            upper_wick = high_val - max(open_val, close_val)
-            wick_balance = (lower_wick - upper_wick) / max(range_val, eps)
-
-            vol_window = volumes[max(0, idx - 50) : idx]
-            if len(vol_window) >= 50:
-                vol_ma = sum(vol_window) / len(vol_window)
-                vol_ratio = volume_val / vol_ma if vol_ma else 0.0
-            else:
-                vol_ratio = 0.0
-
-            sell_val = max(volume_val - buy_val, 0.0)
-            cvd_delta = buy_val - sell_val
-            cvd_deltas.append(cvd_delta)
-            if len(cvd_deltas) >= 200:
-                window_cvd = cvd_deltas[-200:]
-                mean_cvd = sum(window_cvd) / len(window_cvd)
-                std_cvd = math.sqrt(
-                    sum((v - mean_cvd) ** 2 for v in window_cvd) / len(window_cvd)
-                )
-                cvd_z = (cvd_delta - mean_cvd) / std_cvd if std_cvd > 0 else 0.0
-            else:
-                cvd_z = 0.0
-
-            atr_ratio = atr1m_val / max(atr5m_val, eps)
-            body_to_atr5m = body_abs / max(atr5m_val, eps)
-            dist_slow_5m = (
-                (close_val - ema26_val) / max(atr5m_val, eps) if ema26_val is not None else 0.0
-            )
-
-            if ema26_val is not None and ema26_prev_15 is not None:
-                slope_slow_5m = (ema26_val - ema26_prev_15) / (3.0 * max(atr5m_val, eps))
-            else:
-                slope_slow_5m = 0.0
-
-            base_series["range_to_atr5m"].append(range_to_atr5m)
-            base_series["body_pct"].append(body_pct)
-            body_dir = 1 if close_val > open_val else -1 if close_val < open_val else 0
-            body_dirs.append(body_dir)
-            base_series["wick_balance"].append(wick_balance)
-            base_series["vol_ratio"].append(vol_ratio)
-            base_series["CVD_z"].append(cvd_z)
-            base_series["atr_ratio_1m_5m"].append(atr_ratio)
-            base_series["body_to_atr5m"].append(body_to_atr5m)
-            base_series["dist_slow_5m"].append(dist_slow_5m)
-            base_series["slope_slow_5m"].append(slope_slow_5m)
-
-            highs.append(high_val)
-            lows.append(low_val)
-            closes.append(close_val)
-            atrs.append(atr5m_val)
-
-        def _rolling_stats(values, window):
-            if len(values) < window:
-                return 0.0, 0.0, 0.0, 0.0, 0.0
-            segment = values[-window:]
-            mean_val = sum(segment) / len(segment)
-            std_val = math.sqrt(sum((v - mean_val) ** 2 for v in segment) / len(segment))
-            min_val = min(segment)
-            max_val = max(segment)
-
-            t = [i for i in range(len(segment))]
-            t_mean = sum(t) / len(t)
-            x_mean = mean_val
-            numerator = sum((ti - t_mean) * (xi - x_mean) for ti, xi in zip(t, segment))
-            denominator = sum((ti - t_mean) ** 2 for ti in t) or 1.0
-            slope = numerator / denominator
-            return mean_val, std_val, min_val, max_val, segment[-1], slope
-
-        struct_feat_dict = {}
-
-        for window in windows:
-            for col, series in base_series.items():
-                mean_val, std_val, min_val, max_val, last_val, slope_val = _rolling_stats(
-                    series, window
-                )
-                struct_feat_dict[f"w{window}_{col}_mean"] = mean_val
-                struct_feat_dict[f"w{window}_{col}_std"] = std_val
-                struct_feat_dict[f"w{window}_{col}_min"] = min_val
-                struct_feat_dict[f"w{window}_{col}_max"] = max_val
-                struct_feat_dict[f"w{window}_{col}_last"] = last_val
-                struct_feat_dict[f"w{window}_{col}_slope"] = slope_val
-
-        def _body_dir_features(series, window):
-            if len(series) < window:
-                return 0.0, 0.0, 0.0, 0.0, 0.0
-            segment = series[-window:]
-            total = float(len(segment))
-            pct_up = sum(1 for v in segment if v == 1) / total
-            pct_down = sum(1 for v in segment if v == -1) / total
-            run_up = run_dn = max_run_up = max_run_dn = 0
-            for val in segment:
-                if val == 1:
-                    run_up += 1
-                    run_dn = 0
-                elif val == -1:
-                    run_dn += 1
-                    run_up = 0
-                else:
-                    run_up = run_dn = 0
-                max_run_up = max(max_run_up, run_up)
-                max_run_dn = max(max_run_dn, run_dn)
-            return sum(segment), pct_up, pct_down, float(max_run_up), float(max_run_dn)
-
-        for window in windows:
-            bd_sum, pct_up, pct_down, run_up, run_dn = _body_dir_features(body_dirs, window)
-            struct_feat_dict[f"w{window}_bodydir_sum"] = bd_sum
-            struct_feat_dict[f"w{window}_pct_up"] = pct_up
-            struct_feat_dict[f"w{window}_pct_down"] = pct_down
-            struct_feat_dict[f"w{window}_max_run_up"] = run_up
-            struct_feat_dict[f"w{window}_max_run_dn"] = run_dn
-
-        def _swing_features(window):
-            if len(highs) < window or len(lows) < window or len(closes) < 1:
-                return 0.0, 0.0, 0.0
-            high_n = max(highs[-window:])
-            low_n = min(lows[-window:])
-            close_last = closes[-1]
-            atr_last = atrs[-1] if atrs else 0.0
-            dist_high = (high_n - close_last) / max(atr_last, eps)
-            dist_low = (close_last - low_n) / max(atr_last, eps)
-            pos_range = (close_last - low_n) / max(high_n - low_n, eps)
-            return dist_high, dist_low, pos_range
-
-        for window in windows:
-            dist_high, dist_low, pos_range = _swing_features(window)
-            struct_feat_dict[f"w{window}_dist_to_high_atr"] = dist_high
-            struct_feat_dict[f"w{window}_dist_to_low_atr"] = dist_low
-            struct_feat_dict[f"w{window}_pos_in_range"] = pos_range
-
-        last_atr = atrs[-1] if atrs else 0.0
-        struct_feat_dict["atr5m"] = last_atr
-
-        return struct_feat_dict
-
-    def _predict_struct_short_probability(self, sym):
-        if self.struct_short_model is None:
-            return None
-
-        struct_feat_dict = self._build_struct_feature_vector(sym)
-        if struct_feat_dict is None:
-            return None
-
-        feature_names = self.struct_feature_names or []
-        names = feature_names or list(struct_feat_dict.keys())
-        provided_count = sum(1 for name in names if name in struct_feat_dict)
-        print(f"[STRUCT] features_model={len(names)} | provided={provided_count}")
-
-        if names:
-            print("[STRUCT] ------------------------------")
-            chunk = []
-            for idx, name in enumerate(names, start=1):
-                value = struct_feat_dict.get(name, 0.0)
-                try:
-                    formatted = f"{float(value):.6f}"
-                except (TypeError, ValueError):
-                    formatted = "nan"
-                chunk.append(f"{name}={formatted}")
-                if idx % 6 == 0:
-                    print("[STRUCT] " + ", ".join(chunk))
-                    chunk = []
-            if chunk:
-                print("[STRUCT] " + ", ".join(chunk))
-            print("[STRUCT] ==============================")
-
-        try:
-            X = [[struct_feat_dict.get(name, 0.0) for name in names]]
-            dtype = getattr(_np, "float32", float)
-            X_struct = _np.array(X, dtype=dtype)
-            num_iter = getattr(self.struct_short_model, "best_iteration", None)
-            if num_iter is not None:
-                proba = self.struct_short_model.predict(
-                    X_struct, num_iteration=num_iter
-                )
-            else:
-                proba = self.struct_short_model.predict(X_struct)
-            return float(proba[0]) if proba is not None else None
-        except Exception as exc:  # pragma: no cover - logging/handling
-            logger.exception(
-                "Error al obtener probabilidad estructural SHORT para %s", sym, exc_info=exc
-            )
-            return None
 
     def _sanitize_atr5m(self, sym, atr_value):
         buffers = self._get_feature_buffers(sym)
@@ -1805,11 +1541,9 @@ class ImbalanceBot:
 
         p_short = self._predict_short_probability(features)
 
-        p_struct = self._predict_struct_short_probability(sym)
-
         snapshot = None
         if isinstance(features, dict):
-            snapshot = {**features, "p_short": p_short, "p_struct": p_struct}
+            snapshot = {**features, "p_short": p_short}
             snapshot["close_time"] = snapshot.get("close_time") or bar.get("close_time")
             self._log_features_if_new(
                 sym, snapshot, is_warmup=is_warmup, print_features=False
@@ -1826,9 +1560,6 @@ class ImbalanceBot:
         # Solo bloqueamos si ya existe una posición abierta en este símbolo;
         # otros pares pueden operar en paralelo.
         if sym in self.active_trades:
-            return None
-
-        if p_struct is None or p_struct < STRUCT_PROBA_THRESHOLD:
             return None
 
         # Única condición de entrada: probabilidad SHORT suficiente
@@ -1856,7 +1587,6 @@ class ImbalanceBot:
             "sl_price": sl_price,
             "entry_time": entry_time,
             "p_short": p_short,
-            "p_struct": p_struct,
             "atr5m": atr5m,
         }
 
@@ -2596,7 +2326,6 @@ class ImbalanceBot:
                 debug_entry.update(
                     {
                         "p_short": features_snapshot.get("p_short"),
-                        "p_struct": features_snapshot.get("p_struct"),
                     }
                 )
 
@@ -2641,21 +2370,6 @@ class ImbalanceBot:
                     )
                 )
                 self._track_order_task(task, sym, now_ts)
-
-            struct_hist = self._get_struct_history(sym)
-            struct_hist.append(
-                {
-                    "open": open_val,
-                    "high": high_val,
-                    "low": low_val,
-                    "close": close_price,
-                    "volume": volume,
-                    "taker_buy_base_volume": taker_buy_volume,
-                    "atr5m": bar_payload.get("atr5m"),
-                    "atr1m": atr_1m,
-                    "ema26_5m": self.ema26_5m.get(sym),
-                }
-            )
 
     async def _handle_kline_5m(self, sym, bar, is_warmup=False):
         if bar is None:
