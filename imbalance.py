@@ -374,7 +374,7 @@ REFILTER_INTERVAL = 3600  # 1 hora
 LOCAL_TZ = ZoneInfo("America/Asuncion")
 
 # Número de velas iniciales para precargar datos
-INIT_CANDLES = 300
+INIT_CANDLES = 400
 
 # Periodo de la EMA de 1 minuto usada en el filtro de proximidad al precio
 EMA_PERIOD = 9
@@ -1148,7 +1148,7 @@ class ImbalanceBot:
         self.last_oc_5m = {}
 
         # Historial para features estructurales
-        self.struct_history_1m = defaultdict(lambda: deque(maxlen=300))
+        self.struct_history_1m = defaultdict(lambda: deque(maxlen=INIT_CANDLES))
 
         # EMAs para las señales por cruce
         self.ema9 = {}
@@ -1408,7 +1408,7 @@ class ImbalanceBot:
         return state
 
     def _append_struct_history(self, sym, bar_data: dict):
-        history = self.struct_history_1m.setdefault(sym, deque(maxlen=300))
+        history = self.struct_history_1m.setdefault(sym, deque(maxlen=INIT_CANDLES))
         history.append(bar_data)
 
     def _get_struct_history_df(self, sym):
