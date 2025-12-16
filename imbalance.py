@@ -1170,6 +1170,10 @@ class ImbalanceBot:
         self.wick_balance_history = {}
         self.body_dir_history = {}
 
+        # Historial de EMAs (1m) para pendientes
+        self.ema_fast_history = defaultdict(lambda: deque(maxlen=20))
+        self.ema_slow_history = defaultdict(lambda: deque(maxlen=25))
+
         # Historial de volumen y CVD
         self.volume_history = {}
         self.cvd_history = {}
@@ -1471,11 +1475,14 @@ class ImbalanceBot:
 
         range_val = high_val - low_val
         range_den = max(range_val, tiny)
-        body_pct = (close_price - open_val) / range_den
-        mid_body = (close_price + open_val) / 2
-        mid_range = (high_val + low_val) / 2
-        wick_balance = (mid_body - mid_range) / range_den
-        body_to_atr5m = abs(close_price - open_val) / max(atr5m, tiny)
+        body_abs = abs(close_price - open_val)
+        body_pct = body_abs / range_den
+        upper_wick = high_val - max(open_val, close_price)
+        lower_wick = min(open_val, close_price) - low_val
+        upper_wick_pct = upper_wick / range_den
+        lower_wick_pct = lower_wick / range_den
+        wick_balance = lower_wick_pct - upper_wick_pct
+        body_to_atr5m = body_abs / max(atr5m, tiny)
         range_to_atr5m = range_val / max(atr5m, tiny)
         body_dir = 1 if close_price > open_val else -1 if close_price < open_val else 0
 
@@ -1546,14 +1553,19 @@ class ImbalanceBot:
             if ema_slow is not None
             else 0.0
         )
+        atr5m_safe = max(atr5m, tiny)
+        ema_fast_hist = self.ema_fast_history.get(sym, deque())
+        ema_fast_lag3 = ema_fast_hist[-4] if len(ema_fast_hist) >= 4 else None
         slope_fast_1m = (
-            (ema_fast - prev_ema_fast) / max(atr5m, tiny)
-            if prev_ema_fast is not None and ema_fast is not None
+            (ema_fast - ema_fast_lag3) / (3.0 * atr5m_safe)
+            if ema_fast is not None and ema_fast_lag3 is not None
             else 0.0
         )
+        ema_slow_hist = self.ema_slow_history.get(sym, deque())
+        ema_slow_lag10 = ema_slow_hist[-11] if len(ema_slow_hist) >= 11 else None
         slope_slow_1m = (
-            (ema_slow - prev_ema_slow) / max(atr5m, tiny)
-            if prev_ema_slow is not None and ema_slow is not None
+            (ema_slow - ema_slow_lag10) / (10.0 * atr5m_safe)
+            if ema_slow is not None and ema_slow_lag10 is not None
             else 0.0
         )
 
@@ -2568,6 +2580,10 @@ class ImbalanceBot:
             self.ema9[sym] = ema9_tmp
             self.ema26[sym] = ema26_tmp
             self.ema50[sym] = ema50_tmp
+            ema_fast_hist = self.ema_fast_history.setdefault(sym, deque(maxlen=20))
+            ema_slow_hist = self.ema_slow_history.setdefault(sym, deque(maxlen=25))
+            ema_fast_hist.append(ema9_tmp)
+            ema_slow_hist.append(ema26_tmp)
 
             oc = self.last_oc_5m.get(sym, {})
             debug_entry.update(
