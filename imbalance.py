@@ -48,6 +48,8 @@ except ImportError:  # pragma: no cover
         with open(path, "rb") as fh:
             return pickle.load(fh)
 
+pd = _pd
+
 # ---- Credenciales ----
 # Las credenciales se obtienen de las variables de entorno:
 #   API_KEY, API_SECRET, TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID
@@ -108,6 +110,13 @@ LONG_PROBA_THRESHOLD = 0.90
 LONG_TP_ATR_MULT = 1.5
 LONG_SL_ATR_MULT = 1.5
 
+ENABLE_STRUCT_LONG = True
+TH_STRUCT_LONG = 0.57
+MODEL_STRUCT_LONG_PATH = "struct_long_1m_v1_lgbm.pkl"
+
+STRUCT_LONG_MODEL = None
+STRUCT_LONG_FEATURES = None
+
 SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v3_lgbm.pkl")
 
 # Umbral único para SHORT v3 (sin filtros extra)
@@ -158,6 +167,36 @@ def _format_ml_features_line(symbol: str, features: dict) -> str:
 
     header = f"[ML-FEATURES] {symbol}"
     return header + "\n" + "\n".join(lines)
+
+
+def _format_struct_features_lines(features: dict | None, include_title: bool = True) -> str:
+    def _fmt(value):
+        try:
+            return f"{float(value):.6f}"
+        except (TypeError, ValueError):
+            return "nan"
+
+    if not isinstance(features, dict) or not features:
+        return "-- ESTRUCTURA --\nSin datos" if include_title else "Sin datos"
+
+    lines = []
+    if include_title:
+        lines.append("-- ESTRUCTURA --")
+
+    p_struct_long = features.get("p_struct_long")
+    if p_struct_long is not None:
+        lines.append(f"p_struct_long={_fmt(p_struct_long)}")
+
+    names = STRUCT_LONG_FEATURES or []
+    if not names:
+        names = [key for key in features.keys() if key != "p_struct_long"]
+
+    for name in names:
+        if name == "p_struct_long":
+            continue
+        lines.append(f"{name}={_fmt(features.get(name))}")
+
+    return "\n".join(lines)
 
 
 def _normalize_class_label(label) -> str:
@@ -404,6 +443,183 @@ def _load_trained_model(path: Path | str):
     return _MODEL_CACHE.get(model_path)
 
 
+def _load_struct_long_model():
+    global STRUCT_LONG_MODEL, STRUCT_LONG_FEATURES
+
+    if STRUCT_LONG_MODEL is not None:
+        return STRUCT_LONG_MODEL
+
+    model_path = Path(MODEL_STRUCT_LONG_PATH)
+    loaded = joblib_load(model_path)
+    if not isinstance(loaded, dict):
+        raise ValueError(
+            f"El modelo estructural LONG debe ser un diccionario con 'model' y 'features' ({model_path})"
+        )
+
+    model = loaded.get("model")
+    features = loaded.get("features")
+
+    if model is None:
+        raise ValueError("Falta la clave 'model' en el modelo estructural LONG")
+
+    if not isinstance(features, (list, tuple)) or len(features) != 9:
+        raise ValueError("'features' debe ser una lista de 9 strings para el modelo estructural LONG")
+
+    features_list = [str(f) for f in features]
+
+    STRUCT_LONG_MODEL = model
+    STRUCT_LONG_FEATURES = features_list
+    return STRUCT_LONG_MODEL
+
+
+def compute_struct_long_features(df_1m: pd.DataFrame):
+    """
+    Devuelve dict con 9 features estructurales para la última vela cerrada
+    o None si no se puede calcular.
+    """
+
+    required_columns = {
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "taker_buy_base_volume",
+        "ema26_5m",
+        "atr5m",
+    }
+
+    if df_1m is None or not isinstance(df_1m, pd.DataFrame) or df_1m.empty:
+        return None
+
+    if not required_columns.issubset(df_1m.columns):
+        return None
+
+    df = df_1m.copy()
+
+    STRUCT_WIN = 30
+    CTX_WIN = 300
+
+    atr_clean = df["atr5m"].replace(0, pd.NA)
+    atr_clean = atr_clean.fillna(atr_clean.rolling(100, min_periods=1).median())
+    atr_clean = atr_clean.ffill().bfill()
+    df["atr5m_clean"] = atr_clean
+
+    if len(df) <= 6:
+        return None
+
+    i = len(df) - 1
+    atr_i = float(df["atr5m_clean"].iloc[i])
+    if atr_i <= 0 or math.isnan(atr_i):
+        return None
+
+    ema26_series = df["ema26_5m"]
+    ema26_curr_raw = ema26_series.iloc[i]
+    ema26_prev_raw = ema26_series.iloc[i - 6]
+    if pd.isna(ema26_curr_raw) or pd.isna(ema26_prev_raw):
+        return None
+
+    ema26_curr = float(ema26_curr_raw)
+    ema26_prev = float(ema26_prev_raw)
+
+    trend_slope_5m_norm = (ema26_curr - ema26_prev) / (6.0 * atr_i)
+
+    close_i = float(df["close"].iloc[i])
+    dist_ema26_5m_norm = (close_i - ema26_curr) / atr_i
+
+    rolling_max_30 = df["high"].rolling(STRUCT_WIN, min_periods=STRUCT_WIN).max()
+    rolling_min_30 = df["low"].rolling(STRUCT_WIN, min_periods=STRUCT_WIN).min()
+
+    range_max = float(rolling_max_30.iloc[i]) if not math.isnan(rolling_max_30.iloc[i]) else math.nan
+    range_min = float(rolling_min_30.iloc[i]) if not math.isnan(rolling_min_30.iloc[i]) else math.nan
+
+    if math.isnan(range_max) or math.isnan(range_min):
+        return None
+
+    range_span = range_max - range_min
+    if range_span == 0 or math.isnan(range_span):
+        return None
+
+    range_30m_to_atr5m = (range_max - range_min) / atr_i
+    pos_in_range_30m = (close_i - range_min) / range_span
+
+    breakout_up_pressure = (close_i - range_max) / atr_i
+    breakout_dn_pressure = (range_min - close_i) / atr_i
+
+    rolling_median_ctx = df["atr5m_clean"].rolling(CTX_WIN, min_periods=CTX_WIN).median()
+    median_ctx_val = float(rolling_median_ctx.iloc[i]) if not math.isnan(rolling_median_ctx.iloc[i]) else math.nan
+    if math.isnan(median_ctx_val) or median_ctx_val == 0:
+        return None
+
+    volatility_state = atr_i / median_ctx_val
+
+    rolling_abs_body = (df["close"] - df["open"]).abs().rolling(STRUCT_WIN, min_periods=STRUCT_WIN).sum()
+    rolling_range = (df["high"] - df["low"]).rolling(STRUCT_WIN, min_periods=STRUCT_WIN).sum()
+
+    abs_body_sum = float(rolling_abs_body.iloc[i]) if not math.isnan(rolling_abs_body.iloc[i]) else math.nan
+    range_sum = float(rolling_range.iloc[i]) if not math.isnan(rolling_range.iloc[i]) else math.nan
+    if range_sum == 0 or math.isnan(abs_body_sum) or math.isnan(range_sum):
+        return None
+
+    candle_efficiency_30m = abs_body_sum / range_sum
+
+    volume_series = df["volume"]
+    taker_buy_series = df["taker_buy_base_volume"]
+    tbi = (2 * taker_buy_series - volume_series) / volume_series
+    tbi = tbi.where(volume_series > 0)
+    orderflow_imbalance_30m_series = tbi.rolling(STRUCT_WIN, min_periods=STRUCT_WIN).mean()
+    orderflow_imbalance_30m = orderflow_imbalance_30m_series.iloc[i]
+    if pd.isna(orderflow_imbalance_30m):
+        return None
+
+    computed = {
+        "trend_slope_5m_norm": trend_slope_5m_norm,
+        "dist_ema26_5m_norm": dist_ema26_5m_norm,
+        "range_30m_to_atr5m": range_30m_to_atr5m,
+        "pos_in_range_30m": pos_in_range_30m,
+        "breakout_up_pressure": breakout_up_pressure,
+        "breakout_dn_pressure": breakout_dn_pressure,
+        "volatility_state": volatility_state,
+        "candle_efficiency_30m": candle_efficiency_30m,
+        "orderflow_imbalance_30m": orderflow_imbalance_30m,
+    }
+
+    names = STRUCT_LONG_FEATURES or list(computed.keys())
+    features = {}
+    for name in names:
+        value = computed.get(name)
+        if value is None or not math.isfinite(float(value)):
+            return None
+        features[name] = float(_np.float32(value))
+
+    if any((not math.isfinite(v) for v in features.values())):
+        return None
+
+    return features
+
+
+def predict_p_struct_long(struct_feats: dict) -> float:
+    if STRUCT_LONG_MODEL is None:
+        raise RuntimeError("Modelo estructural LONG no cargado")
+
+    if not STRUCT_LONG_FEATURES:
+        raise RuntimeError("No hay features configuradas para el modelo estructural LONG")
+
+    x_struct = [[struct_feats.get(name, 0.0) for name in STRUCT_LONG_FEATURES]]
+
+    model = STRUCT_LONG_MODEL
+    if hasattr(model, "predict_proba"):
+        proba = model.predict_proba(x_struct)
+        row = proba[0]
+        return float(row[1] if len(row) > 1 else row[0])
+
+    if hasattr(model, "predict"):
+        pred = model.predict(x_struct)
+        return float(pred[0])
+
+    raise RuntimeError("El modelo estructural LONG no expone predict ni predict_proba")
+
+
 def count_decimal_places(value: str) -> int:
     """Return the number of decimal places for a numeric string.
 
@@ -571,13 +787,20 @@ async def place_futures_order_async(
     )
 
     ml_features = {}
+    struct_features = {}
     if isinstance(symbol_debug, dict):
         stored_features = symbol_debug.get("ml_features")
         if isinstance(stored_features, dict):
             ml_features = stored_features
+        stored_struct = symbol_debug.get("struct_long_features")
+        if isinstance(stored_struct, dict):
+            struct_features = stored_struct
     features_line = _format_ml_features_line(sym, ml_features)
+    struct_features_line = _format_struct_features_lines(struct_features)
 
     telegram_text = (f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line) + f"\n{features_line}"
+    if struct_features:
+        telegram_text += f"\n{struct_features_line}"
 
     await _send_telegram_message(telegram_text)
 
@@ -918,6 +1141,9 @@ class ImbalanceBot:
         # Últimos valores OHLC de vela 5m cerrada
         self.last_oc_5m = {}
 
+        # Historial para features estructurales
+        self.struct_history_1m = defaultdict(lambda: deque(maxlen=300))
+
         # EMAs para las señales por cruce
         self.ema9 = {}
         self.ema26 = {}
@@ -970,6 +1196,9 @@ class ImbalanceBot:
             else _load_trained_model(LONG_MODEL_PATH)
         )
         self.ml_model_short = _load_trained_model(SHORT_MODEL_PATH)
+
+        if ENABLE_STRUCT_LONG:
+            _load_struct_long_model()
 
         # Buffers de features por símbolo
         self.ml_feature_state = {}
@@ -1140,6 +1369,32 @@ class ImbalanceBot:
             }
             self.ml_feature_state[sym] = state
         return state
+
+    def _append_struct_history(self, sym, bar_data: dict):
+        history = self.struct_history_1m.setdefault(sym, deque(maxlen=300))
+        history.append(bar_data)
+
+    def _get_struct_history_df(self, sym):
+        history = self.struct_history_1m.get(sym)
+        if not history:
+            return None
+        try:
+            df = pd.DataFrame(list(history))
+        except Exception:
+            return None
+        if df.empty:
+            return None
+        if "close_time" in df.columns:
+            df = df.sort_values("close_time")
+        return df.reset_index(drop=True)
+
+    def _log_struct_features(self, sym, struct_feats: dict | None, p_struct_long: float | None):
+        lines = _format_struct_features_lines(
+            {**(struct_feats or {}), **({"p_struct_long": p_struct_long} if p_struct_long is not None else {})}
+        )
+        now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
+        for line in lines.splitlines():
+            print(now_str, line)
 
     def _sanitize_atr5m(self, sym, atr_value):
         buffers = self._get_feature_buffers(sym)
@@ -1512,6 +1767,18 @@ class ImbalanceBot:
         if p_long is None or p_long < LONG_PROBA_THRESHOLD:
             return None
 
+        struct_features = None
+        p_struct_long = None
+        if ENABLE_STRUCT_LONG:
+            df_struct = self._get_struct_history_df(sym)
+            struct_features = compute_struct_long_features(df_struct)
+            if struct_features is None:
+                return None
+            p_struct_long = predict_p_struct_long(struct_features)
+            self._log_struct_features(sym, struct_features, p_struct_long)
+            if p_struct_long < TH_STRUCT_LONG:
+                return None
+
         entry_price = features["close_price"]
         atr5m = features["atr5m"]
         tp_price = entry_price + LONG_TP_ATR_MULT * atr5m
@@ -1530,6 +1797,8 @@ class ImbalanceBot:
             "entry_time": entry_time,
             "p_long": p_long,
             "atr5m": atr5m,
+            "struct_features": struct_features,
+            "p_struct_long": p_struct_long,
         }
 
     def get_ml_short_signal_for_latest_bar(self, sym, bar, features, is_warmup=False):
@@ -2235,6 +2504,21 @@ class ImbalanceBot:
         closes_hist.append(close_price)
 
         if len(history_with_current) < required:
+            if is_closed:
+                self._append_struct_history(
+                    sym,
+                    {
+                        "open": open_val,
+                        "high": high_val,
+                        "low": low_val,
+                        "close": close_price,
+                        "volume": volume,
+                        "taker_buy_base_volume": taker_buy_volume,
+                        "ema26_5m": self.ema26_5m.get(sym),
+                        "atr5m": self.atr_values.get(sym),
+                        "close_time": close_time,
+                    },
+                )
             return
 
         now_ts = time.time()
@@ -2244,6 +2528,21 @@ class ImbalanceBot:
             low_hist = self.low_history.setdefault(sym, deque(maxlen=INIT_CANDLES))
             high_hist.append(high_val)
             low_hist.append(low_val)
+
+            self._append_struct_history(
+                sym,
+                {
+                    "open": open_val,
+                    "high": high_val,
+                    "low": low_val,
+                    "close": close_price,
+                    "volume": volume,
+                    "taker_buy_base_volume": taker_buy_volume,
+                    "ema26_5m": self.ema26_5m.get(sym),
+                    "atr5m": self.atr_values.get(sym),
+                    "close_time": close_time,
+                },
+            )
 
             prev_close1m = self.prev_close_1m.get(sym)
             if prev_close1m is not None:
@@ -2322,6 +2621,11 @@ class ImbalanceBot:
                         "p_long": signal.get("p_long"),
                     }
                 )
+                if signal.get("struct_features"):
+                    debug_entry["struct_long_features"] = {
+                        **signal.get("struct_features", {}),
+                        "p_struct_long": signal.get("p_struct_long"),
+                    }
             if features_snapshot:
                 debug_entry.update(
                     {
