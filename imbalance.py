@@ -114,8 +114,14 @@ ENABLE_STRUCT_LONG = True
 TH_STRUCT_LONG = 0.57
 MODEL_STRUCT_LONG_PATH = "struct_long_1m_v1_lgbm.pkl"
 
+ENABLE_STRUCT_SHORT = True
+TH_STRUCT_SHORT = 0.70
+MODEL_STRUCT_SHORT_PATH = "struct_short_1m_v1_lgbm.pkl"
+
 STRUCT_LONG_MODEL = None
 STRUCT_LONG_FEATURES = None
+STRUCT_SHORT_MODEL = None
+STRUCT_SHORT_FEATURES = None
 
 SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v3_lgbm.pkl")
 
@@ -187,12 +193,20 @@ def _format_struct_features_lines(features: dict | None, include_title: bool = T
     if p_struct_long is not None:
         lines.append(f"p_struct_long={_fmt(p_struct_long)}")
 
-    names = STRUCT_LONG_FEATURES or []
+    p_struct_short = features.get("p_struct_short")
+    if p_struct_short is not None:
+        lines.append(f"p_struct_short={_fmt(p_struct_short)}")
+
+    names = STRUCT_LONG_FEATURES or STRUCT_SHORT_FEATURES or []
     if not names:
-        names = [key for key in features.keys() if key != "p_struct_long"]
+        names = [
+            key
+            for key in features.keys()
+            if key not in {"p_struct_long", "p_struct_short", "close_time"}
+        ]
 
     for name in names:
-        if name == "p_struct_long":
+        if name in {"p_struct_long", "p_struct_short"}:
             continue
         lines.append(f"{name}={_fmt(features.get(name))}")
 
@@ -468,6 +482,38 @@ def _load_struct_long_model():
     return STRUCT_LONG_MODEL
 
 
+def _load_struct_short_model():
+    global STRUCT_SHORT_MODEL, STRUCT_SHORT_FEATURES
+
+    if STRUCT_SHORT_MODEL is not None:
+        return STRUCT_SHORT_MODEL
+
+    model_path = Path(__file__).with_name(MODEL_STRUCT_SHORT_PATH)
+    loaded = _load_trained_model(model_path)
+    if not isinstance(loaded, dict):
+        return None
+
+    model = loaded.get("model")
+    features = loaded.get("features")
+
+    if model is None:
+        return None
+
+    if not isinstance(features, (list, tuple)) or len(features) != 9:
+        return None
+
+    STRUCT_SHORT_MODEL = model
+    STRUCT_SHORT_FEATURES = [str(f) for f in features]
+
+    if STRUCT_LONG_FEATURES is not None and STRUCT_SHORT_FEATURES != STRUCT_LONG_FEATURES:
+        print(
+            "[STRUCT][WARN] Features del modelo SHORT no coinciden con LONG:",
+            STRUCT_SHORT_FEATURES,
+        )
+
+    return STRUCT_SHORT_MODEL
+
+
 def compute_struct_long_features(df_1m: pd.DataFrame):
     """
     Devuelve dict con 9 features estructurales para la última vela cerrada
@@ -614,6 +660,28 @@ def predict_p_struct_long(struct_feats: dict) -> float:
         return float(pred[0])
 
     raise RuntimeError("El modelo estructural LONG no expone predict ni predict_proba")
+
+
+def predict_p_struct_short(struct_feats: dict) -> float:
+    if STRUCT_SHORT_MODEL is None:
+        raise RuntimeError("Modelo estructural SHORT no cargado")
+
+    if not STRUCT_SHORT_FEATURES:
+        raise RuntimeError("No hay features configuradas para el modelo estructural SHORT")
+
+    x_struct = [[struct_feats.get(name, 0.0) for name in STRUCT_SHORT_FEATURES]]
+
+    model = STRUCT_SHORT_MODEL
+    if hasattr(model, "predict_proba"):
+        proba = model.predict_proba(x_struct)
+        p_long, p_short = _extract_long_short_probabilities(model, proba[0])
+        return float(p_short if p_short is not None else (1.0 - (p_long or 0.0)))
+
+    if hasattr(model, "predict"):
+        pred = model.predict(x_struct)
+        return float(pred[0])
+
+    raise RuntimeError("El modelo estructural SHORT no expone predict ni predict_proba")
 
 
 def count_decimal_places(value: str) -> int:
@@ -801,8 +869,7 @@ async def place_futures_order_async(
     struct_features_line = _format_struct_features_lines(struct_features)
 
     telegram_text = (f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line) + f"\n{features_line}"
-    if str(signal).upper() == "LONG":
-        telegram_text += f"\n{struct_features_line}"
+    telegram_text += f"\n{struct_features_line}"
 
     await _send_telegram_message(telegram_text)
 
@@ -1209,6 +1276,8 @@ class ImbalanceBot:
 
         if ENABLE_STRUCT_LONG:
             _load_struct_long_model()
+        if ENABLE_STRUCT_SHORT:
+            _load_struct_short_model()
 
         # Buffers de features por símbolo
         self.ml_feature_state = {}
@@ -1338,12 +1407,15 @@ class ImbalanceBot:
             print(now_str, "-------------------- ESTRUCTURA --------------------")
 
             print(now_str, f"p_struct_long={_fmt(struct_pack.get('p_struct_long'))}")
+            print(now_str, f"p_struct_short={_fmt(struct_pack.get('p_struct_short'))}")
 
             names = STRUCT_LONG_FEATURES or [
-                key for key in struct_pack.keys() if key not in {"p_struct_long", "close_time"}
+                key
+                for key in struct_pack.keys()
+                if key not in {"p_struct_long", "p_struct_short", "close_time"}
             ]
             for name in names:
-                if name in {"p_struct_long", "close_time"}:
+                if name in {"p_struct_long", "p_struct_short", "close_time"}:
                     continue
                 print(now_str, f"{name}={_fmt(struct_pack.get(name))}")
 
@@ -1422,9 +1494,9 @@ class ImbalanceBot:
         return df.reset_index(drop=True)
 
     def _default_struct_long_features(self) -> dict:
-        names = STRUCT_LONG_FEATURES or []
+        names = STRUCT_LONG_FEATURES or STRUCT_SHORT_FEATURES or []
         defaults = {name: 0.0 for name in names}
-        defaults.update({"p_struct_long": 0.0, "close_time": 0.0})
+        defaults.update({"p_struct_long": 0.0, "p_struct_short": 0.0, "close_time": 0.0})
         return defaults
 
     def _ensure_struct_debug_defaults(self, sym: str):
@@ -1838,7 +1910,7 @@ class ImbalanceBot:
             struct_features = {
                 k: v
                 for k, v in struct_pack.items()
-                if k not in ("p_struct_long", "close_time")
+                if k not in ("p_struct_long", "p_struct_short", "close_time")
             }
 
         entry_price = features["close_price"]
@@ -1897,6 +1969,21 @@ class ImbalanceBot:
         if p_short < SHORT_PROBA_BASE:
             return None
 
+        struct_features = None
+        p_struct_short = None
+        if ENABLE_STRUCT_SHORT:
+            struct_pack = self._last_debug.get(sym, {}).get("struct_long_features")
+            if not isinstance(struct_pack, dict) or "p_struct_short" not in struct_pack:
+                return None
+            p_struct_short = struct_pack.get("p_struct_short")
+            if p_struct_short is None or p_struct_short < TH_STRUCT_SHORT:
+                return None
+            struct_features = {
+                k: v
+                for k, v in struct_pack.items()
+                if k not in {"p_struct_long", "p_struct_short", "close_time"}
+            }
+
         entry_price = features.get("close_price")
         atr5m = features.get("atr5m")
 
@@ -1919,6 +2006,8 @@ class ImbalanceBot:
             "entry_time": entry_time,
             "p_short": p_short,
             "atr5m": atr5m,
+            "struct_features": struct_features,
+            "p_struct_short": p_struct_short,
         }
 
     async def _monitor_trade(self, sym):
@@ -2476,6 +2565,9 @@ class ImbalanceBot:
             struct_feats = compute_struct_long_features(df_struct)
             if struct_feats is not None:
                 p_struct_long = predict_p_struct_long(struct_feats)
+                p_struct_short = None
+                if ENABLE_STRUCT_SHORT and STRUCT_SHORT_MODEL is not None:
+                    p_struct_short = predict_p_struct_short(struct_feats)
                 close_time_struct = None
                 if isinstance(df_struct, pd.DataFrame) and not df_struct.empty:
                     close_time_struct = df_struct.get("close_time")
@@ -2485,7 +2577,11 @@ class ImbalanceBot:
                 struct_snapshot = self._default_struct_long_features()
                 struct_snapshot.update(struct_feats)
                 struct_snapshot.update(
-                    {"p_struct_long": p_struct_long, "close_time": close_time_struct}
+                    {
+                        "p_struct_long": p_struct_long,
+                        "p_struct_short": p_struct_short,
+                        "close_time": close_time_struct,
+                    }
                 )
 
                 debug_entry = self._last_debug.setdefault(sym, {})
@@ -2689,11 +2785,18 @@ class ImbalanceBot:
             struct_feats = compute_struct_long_features(df_struct)
             if struct_feats is not None:
                 p_struct_long = predict_p_struct_long(struct_feats)
+                p_struct_short = None
+                if ENABLE_STRUCT_SHORT and STRUCT_SHORT_MODEL is not None:
+                    p_struct_short = predict_p_struct_short(struct_feats)
                 debug_entry = self._last_debug.setdefault(sym, {})
                 struct_snapshot = self._default_struct_long_features()
                 struct_snapshot.update(struct_feats)
                 struct_snapshot.update(
-                    {"p_struct_long": p_struct_long, "close_time": close_time}
+                    {
+                        "p_struct_long": p_struct_long,
+                        "p_struct_short": p_struct_short,
+                        "close_time": close_time,
+                    }
                 )
                 debug_entry["struct_long_features"] = struct_snapshot
 
