@@ -712,7 +712,7 @@ def predict_p_struct_short(struct_feats: dict) -> float:
     if hasattr(model, "predict_proba"):
         proba = model.predict_proba(x_struct)
         p_long, p_short = extract_side_probabilities(model, proba[0], "SHORT")
-        return float(p_short if p_short is not None else (1.0 - (p_long or 0.0)))
+        return float(p_short or 0.0)
 
     if hasattr(model, "predict"):
         pred = model.predict(x_struct)
