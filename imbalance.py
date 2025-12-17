@@ -227,8 +227,10 @@ def _normalize_class_label(label) -> str:
     return str(label).strip().upper()
 
 
-def _extract_long_short_probabilities(model, proba_row):
-    """Return ``(p_long, p_short)`` honoring the model class ordering."""
+def extract_side_probabilities(model, proba_row, target_side) -> tuple[float, float]:
+    """
+    Retorna ``(p_long, p_short)`` mapeando correctamente ``model.classes_``.
+    """
 
     if proba_row is None:
         return 0.0, 0.0
@@ -260,24 +262,42 @@ def _extract_long_short_probabilities(model, proba_row):
     p_long = _value_at(idx_long)
     p_short = _value_at(idx_short)
 
-    if p_long is None:
-        if idx_long is not None:
-            p_long = _value_at(idx_long)
-        elif total > 1:
-            p_long = _value_at(1)
+    if p_long is None or p_short is None:
+        normalized_classes = None
+        if classes is not None:
+            normalized_classes = [_normalize_class_label(c) for c in classes]
+
+        if normalized_classes and {"0", "1"}.issuperset(set(normalized_classes)) and total > 1:
+            # Binario [0, 1] donde proba[1] es la clase positiva del modelo.
+            positive = _value_at(1)
+            if positive is None:
+                positive = 0.0
+            target = _normalize_class_label(target_side)
+            if target == "LONG":
+                p_long = positive
+                p_short = 1.0 - positive
+            else:
+                p_long = 1.0 - positive
+                p_short = positive
         else:
-            p_long = _value_at(0)
+            if p_long is None:
+                if idx_long is not None:
+                    p_long = _value_at(idx_long)
+                elif total > 1:
+                    p_long = _value_at(1)
+                else:
+                    p_long = _value_at(0)
 
-    if p_short is None:
-        if idx_short is not None:
-            p_short = _value_at(idx_short)
-        elif total > 1:
-            p_short = _value_at(0)
+            if p_short is None:
+                if idx_short is not None:
+                    p_short = _value_at(idx_short)
+                elif total > 1:
+                    p_short = _value_at(0)
 
-    if p_long is None and p_short is not None:
-        p_long = max(0.0, min(1.0, 1.0 - p_short))
-    if p_short is None and p_long is not None:
-        p_short = max(0.0, min(1.0, 1.0 - p_long))
+            if p_long is None and p_short is not None:
+                p_long = max(0.0, min(1.0, 1.0 - p_short))
+            if p_short is None and p_long is not None:
+                p_short = max(0.0, min(1.0, 1.0 - p_long))
 
     if p_long is None:
         p_long = 0.0
@@ -674,7 +694,7 @@ def predict_p_struct_short(struct_feats: dict) -> float:
     model = STRUCT_SHORT_MODEL
     if hasattr(model, "predict_proba"):
         proba = model.predict_proba(x_struct)
-        p_long, p_short = _extract_long_short_probabilities(model, proba[0])
+        p_long, p_short = extract_side_probabilities(model, proba[0], "SHORT")
         return float(p_short if p_short is not None else (1.0 - (p_long or 0.0)))
 
     if hasattr(model, "predict"):
@@ -1273,6 +1293,9 @@ class ImbalanceBot:
         if isinstance(self.ml_model_long, dict):
             self.long_model_features = self.ml_model_long.get("features")
         self.ml_model_short = _load_trained_model(SHORT_MODEL_PATH)
+        self.short_model_features = None
+        if isinstance(self.ml_model_short, dict):
+            self.short_model_features = self.ml_model_short.get("features")
 
         if ENABLE_STRUCT_LONG:
             _load_struct_long_model()
@@ -1799,14 +1822,15 @@ class ImbalanceBot:
         return features
 
 
-    def _predict_probability(self, model_packed, features_dict, feature_list_override=None):
+    def _predict_probability(self, model_packed, features_dict, feature_list_override=None, target_side="LONG"):
         if model_packed is None:
-            return None
+            return None, None
 
         try:
             feat_list = feature_list_override
 
-            # Unwrap dict {"model": ..., "features": [...]}
+            # Unwrap dict {"model": ..., "features": [...]} y
+            # priorizar la lista de features almacenada.
             if isinstance(model_packed, dict):
                 if feat_list is None:
                     feat_list = model_packed.get("features")
@@ -1815,7 +1839,7 @@ class ImbalanceBot:
                 model = model_packed
 
             if model is None or not hasattr(model, "predict_proba"):
-                return None
+                return None, None
 
             if feat_list is None:
                 feat_list = FEATURE_COLS  # fallback de seguridad
@@ -1823,26 +1847,24 @@ class ImbalanceBot:
             row = {f: float(features_dict.get(f, 0.0)) for f in feat_list}
             x_df = pd.DataFrame([row], columns=feat_list)
 
-            proba = model.predict_proba(x_df)[0]
-            return float(proba[1] if len(proba) > 1 else proba[0])
+            proba_row = model.predict_proba(x_df)[0]
+            return extract_side_probabilities(model, proba_row, target_side)
 
         except Exception:
             logger.exception("Error en predict_proba LONG")
-            return None
+            return None, None
 
     def _predict_long_probability(self, features):
-        return (
-            self._predict_probability(
-                self.ml_model_long,
-                features,
-                self.long_model_features
-            )
-            or 0.0
+        p_long, _ = self._predict_probability(
+            self.ml_model_long, features, self.long_model_features, target_side="LONG"
         )
+        return p_long if p_long is not None else 0.0
 
     def _predict_short_probability(self, features):
-        proba = self._predict_probability(self.ml_model_short, features)
-        return proba if proba is not None else 0.0
+        _, p_short = self._predict_probability(
+            self.ml_model_short, features, self.short_model_features, target_side="SHORT"
+        )
+        return p_short if p_short is not None else 0.0
 
     def get_ml_signal_for_latest_bar(self, sym, bar, tr_value, is_warmup=False):
         if tr_value is None or self.ml_model_long is None:
