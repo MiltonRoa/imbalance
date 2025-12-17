@@ -262,6 +262,23 @@ def extract_side_probabilities(model, proba_row, target_side) -> tuple[float, fl
     p_long = _value_at(idx_long)
     p_short = _value_at(idx_short)
 
+    def _is_lightgbm_booster(obj) -> bool:
+        cls = getattr(obj, "__class__", None)
+        if cls is None:
+            return False
+        name = getattr(cls, "__name__", "")
+        module = getattr(cls, "__module__", "")
+        return name == "Booster" and module.startswith("lightgbm")
+
+    if classes is None and _is_lightgbm_booster(model):
+        positive = _value_at(1)
+        if positive is None:
+            positive = 0.0
+        target = _normalize_class_label(target_side)
+        if target == "LONG":
+            return positive, None
+        return None, positive
+
     if p_long is None or p_short is None:
         normalized_classes = None
         if classes is not None:
