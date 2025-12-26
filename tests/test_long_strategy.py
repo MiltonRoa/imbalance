@@ -15,7 +15,13 @@ sys.modules.setdefault('binance', binance_stub)
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from imbalance import ImbalanceBot, LOCAL_TZ, FEATURE_COLS  # noqa: E402
+from imbalance import (  # noqa: E402
+    FEATURE_ATR5M_Z_MIN_PERIODS,
+    FEATURE_ATR5M_Z_WINDOW,
+    FEATURE_COLS,
+    ImbalanceBot,
+    LOCAL_TZ,
+)
 
 
 class DummyModel:
@@ -38,6 +44,13 @@ def _base_bot(sym='TESTUSDT'):
     bot.symbols = [sym]
     bot.atr_values[sym] = 2.0
     bot.atr_values_1m[sym] = 1.0
+    bot.atr5m_history[sym] = deque(
+        [1.0 + 0.001 * i for i in range(FEATURE_ATR5M_Z_MIN_PERIODS)],
+        maxlen=FEATURE_ATR5M_Z_WINDOW,
+    )
+    bot.ema26_5m_hist_1m[sym] = deque(
+        [98.0 + 0.1 * i for i in range(16)], maxlen=40
+    )
     bot.volume_history[sym] = deque([1.0] * 20, maxlen=40)
     bot.cvd_history[sym] = deque([0.0, 0.5], maxlen=200)
     bot.cvd_cumulative[sym] = 0.5
