@@ -1658,11 +1658,69 @@ class ImbalanceBot:
         if tr_value is None:
             return None
 
-        tiny = TINY_VALUE
+        def _is_finite(value) -> bool:
+            try:
+                return math.isfinite(float(value))
+            except (TypeError, ValueError):
+                return False
 
-        atr5m = float(bar.get("atr5m") or 0.0)
-        atr1m = float(self.atr_values_1m.get(sym) or 0.0)
-        atr5m_safe = max(atr5m, tiny)
+        atr5m_raw = bar.get("atr5m")
+        atr5m = float(atr5m_raw) if atr5m_raw is not None else math.nan
+        if not _is_finite(atr5m) or atr5m <= 0:
+            return None
+
+        close_price = float(bar.get("close", 0.0))
+        open_val = float(bar.get("open", 0.0))
+        high_val = float(bar.get("high", 0.0))
+        low_val = float(bar.get("low", 0.0))
+        volume = float(bar.get("volume", 0.0))
+        taker_buy = float(bar.get("taker_buy_base_volume", 0.0))
+
+        if not all(_is_finite(v) for v in (close_price, open_val, high_val, low_val, volume, taker_buy)):
+            return None
+
+        close_hist = self.closes_history.setdefault(sym, deque(maxlen=FEATURE_CLOSE_WINDOW))
+        close_hist_list = list(close_hist)
+        if close_hist_list and close_hist_list[-1] == close_price:
+            close_hist_list = close_hist_list[:-1]
+        close_lag1 = close_hist_list[-1] if close_hist_list else None
+        if not close_hist or close_hist[-1] != close_price:
+            close_hist.append(close_price)
+
+        if close_lag1 is None or not _is_finite(close_lag1):
+            return None
+
+        range_val = high_val - low_val
+        if not _is_finite(range_val) or range_val <= 0:
+            return None
+
+        body_abs = abs(close_price - open_val)
+        upper_wick = high_val - max(open_val, close_price)
+        lower_wick = min(open_val, close_price) - low_val
+        upper_wick_pct = upper_wick / range_val
+        lower_wick_pct = lower_wick / range_val
+        wick_balance = lower_wick_pct - upper_wick_pct
+        body_to_atr5m = body_abs / atr5m
+
+        atr1m_val = self.atr_values_1m.get(sym)
+        atr1m = float(atr1m_val) if atr1m_val is not None else math.nan
+        if not _is_finite(atr1m):
+            return None
+        atr_ratio_1m_5m = atr1m / atr5m
+
+        ema26_5m_val = bar.get("ema26_5m")
+        if ema26_5m_val is None:
+            ema26_5m_val = self.ema26_5m.get(sym)
+        ema26_5m_val = float(ema26_5m_val) if ema26_5m_val is not None else math.nan
+        if not _is_finite(ema26_5m_val):
+            return None
+
+        ema26_hist = self.ema26_5m_hist_1m.get(sym, deque())
+        if len(ema26_hist) < 16:
+            return None
+        ema26_5m_lag15 = ema26_hist[-16]
+        if not _is_finite(ema26_5m_lag15):
+            return None
 
         atr5m_history = self.atr5m_history[sym]
         if is_warmup:
@@ -1670,222 +1728,43 @@ class ImbalanceBot:
         else:
             atr5m_history.append(atr5m)
             atr_window = list(atr5m_history)
-        atr_window = atr_window[-FEATURE_ATR5M_Z_WINDOW :]
-
-        if len(atr_window) >= FEATURE_ATR5M_Z_MIN_PERIODS:
-            atr5m_mean, atr5m_std = _mean_std(atr_window)
-            atr5m_z = (atr5m - atr5m_mean) / atr5m_std if atr5m_std > 0 else 0.0
+        atr_window = atr_window[-FEATURE_ATR5M_Z_WINDOW:]
+        atr_window = [v for v in atr_window if _is_finite(v)]
+        if len(atr_window) < FEATURE_ATR5M_Z_MIN_PERIODS:
+            atr5m_z = math.nan
         else:
-            atr5m_z = 0.0
+            mean, std = _mean_std(atr_window[-FEATURE_ATR5M_Z_WINDOW:])
+            atr5m_z = (atr5m - mean) / std if std > 0 else math.nan
 
-        volume = float(bar.get("volume", 0.0))
-        taker_buy = float(bar.get("taker_buy_base_volume", 0.0))
-        taker_sell = max(volume - taker_buy, 0.0)
-        close_price = float(bar.get("close", 0.0))
-        open_val = float(bar.get("open", 0.0))
-        high_val = float(bar.get("high", 0.0))
-        low_val = float(bar.get("low", 0.0))
+        dist_slow_5m = (close_price - ema26_5m_val) / atr5m
+        slope_slow_5m = (ema26_5m_val - ema26_5m_lag15) / (15.0 * atr5m)
+        mom1_to_atr5m = (close_price - close_lag1) / atr5m
 
-        range_val = high_val - low_val
-        range_den = max(range_val, tiny)
-        body_abs = abs(close_price - open_val)
-        body_pct = body_abs / range_den
-        upper_wick = high_val - max(open_val, close_price)
-        lower_wick = min(open_val, close_price) - low_val
-        upper_wick_pct = upper_wick / range_den
-        lower_wick_pct = lower_wick / range_den
-        wick_balance = lower_wick_pct - upper_wick_pct
-        body_to_atr5m = body_abs / atr5m_safe
-        range_to_atr5m = range_val / atr5m_safe
-        body_dir = 1 if close_price > open_val else -1 if close_price < open_val else 0
+        if volume <= 0:
+            return None
+        taker_buy_imbalance = (2.0 * taker_buy - volume) / volume
 
-        body_hist = self.body_pct_history.setdefault(sym, deque(maxlen=FEATURE_BODY_WINDOW))
-        wick_hist = self.wick_balance_history.setdefault(
-            sym, deque(maxlen=FEATURE_BODY_WINDOW)
-        )
-        body_dir_hist = self.body_dir_history.setdefault(
-            sym, deque(maxlen=FEATURE_BODY_WINDOW)
-        )
-
-        body_pct_lags = list(body_hist)[-3:]
-        wick_lags = list(wick_hist)[-3:]
-        body_dir_lags = list(body_dir_hist)[-3:]
-
-        body_hist.append(body_pct)
-        wick_hist.append(wick_balance)
-        body_dir_hist.append(body_dir)
-
-        close_hist = self.closes_history.setdefault(sym, deque(maxlen=FEATURE_CLOSE_WINDOW))
-        close_hist_list = list(close_hist)
-        if close_hist_list and close_hist_list[-1] == close_price:
-            close_hist_list = close_hist_list[:-1]
-        close_lag1 = close_hist_list[-1] if len(close_hist_list) >= 1 else close_price
-        close_lag2 = close_hist_list[-2] if len(close_hist_list) >= 2 else close_price
-        close_lag3 = close_hist_list[-3] if len(close_hist_list) >= 3 else close_price
-        if not close_hist or close_hist[-1] != close_price:
-            close_hist.append(close_price)
-
-        high_hist = self.high_history.setdefault(sym, deque(maxlen=FEATURE_CLOSE_WINDOW))
-        low_hist = self.low_history.setdefault(sym, deque(maxlen=FEATURE_CLOSE_WINDOW))
-        if not high_hist or high_hist[-1] != high_val:
-            high_hist.append(high_val)
-        if not low_hist or low_hist[-1] != low_val:
-            low_hist.append(low_val)
-
-        last_highs = list(high_hist)[-10:]
-        last_lows = list(low_hist)[-10:]
-
-        mom1_to_atr5m = (close_price - close_lag1) / atr5m_safe
-        mom2_to_atr5m = (close_price - close_lag2) / atr5m_safe
-        mom3_to_atr5m = (close_price - close_lag3) / atr5m_safe
-        ret_log1 = (
-            math.log(close_price / close_lag1)
-            if close_price > 0 and close_lag1 > 0
-            else 0.0
-        )
-        ret_log3 = (
-            math.log(close_price / close_lag3)
-            if close_price > 0 and close_lag3 > 0
-            else 0.0
-        )
-
-        close_rel_high10 = (
-            (close_price - max(last_highs)) / atr5m_safe if last_highs else 0.0
-        )
-        close_rel_low10 = (
-            (close_price - min(last_lows)) / atr5m_safe if last_lows else 0.0
-        )
-
-        dist_fast_1m = (
-            (close_price - ema_fast) / atr5m_safe
-            if ema_fast is not None
-            else 0.0
-        )
-        dist_slow_1m = (
-            (close_price - ema_slow) / atr5m_safe
-            if ema_slow is not None
-            else 0.0
-        )
-        ema_fast_hist = self.ema_fast_history.get(sym, deque())
-        ema_fast_lag3 = ema_fast_hist[-4] if len(ema_fast_hist) >= 4 else None
-        slope_fast_1m = (
-            (ema_fast - ema_fast_lag3) / (3.0 * atr5m_safe)
-            if ema_fast is not None and ema_fast_lag3 is not None
-            else 0.0
-        )
-        ema_slow_hist = self.ema_slow_history.get(sym, deque())
-        ema_slow_lag10 = ema_slow_hist[-11] if len(ema_slow_hist) >= 11 else None
-        slope_slow_1m = (
-            (ema_slow - ema_slow_lag10) / (10.0 * atr5m_safe)
-            if ema_slow is not None and ema_slow_lag10 is not None
-            else 0.0
-        )
-
-        ema26_5m_val = bar.get("ema26_5m")
-        if ema26_5m_val is None:
-            ema26_5m_val = self.ema26_5m.get(sym)
-        ema26_5m_val = float(ema26_5m_val) if ema26_5m_val is not None else None
-
-        dist_slow_5m = (
-            (close_price - ema26_5m_val) / atr5m_safe
-            if ema26_5m_val is not None and math.isfinite(ema26_5m_val)
-            else 0.0
-        )
-
-        hist = self.ema26_5m_hist_1m.get(sym, deque())
-        ema26_5m_lag15 = hist[-16] if len(hist) >= 16 else None
-        slope_slow_5m = (
-            (ema26_5m_val - ema26_5m_lag15) / (15.0 * atr5m_safe)
-            if (
-                ema26_5m_val is not None
-                and ema26_5m_lag15 is not None
-                and math.isfinite(ema26_5m_val)
-                and math.isfinite(ema26_5m_lag15)
-            )
-            else 0.0
-        )
-
-        vol_hist = self.volume_history.setdefault(sym, deque(maxlen=FEATURE_VOLUME_WINDOW))
-        vol_hist.append(volume)
-        if len(vol_hist) < FEATURE_VOLUME_WINDOW:
-            vol_ratio = 0.0
-        else:
-            vol_ma = sum(vol_hist) / FEATURE_VOLUME_WINDOW
-            vol_ratio = volume / vol_ma if vol_ma else 0.0
-
-        cvd_delta = taker_buy - taker_sell
-        cumulative = self.cvd_cumulative.get(sym, 0.0) + cvd_delta
-        self.cvd_cumulative[sym] = cumulative
-        cvd_hist = self.cvd_history.setdefault(sym, deque(maxlen=FEATURE_CVD_WINDOW))
-        cvd_hist.append(cumulative)
-        cvd_z = _rolling_zscore(cvd_hist, FEATURE_CVD_WINDOW)
-
-        taker_buy_ratio = taker_buy / max(volume, tiny)
-        taker_buy_imbalance = (2.0 * taker_buy - volume) / max(volume, tiny)
-
-        close_time = bar.get("close_time")
-        ts = (
-            datetime.fromtimestamp(close_time / 1000, tz=LOCAL_TZ)
-            if close_time
-            else datetime.now(LOCAL_TZ)
-        )
-        hour = ts.hour
-        dow = ts.weekday()
-        hour_sin = math.sin(2 * math.pi * hour / 24)
-        hour_cos = math.cos(2 * math.pi * hour / 24)
-        dow_sin = math.sin(2 * math.pi * dow / 7)
-        dow_cos = math.cos(2 * math.pi * dow / 7)
-
-        features = {
-            "atr5m": atr5m,
-            "ATR1m": atr1m,
-            "ATR5m_z": atr5m_z,
-            "atr_ratio_1m_5m": atr1m / atr5m_safe,
-            "body_pct": body_pct,
-            "wick_balance": wick_balance,
-            "body_to_atr5m": body_to_atr5m,
-            "range_to_atr5m": range_to_atr5m,
-            "body_pct_lag1": body_pct_lags[-1] if len(body_pct_lags) >= 1 else 0.0,
-            "body_pct_lag2": body_pct_lags[-2] if len(body_pct_lags) >= 2 else 0.0,
-            "body_pct_lag3": body_pct_lags[-3] if len(body_pct_lags) >= 3 else 0.0,
-            "wick_balance_lag1": wick_lags[-1] if len(wick_lags) >= 1 else 0.0,
-            "wick_balance_lag2": wick_lags[-2] if len(wick_lags) >= 2 else 0.0,
-            "wick_balance_lag3": wick_lags[-3] if len(wick_lags) >= 3 else 0.0,
-            "body_dir": body_dir,
-            "body_dir_lag1": body_dir_lags[-1] if len(body_dir_lags) >= 1 else 0.0,
-            "body_dir_lag2": body_dir_lags[-2] if len(body_dir_lags) >= 2 else 0.0,
-            "body_dir_lag3": body_dir_lags[-3] if len(body_dir_lags) >= 3 else 0.0,
-            "close_lag1": close_lag1,
-            "close_lag2": close_lag2,
-            "close_lag3": close_lag3,
-            "mom1_to_atr5m": mom1_to_atr5m,
-            "mom2_to_atr5m": mom2_to_atr5m,
-            "mom3_to_atr5m": mom3_to_atr5m,
-            "ret_log1": ret_log1,
-            "ret_log3": ret_log3,
-            "close_rel_high10": close_rel_high10,
-            "close_rel_low10": close_rel_low10,
-            "dist_fast_1m": dist_fast_1m,
-            "dist_slow_1m": dist_slow_1m,
-            "slope_fast_1m": slope_fast_1m,
-            "slope_slow_1m": slope_slow_1m,
+        long_features = {
             "dist_slow_5m": dist_slow_5m,
             "slope_slow_5m": slope_slow_5m,
-            "vol_ratio": vol_ratio,
-            "CVD_z": cvd_z,
-            "taker_buy_ratio": taker_buy_ratio,
+            "atr_ratio_1m_5m": atr_ratio_1m_5m,
+            "ATR5m_z": atr5m_z,
+            "body_to_atr5m": body_to_atr5m,
+            "wick_balance": wick_balance,
+            "mom1_to_atr5m": mom1_to_atr5m,
             "taker_buy_imbalance": taker_buy_imbalance,
-            "hour": hour,
-            "dayofweek": dow,
-            "hour_sin": hour_sin,
-            "hour_cos": hour_cos,
-            "dow_sin": dow_sin,
-            "dow_cos": dow_cos,
-            "close_price": close_price,
         }
 
-        for key in FEATURE_COLS:
-            features.setdefault(key, 0.0)
+        if any(not _is_finite(v) for v in long_features.values()):
+            return None
+
+        features = {
+            **long_features,
+            "atr5m": atr5m,
+            "ATR1m": atr1m,
+            "close_price": close_price,
+            "close_time": bar.get("close_time"),
+        }
 
         return features
 
