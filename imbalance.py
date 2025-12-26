@@ -76,44 +76,7 @@ LONG_FEATURE_COLS = [
 ]
 
 SHORT_FEATURE_COLS = [
-    "atr5m",
-    "ATR1m",
-    "ATR5m_z",
-    "atr_ratio_1m_5m",
-    "body_pct",
-    "wick_balance",
-    "body_to_atr5m",
-    "range_to_atr5m",
-    "body_pct_lag1",
-    "body_pct_lag2",
-    "body_pct_lag3",
-    "wick_balance_lag1",
-    "wick_balance_lag2",
-    "wick_balance_lag3",
-    "body_dir",
-    "body_dir_lag1",
-    "body_dir_lag2",
-    "body_dir_lag3",
-    "close_lag1",
-    "close_lag2",
-    "close_lag3",
-    "mom1_to_atr5m",
-    "mom2_to_atr5m",
-    "mom3_to_atr5m",
-    "ret_log1",
-    "ret_log3",
-    "close_rel_high10",
-    "close_rel_low10",
-    "dist_fast_1m",
-    "dist_slow_1m",
-    "slope_fast_1m",
-    "slope_slow_1m",
-    "dist_slow_5m",
-    "slope_slow_5m",
-    "vol_ratio",
-    "CVD_z",
-    "taker_buy_ratio",
-    "taker_buy_imbalance",
+    *LONG_FEATURE_COLS,
 ]
 
 FEATURE_COLS = LONG_FEATURE_COLS
@@ -136,9 +99,9 @@ STRUCT_LONG_FEATURES = None
 STRUCT_SHORT_MODEL = None
 STRUCT_SHORT_FEATURES = None
 
-SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v3_lgbm.pkl")
+SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v4_lgbm.pkl")
 
-# Umbral único para SHORT v3 (sin filtros extra)
+# Umbral único para SHORT (sin filtros extra)
 SHORT_PROBA_BASE = 0.90
 
 SHORT_TP_ATR_MULT = 2.0
