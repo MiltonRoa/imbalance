@@ -64,7 +64,18 @@ logger = logging.getLogger(__name__)
 LEVERAGE = 30
 RISK_PER_TRADE = Decimal("2")
 
-FEATURE_COLS = [
+LONG_FEATURE_COLS = [
+    "dist_slow_5m",
+    "slope_slow_5m",
+    "atr_ratio_1m_5m",
+    "ATR5m_z",
+    "body_to_atr5m",
+    "wick_balance",
+    "mom1_to_atr5m",
+    "taker_buy_imbalance",
+]
+
+SHORT_FEATURE_COLS = [
     "atr5m",
     "ATR1m",
     "ATR5m_z",
@@ -105,6 +116,8 @@ FEATURE_COLS = [
     "taker_buy_imbalance",
 ]
 
+FEATURE_COLS = LONG_FEATURE_COLS
+
 LONG_PROBA_THRESHOLD = 0.90
 
 LONG_TP_ATR_MULT = 2.0
@@ -139,7 +152,7 @@ FEATURE_VOLUME_WINDOW = 20
 FEATURE_BODY_WINDOW = 10
 FEATURE_CLOSE_WINDOW = 120
 FEATURE_ATR_WINDOW = 200
-LONG_MODEL_PATH = Path(__file__).with_name("model_long_1m_v3_lgbm.pkl")
+LONG_MODEL_PATH = Path(__file__).with_name("model_long_1m_v4_lgbm.pkl")
 TINY_VALUE = 1e-8
 
 
