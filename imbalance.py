@@ -120,7 +120,7 @@ FEATURE_COLS = LONG_FEATURE_COLS
 
 LONG_PROBA_THRESHOLD = 0.90
 
-LONG_TP_ATR_MULT = 2.0
+LONG_TP_ATR_MULT = 1.5
 LONG_SL_ATR_MULT = 2.0
 
 ENABLE_STRUCT_LONG = True
@@ -146,7 +146,8 @@ SHORT_SL_ATR_MULT = 2.0
 
 SHORT_COOLDOWN_SECONDS = 300
 
-FEATURE_ATR5M_Z_WINDOW = 200
+FEATURE_ATR5M_Z_WINDOW = 1000
+FEATURE_ATR5M_Z_MIN_PERIODS = 200
 FEATURE_CVD_WINDOW = 200
 FEATURE_VOLUME_WINDOW = 20
 FEATURE_BODY_WINDOW = 10
@@ -446,6 +447,9 @@ EMA_PERIOD = 9
 # Número de períodos para el cálculo del ATR en 5 minutos
 ATR_PERIOD = 14
 
+# Longitud máxima para el historial de ATR de 5 minutos (para z-score)
+ATR5M_HISTORY_MAXLEN = 1000
+
 # Tamaño máximo del historial de TR en 1m
 TR_HISTORY_1M_MAXLEN = ATR_PERIOD
 
@@ -482,6 +486,44 @@ def _rolling_zscore(history: Deque[float], window: int) -> float:
     if std == 0:
         return 0.0
     return (recent[-1] - mean) / std
+
+
+def _ema_adjust_false(values, span: int, prev: float | None = None) -> float:
+    """Compute EMA with adjust=False semantics (alpha = 2 / (span + 1))."""
+
+    if span <= 0:
+        return prev if prev is not None else 0.0
+
+    alpha = 2.0 / (span + 1.0)
+    seq = [float(v) for v in values if v is not None]
+    if not seq:
+        return prev if prev is not None else 0.0
+
+    if prev is None or math.isnan(prev):
+        ema = seq[0]
+        start_idx = 1
+    else:
+        ema = prev
+        start_idx = 0
+
+    for val in seq[start_idx:]:
+        ema = alpha * val + (1 - alpha) * ema
+    return ema
+
+
+def _mean_std(values):
+    """Return mean and sample std (ddof=1) ignoring non-finite values."""
+
+    cleaned = [float(v) for v in values if math.isfinite(float(v))]
+    n = len(cleaned)
+    if n == 0:
+        return 0.0, 0.0
+    mean = sum(cleaned) / n
+    if n == 1:
+        return mean, 0.0
+    variance = sum((v - mean) ** 2 for v in cleaned) / (n - 1)
+    std = math.sqrt(variance)
+    return mean, std
 
 
 def _load_trained_model(path: Path | str):
@@ -1279,7 +1321,7 @@ class ImbalanceBot:
         # Historial de True Range para el ATR de 5 minutos
         self.tr_history_5m = {}
         self.prev_close_5m = {}
-        self.atr5m_history = defaultdict(lambda: deque(maxlen=INIT_CANDLES))
+        self.atr5m_history = defaultdict(lambda: deque(maxlen=ATR5M_HISTORY_MAXLEN))
 
         # Historial de True Range para ATR de 1 minuto
         self.tr_history_1m = {}
@@ -1620,6 +1662,7 @@ class ImbalanceBot:
 
         atr5m = float(bar.get("atr5m") or 0.0)
         atr1m = float(self.atr_values_1m.get(sym) or 0.0)
+        atr5m_safe = max(atr5m, tiny)
 
         atr5m_history = self.atr5m_history[sym]
         if is_warmup:
@@ -1627,15 +1670,11 @@ class ImbalanceBot:
         else:
             atr5m_history.append(atr5m)
             atr_window = list(atr5m_history)
+        atr_window = atr_window[-FEATURE_ATR5M_Z_WINDOW :]
 
-        if len(atr_window) >= FEATURE_ATR5M_Z_WINDOW:
-            arr = _np.array(atr_window[-FEATURE_ATR5M_Z_WINDOW:])
-            atr5m_mean = arr.mean()
-            atr5m_std = arr.std()
-            if atr5m_std > 0:
-                atr5m_z = (atr5m - atr5m_mean) / atr5m_std
-            else:
-                atr5m_z = 0.0
+        if len(atr_window) >= FEATURE_ATR5M_Z_MIN_PERIODS:
+            atr5m_mean, atr5m_std = _mean_std(atr_window)
+            atr5m_z = (atr5m - atr5m_mean) / atr5m_std if atr5m_std > 0 else 0.0
         else:
             atr5m_z = 0.0
 
@@ -1656,8 +1695,8 @@ class ImbalanceBot:
         upper_wick_pct = upper_wick / range_den
         lower_wick_pct = lower_wick / range_den
         wick_balance = lower_wick_pct - upper_wick_pct
-        body_to_atr5m = body_abs / max(atr5m, tiny)
-        range_to_atr5m = range_val / max(atr5m, tiny)
+        body_to_atr5m = body_abs / atr5m_safe
+        range_to_atr5m = range_val / atr5m_safe
         body_dir = 1 if close_price > open_val else -1 if close_price < open_val else 0
 
         body_hist = self.body_pct_history.setdefault(sym, deque(maxlen=FEATURE_BODY_WINDOW))
@@ -1696,9 +1735,9 @@ class ImbalanceBot:
         last_highs = list(high_hist)[-10:]
         last_lows = list(low_hist)[-10:]
 
-        mom1_to_atr5m = (close_price - close_lag1) / max(atr5m, tiny)
-        mom2_to_atr5m = (close_price - close_lag2) / max(atr5m, tiny)
-        mom3_to_atr5m = (close_price - close_lag3) / max(atr5m, tiny)
+        mom1_to_atr5m = (close_price - close_lag1) / atr5m_safe
+        mom2_to_atr5m = (close_price - close_lag2) / atr5m_safe
+        mom3_to_atr5m = (close_price - close_lag3) / atr5m_safe
         ret_log1 = (
             math.log(close_price / close_lag1)
             if close_price > 0 and close_lag1 > 0
@@ -1711,23 +1750,22 @@ class ImbalanceBot:
         )
 
         close_rel_high10 = (
-            (close_price - max(last_highs)) / max(atr5m, tiny) if last_highs else 0.0
+            (close_price - max(last_highs)) / atr5m_safe if last_highs else 0.0
         )
         close_rel_low10 = (
-            (close_price - min(last_lows)) / max(atr5m, tiny) if last_lows else 0.0
+            (close_price - min(last_lows)) / atr5m_safe if last_lows else 0.0
         )
 
         dist_fast_1m = (
-            (close_price - ema_fast) / max(atr5m, tiny)
+            (close_price - ema_fast) / atr5m_safe
             if ema_fast is not None
             else 0.0
         )
         dist_slow_1m = (
-            (close_price - ema_slow) / max(atr5m, tiny)
+            (close_price - ema_slow) / atr5m_safe
             if ema_slow is not None
             else 0.0
         )
-        atr5m_safe = max(atr5m, tiny)
         ema_fast_hist = self.ema_fast_history.get(sym, deque())
         ema_fast_lag3 = ema_fast_hist[-4] if len(ema_fast_hist) >= 4 else None
         slope_fast_1m = (
@@ -1749,7 +1787,7 @@ class ImbalanceBot:
         ema26_5m_val = float(ema26_5m_val) if ema26_5m_val is not None else None
 
         dist_slow_5m = (
-            (close_price - ema26_5m_val) / max(atr5m, tiny)
+            (close_price - ema26_5m_val) / atr5m_safe
             if ema26_5m_val is not None and math.isfinite(ema26_5m_val)
             else 0.0
         )
@@ -1757,7 +1795,7 @@ class ImbalanceBot:
         hist = self.ema26_5m_hist_1m.get(sym, deque())
         ema26_5m_lag15 = hist[-16] if len(hist) >= 16 else None
         slope_slow_5m = (
-            (ema26_5m_val - ema26_5m_lag15) / (3.0 * max(atr5m, tiny))
+            (ema26_5m_val - ema26_5m_lag15) / (15.0 * atr5m_safe)
             if (
                 ema26_5m_val is not None
                 and ema26_5m_lag15 is not None
@@ -1783,7 +1821,7 @@ class ImbalanceBot:
         cvd_z = _rolling_zscore(cvd_hist, FEATURE_CVD_WINDOW)
 
         taker_buy_ratio = taker_buy / max(volume, tiny)
-        taker_buy_imbalance = (taker_buy - taker_sell) / max(volume, tiny)
+        taker_buy_imbalance = (2.0 * taker_buy - volume) / max(volume, tiny)
 
         close_time = bar.get("close_time")
         ts = (
@@ -1802,7 +1840,7 @@ class ImbalanceBot:
             "atr5m": atr5m,
             "ATR1m": atr1m,
             "ATR5m_z": atr5m_z,
-            "atr_ratio_1m_5m": atr1m / atr5m if atr5m > 0 else 0.0,
+            "atr_ratio_1m_5m": atr1m / atr5m_safe,
             "body_pct": body_pct,
             "wick_balance": wick_balance,
             "body_to_atr5m": body_to_atr5m,
@@ -1874,26 +1912,47 @@ class ImbalanceBot:
             if feat_list is None:
                 feat_list = FEATURE_COLS  # fallback de seguridad
 
+            if not isinstance(features_dict, dict):
+                if isinstance(features_dict, (list, tuple)) and len(features_dict) == len(feat_list):
+                    features_dict = {name: features_dict[idx] for idx, name in enumerate(feat_list)}
+                else:
+                    return None, None
+
             row = {f: float(features_dict.get(f, 0.0)) for f in feat_list}
             x_df = pd.DataFrame([row], columns=feat_list)
 
             proba_row = model.predict_proba(x_df)[0]
-            return extract_side_probabilities(model, proba_row, target_side)
+            p_long, p_short = extract_side_probabilities(model, proba_row, target_side)
+
+            target = _normalize_class_label(target_side) if target_side is not None else None
+            if target == "SHORT":
+                return p_short
+            if target == "LONG":
+                return p_long
+            return p_long, p_short
 
         except Exception:
             logger.exception("Error en predict_proba LONG")
             return None, None
 
     def _predict_long_probability(self, features):
-        p_long, _ = self._predict_probability(
+        result = self._predict_probability(
             self.ml_model_long, features, self.long_model_features, target_side="LONG"
         )
+        if isinstance(result, tuple):
+            p_long = result[0]
+        else:
+            p_long = result
         return p_long if p_long is not None else 0.0
 
     def _predict_short_probability(self, features):
-        _, p_short = self._predict_probability(
+        result = self._predict_probability(
             self.ml_model_short, features, self.short_model_features, target_side="SHORT"
         )
+        if isinstance(result, tuple):
+            p_short = result[1] if len(result) > 1 else result[0]
+        else:
+            p_short = result
         return p_short if p_short is not None else 0.0
 
     def get_ml_signal_for_latest_bar(self, sym, bar, tr_value, is_warmup=False):
@@ -1952,7 +2011,7 @@ class ImbalanceBot:
 
         struct_features = None
         p_struct_long = None
-        if ENABLE_STRUCT_LONG:
+        if ENABLE_STRUCT_LONG and STRUCT_LONG_MODEL is not None:
             struct_pack = self._last_debug.get(sym, {}).get("struct_long_features")
             if not isinstance(struct_pack, dict) or "p_struct_long" not in struct_pack:
                 return None
@@ -2023,7 +2082,7 @@ class ImbalanceBot:
 
         struct_features = None
         p_struct_short = None
-        if ENABLE_STRUCT_SHORT:
+        if ENABLE_STRUCT_SHORT and STRUCT_SHORT_MODEL is not None:
             struct_pack = self._last_debug.get(sym, {}).get("struct_long_features")
             if not isinstance(struct_pack, dict) or "p_struct_short" not in struct_pack:
                 return None
@@ -2470,7 +2529,7 @@ class ImbalanceBot:
                 )
                 tr_history_1m_tmp[s] = hist1m
                 prev_close_1m_tmp[s] = prev_close1m
-                atr_1m_tmp[s] = sum(hist1m) / len(hist1m) if hist1m else 0.0
+                atr_1m_tmp[s] = _ema_adjust_false(trs_1m, ATR_PERIOD)
 
                 closes = list(self.closes_history[s])
 
@@ -2795,7 +2854,11 @@ class ImbalanceBot:
             )
             hist1m.append(tr)
 
-            atr_1m = sum(hist1m) / len(hist1m) if hist1m else 0.0
+            prev_atr1m = self.atr_values_1m.get(sym)
+            if prev_atr1m is None:
+                atr_1m = _ema_adjust_false(list(hist1m), ATR_PERIOD)
+            else:
+                atr_1m = _ema_adjust_false([tr], ATR_PERIOD, prev_atr1m)
             self.atr_values_1m[sym] = atr_1m
             self.prev_close_1m[sym] = close_price
 
