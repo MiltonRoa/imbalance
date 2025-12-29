@@ -107,7 +107,8 @@ SHORT_PROBA_BASE = 0.90
 SHORT_TP_ATR_MULT = 2.0
 SHORT_SL_ATR_MULT = 2.0
 
-SHORT_COOLDOWN_SECONDS = 300
+# Cooldown compartido entre LONG y SHORT (30 minutos)
+TRADE_COOLDOWN_SECONDS = 1800
 
 FEATURE_ATR5M_Z_WINDOW = 1000
 FEATURE_ATR5M_Z_MIN_PERIODS = 200
@@ -1840,7 +1841,7 @@ class ImbalanceBot:
 
         now_ts = time.time()
         last_ts = self.last_signal_time.get(sym, 0)
-        if now_ts - last_ts < 300:
+        if now_ts - last_ts < TRADE_COOLDOWN_SECONDS:
             return None
 
         # Solo bloqueamos si ya existe una posición abierta en este símbolo;
@@ -1910,7 +1911,7 @@ class ImbalanceBot:
 
         now_ts = time.time()
         last_ts = self.last_signal_time.get(sym, 0)
-        if now_ts - last_ts < SHORT_COOLDOWN_SECONDS:
+        if now_ts - last_ts < TRADE_COOLDOWN_SECONDS:
             return None
 
         # Solo bloqueamos si ya existe una posición abierta en este símbolo;
