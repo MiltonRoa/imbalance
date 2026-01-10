@@ -3,7 +3,7 @@ import json
 import time
 import math
 from decimal import Decimal
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from collections import deque, defaultdict
@@ -100,6 +100,7 @@ STRUCT_SHORT_MODEL = None
 STRUCT_SHORT_FEATURES = None
 
 SHORT_MODEL_PATH = Path(__file__).with_name("model_short_1m_v4_lgbm.pkl")
+SIGNALS_DIR = Path(__file__).resolve().parent / "signals"
 
 # Umbral único para SHORT (sin filtros extra)
 SHORT_PROBA_BASE = 0.90
@@ -338,6 +339,85 @@ async def _send_telegram_message(text: str) -> None:
         datetime.now(LOCAL_TZ).strftime("%H:%M:%S"),
         "[ERROR Telegram] Se agotaron los reintentos",
     )
+
+
+def _ensure_signals_dir() -> None:
+    SIGNALS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _signals_csv_path(timestamp: datetime) -> Path:
+    date_str = timestamp.strftime("%Y-%m-%d")
+    return SIGNALS_DIR / f"{date_str}.csv"
+
+
+def _format_indicator_line(metrics_line: str, ml_features: dict, struct_features: dict) -> str:
+    def _fmt(value):
+        try:
+            return f"{float(value):.6f}"
+        except (TypeError, ValueError):
+            return "nan"
+
+    parts = [metrics_line]
+
+    if isinstance(ml_features, dict) and ml_features:
+        ml_pairs = [f"{name}={_fmt(ml_features.get(name))}" for name in FEATURE_COLS]
+        if "p_long" in ml_features:
+            ml_pairs.append(f"p_long={_fmt(ml_features.get('p_long'))}")
+        if "p_short" in ml_features:
+            ml_pairs.append(f"p_short={_fmt(ml_features.get('p_short'))}")
+        parts.append(" ".join(ml_pairs))
+
+    if isinstance(struct_features, dict) and struct_features:
+        struct_pairs = []
+        if "p_struct_long" in struct_features:
+            struct_pairs.append(f"p_struct_long={_fmt(struct_features.get('p_struct_long'))}")
+        if "p_struct_short" in struct_features:
+            struct_pairs.append(f"p_struct_short={_fmt(struct_features.get('p_struct_short'))}")
+
+        names = STRUCT_LONG_FEATURES or STRUCT_SHORT_FEATURES or []
+        if not names:
+            names = [
+                key
+                for key in struct_features.keys()
+                if key not in {"p_struct_long", "p_struct_short", "close_time"}
+            ]
+
+        for name in names:
+            if name in {"p_struct_long", "p_struct_short"}:
+                continue
+            struct_pairs.append(f"{name}={_fmt(struct_features.get(name))}")
+        if struct_pairs:
+            parts.append(" ".join(struct_pairs))
+
+    return " ".join(parts).strip()
+
+
+def _append_signal_to_csv(
+    symbol: str,
+    entry: str,
+    tp: str,
+    sl: str,
+    timestamp: datetime,
+    indicator_line: str,
+) -> None:
+    _ensure_signals_dir()
+    path = _signals_csv_path(timestamp)
+    header_line = f"{symbol},{entry},{tp},{sl},{timestamp.strftime('%Y-%m-%d %H:%M:%S')}"
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(header_line + "\n")
+        fh.write(indicator_line + "\n")
+
+
+async def _daily_signal_file_task() -> None:
+    while True:
+        now = datetime.now(LOCAL_TZ)
+        _ensure_signals_dir()
+        _signals_csv_path(now).touch(exist_ok=True)
+        next_midnight = (now + timedelta(days=1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        sleep_seconds = max(1, (next_midnight - now).total_seconds())
+        await asyncio.sleep(sleep_seconds)
 
 
 def _is_insufficient_funds_error(exc: Exception) -> bool:
@@ -877,7 +957,8 @@ async def place_futures_order_async(
       • tickSize           (PRICE_FILTER)
       • minNotional (si existe; en caso contrario se omite)
     """
-    now_str = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
+    now = datetime.now(LOCAL_TZ)
+    now_str = now.strftime("%H:%M:%S")
 
     # 1) Notificar a Telegram (si falla, se ignora)
     atr_5m = bot.atr_values.get(sym) if hasattr(bot, "atr_values") else None
@@ -926,6 +1007,12 @@ async def place_futures_order_async(
 
     telegram_text = (f"🔔 {signal.upper()} {sym}\n" + price_line + metrics_line) + f"\n{features_line}"
     telegram_text += f"\n{struct_features_line}"
+
+    indicator_line = _format_indicator_line(metrics_line, ml_features, struct_features)
+    try:
+        _append_signal_to_csv(sym, entry_str, tp1_str, sl_str, now, indicator_line)
+    except Exception as exc:
+        logger.exception("Error al guardar señal en CSV para %s", sym, exc_info=exc)
 
     await _send_telegram_message(telegram_text)
 
@@ -2088,6 +2175,7 @@ class ImbalanceBot:
         await self._init_symbols()
         await self._warmup_history()
         asyncio.create_task(self._periodic_refilter())
+        asyncio.create_task(_daily_signal_file_task())
 
         if self.enable_dashboard:
             self.dashboard_task = asyncio.create_task(self._dashboard_loop())
